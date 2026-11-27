@@ -28,6 +28,7 @@ const MERMAID_SHAPE: Readonly<Record<ShapeKind, readonly [string, string]>> = {
   ellipse: ['((', '))'], diamond: ['{', '}'], hexagon: ['{{', '}}'], parallelogram: ['[/', '/]'],
   'loop-start': ['[/', '\\]'], 'loop-end': ['[\\', '/]'], note: ['>', ']'], text: ['[', ']'],
   group: ['[', ']'], line: ['[', ']'],
+  subroutine: ['[[', ']]'], document: ['@{ shape: doc, label: ', ' }'],
 };
 
 /** Words for inside Mermaid's quotes: a line break is `<br>`, a quote an entity. */
@@ -125,7 +126,7 @@ export function toMermaid(file: DiagramFile, locale: Locale = DEFAULT_LOCALE): C
 const FROM_MERMAID: readonly { open: string; close: string; shape: ShapeKind }[] = [
   { open: '(((', close: ')))', shape: 'ellipse' },
   { open: '([', close: '])', shape: 'stadium' },
-  { open: '[[', close: ']]', shape: 'rect' },
+  { open: '[[', close: ']]', shape: 'subroutine' },
   { open: '[(', close: ')]', shape: 'cylinder' },
   { open: '((', close: '))', shape: 'ellipse' },
   { open: '{{', close: '}}', shape: 'hexagon' },
@@ -144,6 +145,19 @@ const DGM_SHAPE: Readonly<Partial<Record<ShapeKind, readonly [string, string]>>>
   rect: ['[', ']'], 'round-rect': ['(', ')'], stadium: ['([', '])'], cylinder: ['[(', ')]'],
   ellipse: ['((', '))'], diamond: ['{', '}'], hexagon: ['{{', '}}'], parallelogram: ['[/', '/]'],
   'loop-start': ['[/', '\\]'], 'loop-end': ['[\\', '/]'], note: ['>', ']'], text: ['"', '"'],
+  subroutine: ['[[', ']]'], document: ['@{ shape: doc, label: "', '" }'],
+};
+
+/** Mermaid's names for its shapes (`@{ shape: … }`), as far as dgm has them. */
+const MERMAID_NAMES: Readonly<Record<string, ShapeKind>> = {
+  rect: 'rect', rectangle: 'rect', proc: 'rect', process: 'rect',
+  rounded: 'round-rect', event: 'round-rect', stadium: 'stadium', pill: 'stadium', terminal: 'stadium',
+  subproc: 'subroutine', subprocess: 'subroutine', subroutine: 'subroutine', 'fr-rect': 'subroutine',
+  cyl: 'cylinder', cylinder: 'cylinder', database: 'cylinder', db: 'cylinder',
+  circle: 'ellipse', circ: 'ellipse', diam: 'diamond', diamond: 'diamond', decision: 'diamond',
+  hex: 'hexagon', hexagon: 'hexagon', prepare: 'hexagon',
+  'lean-r': 'parallelogram', 'in-out': 'parallelogram', 'trap-b': 'loop-start', 'trap-t': 'loop-end',
+  doc: 'document', document: 'document', text: 'text',
 };
 
 interface Shape { id: string; text: string; shape: ShapeKind; className: string | undefined }
@@ -186,7 +200,17 @@ function readNode(text: string): { shape: Shape; written: boolean; rest: string 
   let shape: ShapeKind = 'rect';
   let words = name;
   let written = false;
-  for (const one of FROM_MERMAID) {
+  // `@{ shape: doc, label: "…" }`: a shape Mermaid names rather than brackets.
+  const named = /^@\{([^}]*)\}/.exec(rest);
+  const kind = named ? /(?:^|,)\s*shape\s*:\s*([\w-]+)/.exec(named[1]!)?.[1] : undefined;
+  if (named) {
+    const label = /(?:^|,)\s*label\s*:\s*("(?:[^"\\]|\\.)*"|[^,]*)/.exec(named[1]!)?.[1];
+    shape = MERMAID_NAMES[kind?.toLowerCase() ?? ''] ?? 'rect';
+    words = label === undefined ? name : dgmWords(label);
+    rest = rest.slice(named[0].length);
+    written = true;
+  }
+  for (const one of named ? [] : FROM_MERMAID) {
     if (!rest.startsWith(one.open)) continue;
     const end = closingOf(rest, one.open, one.close);
     if (end < 0) continue;

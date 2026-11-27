@@ -124,6 +124,8 @@ const PALETTE = [
   'hexagon',
   'loop-start',
   'loop-end',
+  'subroutine',
+  'document',
 ] as const satisfies readonly ShapeKind[];
 
 export interface CanvasOptions {

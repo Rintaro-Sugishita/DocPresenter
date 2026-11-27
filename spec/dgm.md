@@ -155,10 +155,21 @@ The brackets around the label decide the shape, as in Mermaid:
 | `id [\text/]` | trapezoid, wide at the top | **end of a loop** |
 | `id >text]` | note | an aside, not part of the flow |
 | `id "text"` | text only, no outline | a caption sitting on something else |
+| `id [[text]]` | rectangle with a bar inside each end | a subroutine: a step defined elsewhere |
+| `id@{ shape: doc, label: "text" }` | sheet with a waved bottom | a document |
 
-A reader MUST try the pairs in the order given: `[/…\]` before `[/…/]` before
-`[…]`, and `{{…}}` before `{…}`. Otherwise a loop start reads as a
-parallelogram and a hexagon as a diamond.
+A reader MUST try the pairs in the order given, with `[[…]]` first: `[[…]]`
+before `[/…\]` before `[/…/]` before `[…]`, and `{{…}}` before `{…}`.
+Otherwise a loop start reads as a parallelogram and a hexagon as a diamond.
+
+**A shape by name.** Mermaid 11 names the shapes it has no bracket pair for:
+`id@{ shape: doc, label: "text" }`, the space before `@` optional. dgm reads
+this form for the document, which has no pair, and for Mermaid's names of the
+shapes above (`subproc`, `cyl`, `diam`, `hex`, `lean-r`, `trap-b`, `trap-t`,
+`rounded`, `stadium`, `circle`, `text`, …), so a flowchart copied from Mermaid
+reads as written. The label is optional and `\"` is a quote inside it. A name
+dgm does not know is an error. A formatter writes a shape that has a bracket
+pair with its pair, and the document as `@{ shape: doc, label: "…" }`.
 
 A label **MAY be empty** (`id []`). The label takes the inline notation in
 [`inline-text.md`](inline-text.md) — `**bold**`, `` `code` ``,

@@ -111,6 +111,17 @@ describe('dgm → Mermaid', () => {
       .toEqual(shapes(before));
   });
 
+  it('サブルーチンとドキュメントは Mermaid の書き方で行き来する', () => {
+    const flow = 'flow {\n  a [[共通処理]]\n  b@{ shape: doc, label: "仕様書" }\n  a --> b\n}\n';
+    const text = toMermaid(parseDiagram(flow)).text;
+    expect(text).toContain('a[["共通処理"]]');
+    expect(text).toContain('b@{ shape: doc, label: "仕様書" }');
+    const back = parseDiagram(fromMermaid(text).text);
+    expect(back.nodes.map(node => [node.id, node.shape, node.text])).toEqual([
+      ['a', 'subroutine', '共通処理'], ['b', 'document', '仕様書'],
+    ]);
+  });
+
   it('says what Mermaid cannot hold, and refuses a drawing that is not a flow', () => {
     const free = parseDiagram('free {\n  a [A]\n}\n\nlayout {\n  a @ (0, 0)\n}\n\nstyle {\n  a { icon: net/router }\n}\n');
     expect(toMermaid(free).notes.map(note => note.id)).toEqual(['diagram.mermaid.pinsDropped', 'diagram.mermaid.iconsDropped']);

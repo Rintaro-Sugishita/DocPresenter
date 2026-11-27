@@ -30,6 +30,7 @@ export class DiagramParseError extends LocalizedError {
 const SHAPES: readonly { open: string; close: string; shape: ShapeKind }[] = [
   // Mermaid's own bracket pairs, including the two trapezoids it draws for
   // what a flowchart calls the start and the end of a loop.
+  { open: '[[', close: ']]', shape: 'subroutine' },
   { open: '[/', close: '\\]', shape: 'loop-start' },
   { open: '[\\', close: '/]', shape: 'loop-end' },
   { open: '[/', close: '/]', shape: 'parallelogram' },
@@ -343,6 +344,7 @@ function parseParts(body: readonly SourceLine[], out: Map<string, Part>): void {
  */
 export function notationOf(shape: ShapeKind): string {
   if (shape === 'line') return '--';
+  if (shape === 'document') return '@{ shape: doc }';
   const found = SHAPES.find(one => one.shape === shape);
   return found ? `${found.open} ${found.close}` : shape;
 }
@@ -350,6 +352,8 @@ export function notationOf(shape: ShapeKind): string {
 /** The shape a bracket pair means, with nothing inside it. */
 /** The words inside a shape as written: `必須` of `"必須"`. */
 function wordsOf(written: string): string {
+  const named = readNamed(written);
+  if (named) return named.text;
   for (const { open, close } of SHAPES) {
     if (written.startsWith(open) && written.endsWith(close) && written.length >= open.length + close.length) {
       return written.slice(open.length, written.length - close.length).trim();
@@ -360,11 +364,49 @@ function wordsOf(written: string): string {
 
 function shapeOf(written: string): ShapeKind | undefined {
   if (LINE_SHAPE.test(written)) return 'line';
+  const named = readNamed(written);
+  if (named) return named.shape;
   for (const { open, close, shape } of SHAPES) {
     if (written.startsWith(open) && written.endsWith(close)
       && written.length >= open.length + close.length) return shape;
   }
   return undefined;
+}
+
+/**
+ * Mermaid's shapes by name (`@{ shape: doc }`), as Mermaid 11 spells them, and
+ * the dgm shape each is. A name for a shape dgm also writes with brackets is
+ * read too, so a flowchart copied from Mermaid reads as it was written.
+ */
+const NAMED_SHAPES: Readonly<Record<string, ShapeKind>> = {
+  rect: 'rect', rectangle: 'rect', proc: 'rect', process: 'rect',
+  rounded: 'round-rect', event: 'round-rect',
+  stadium: 'stadium', pill: 'stadium', terminal: 'stadium',
+  subproc: 'subroutine', subprocess: 'subroutine', subroutine: 'subroutine',
+  'fr-rect': 'subroutine', 'framed-rectangle': 'subroutine',
+  cyl: 'cylinder', cylinder: 'cylinder', database: 'cylinder', db: 'cylinder',
+  circle: 'ellipse', circ: 'ellipse',
+  diam: 'diamond', diamond: 'diamond', decision: 'diamond', question: 'diamond',
+  hex: 'hexagon', hexagon: 'hexagon', prepare: 'hexagon',
+  'lean-r': 'parallelogram', 'lean-right': 'parallelogram', 'in-out': 'parallelogram',
+  'trap-b': 'loop-start', trapezoid: 'loop-start', 'trapezoid-bottom': 'loop-start',
+  'trap-t': 'loop-end', 'inv-trapezoid': 'loop-end', 'trapezoid-top': 'loop-end',
+  doc: 'document', document: 'document',
+  text: 'text',
+};
+
+/**
+ * `@{ shape: doc, label: "仕様書" }` — Mermaid's way of naming a shape that has
+ * no bracket pair. The label is optional, and `\"` is a quote inside it.
+ */
+function readNamed(written: string): { text: string; shape: ShapeKind } | undefined {
+  const body = /^@\{(.*)\}$/s.exec(written)?.[1];
+  if (body === undefined) return undefined;
+  const name = /(?:^|,)\s*shape\s*:\s*([\w-]+)\s*(?:,|$)/.exec(body)?.[1];
+  const shape = name === undefined ? undefined : NAMED_SHAPES[name.toLowerCase()];
+  if (shape === undefined) return undefined;
+  const label = /(?:^|,)\s*label\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
+  return { shape, text: (label ?? '').replace(/\\"/g, '"').trim() };
 }
 
 /** `idBox textbox:"yamada@example.co.jp"` — a shape written as a part. */
@@ -600,6 +642,8 @@ function readItems(rows: readonly SourceLine[]): Item[] {
 }
 
 function readShape(text: string): { text: string; shape: ShapeKind } | undefined {
+  const named = readNamed(text);
+  if (named) return named;
   for (const { open, close, shape } of SHAPES) {
     if (text.startsWith(open) && text.endsWith(close) && text.length >= open.length + close.length) {
       return { text: text.slice(open.length, text.length - close.length).trim(), shape };

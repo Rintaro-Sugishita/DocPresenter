@@ -151,6 +151,16 @@ describe('.dgm の色付け', () => {
     expect(scopeOf(file, 21, 'oops')).toBe('invalid.illegal.unrecognized.dgm');
   });
 
+  it('サブルーチンと名前で書く図形を色分けする', async () => {
+    const file = ['flow {', '  a [[共通]]', '  b@{ shape: doc, label: "仕様書" }:::warn', '}'].join('\n');
+    expect(await scopeOf(file, 1, '[[')).toBe('keyword.operator.shape.dgm');
+    expect(await scopeOf(file, 1, ']]')).toBe('keyword.operator.shape.dgm');
+    expect(await scopeOf(file, 2, 'b')).toBe('entity.name.tag.dgm');
+    expect(await scopeOf(file, 2, 'doc')).toBe('support.constant.shape.dgm');
+    expect(await scopeOf(file, 2, '"仕様書"')).toBe('string.quoted.double.label.dgm');
+    expect(await scopeOf(file, 2, 'warn')).toBe('entity.other.attribute-name.class.dgm');
+  });
+
   it('拡張機能の宣言が文法と言語設定を指している', () => {
     const manifest = JSON.parse(readFileSync('packages/app-vscode-diagram/package.json', 'utf8'));
     const [language] = manifest.contributes.languages;

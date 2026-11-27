@@ -256,6 +256,29 @@ describe('フローチャートの図形', () => {
       ['loop-end', 'ループ終了'],
     ]);
   });
+
+  it('サブルーチンは [[ ]]、ドキュメントは Mermaid の @{ shape: doc } で書く', () => {
+    const d = parseDiagram([
+      'flow {',
+      '  a [[共通処理]]',
+      '  b@{ shape: doc, label: "仕様書" }',
+      '  c @{ shape: subproc, label: "下請け" }:::warn',
+      '  d@{ shape: doc }',
+      '  a --> b',
+      '}',
+    ].join('\n'));
+    expect(d.nodes.map(n => [n.id, n.shape, n.text, n.className])).toEqual([
+      ['a', 'subroutine', '共通処理', undefined],
+      ['b', 'document', '仕様書', undefined],
+      ['c', 'subroutine', '下請け', 'warn'],
+      ['d', 'document', '', undefined],
+    ]);
+    expect(d.edges).toHaveLength(1);
+  });
+
+  it('知らない名前の図形は誤り', () => {
+    expect(() => parseDiagram('flow {\n  a@{ shape: nope, label: "x" }\n}')).toThrow(DiagramParseError);
+  });
 });
 
 describe('ラベルの書式', () => {

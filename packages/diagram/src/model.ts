@@ -10,6 +10,9 @@ export type ShapeKind =
   // The flowchart set. A loop needs a start and an end that are read as a
   // pair, which is what the two trapezoids are for.
   | 'parallelogram' | 'hexagon' | 'loop-start' | 'loop-end'
+  // A step defined elsewhere, and a document: Mermaid's subroutine and its
+  // `@{ shape: doc }`.
+  | 'subroutine' | 'document'
   // A line standing on its own, as opposed to a connection between two
   // shapes. A screen is full of rules that divide it and arrows that point at
   // it, and neither of those joins one thing to another — so neither can be

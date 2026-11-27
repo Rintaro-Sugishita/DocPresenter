@@ -102,6 +102,25 @@ export function shapeOutlines(
         { x, y }, { x: x + w, y }, { x: x + w - cut, y: y + h }, { x: x + cut, y: y + h },
       ])];
     }
+    // A step written down elsewhere: a box with a bar inside each end.
+    case 'subroutine': {
+      const inset = Math.min(10, w / 8);
+      return [
+        { outline: { kind: 'rect', x, y, width: w, height: h, radius: 0 } },
+        { detail: 'fold', outline: { kind: 'path', d:
+          `M ${n(x + inset)} ${n(y)} L ${n(x + inset)} ${n(y + h)}`
+          + ` M ${n(x + w - inset)} ${n(y)} L ${n(x + w - inset)} ${n(y + h)}` } },
+      ];
+    }
+    // A sheet of paper: its bottom edge waves, down at the left and up at the right.
+    case 'document': {
+      const wave = Math.min(8, h * 0.12);
+      const base = y + h - wave;
+      return [{ outline: { kind: 'path', d:
+        `M ${n(x)} ${n(y)} L ${n(x + w)} ${n(y)} L ${n(x + w)} ${n(base)}`
+        + ` Q ${n(x + w * 0.75)} ${n(base - wave * 2)} ${n(x + w / 2)} ${n(base)}`
+        + ` T ${n(x)} ${n(base)} Z` } }];
+    }
     case 'cylinder': {
       const ry = cylinderRadius(h);
       return [

@@ -59,7 +59,7 @@ const ID = '[A-Za-z0-9_぀-鿿]';
 const ID_END = ID;
 const TYPED_WORD = /[\w./-]*$/;
 
-/** The twelve pairs, in the order a reader of flowcharts reaches for them. */
+/** The pairs (and the one shape Mermaid names), in the order a reader of flowcharts reaches for them. */
 const SHAPES: readonly { open: string; close: string; shape: ShapeKind }[] = [
   { open: '[', close: ']', shape: 'rect' },
   { open: '(', close: ')', shape: 'round-rect' },
@@ -73,6 +73,8 @@ const SHAPES: readonly { open: string; close: string; shape: ShapeKind }[] = [
   { open: '[\\', close: '/]', shape: 'loop-end' },
   { open: '>', close: ']', shape: 'note' },
   { open: '"', close: '"', shape: 'text' },
+  { open: '[[', close: ']]', shape: 'subroutine' },
+  { open: '@{ shape: doc, label: "', close: '" }', shape: 'document' },
 ];
 
 const CONNECTORS: readonly { written: string; detail: DiagramMessage }[] = [

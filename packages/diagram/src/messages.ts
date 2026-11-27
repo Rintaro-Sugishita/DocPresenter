@@ -273,6 +273,8 @@ export const DIAGRAM_MESSAGES = defineMessages({
   'diagram.shape.hexagon': '六角形',
   'diagram.shape.loop-start': 'ループ開始',
   'diagram.shape.loop-end': 'ループ終了',
+  'diagram.shape.subroutine': 'サブルーチン',
+  'diagram.shape.document': 'ドキュメント',
 
   // --- the pictures shipped with the tool -------------------------------------------
   'diagram.stencil.group.network': 'ネットワーク',
@@ -757,6 +759,8 @@ export const DIAGRAM_MESSAGES = defineMessages({
   'diagram.shape.hexagon': 'Hexagon',
   'diagram.shape.loop-start': 'Loop start',
   'diagram.shape.loop-end': 'Loop end',
+  'diagram.shape.subroutine': 'Subroutine',
+  'diagram.shape.document': 'Document',
 
   'diagram.stencil.group.network': 'Network',
   'diagram.stencil.group.ui': 'Screen controls',

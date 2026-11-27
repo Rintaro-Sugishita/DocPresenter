@@ -789,6 +789,9 @@ const BRACKETS: Readonly<Record<Node['shape'], readonly [string, string]>> = {
   hexagon: ['{{', '}}'],
   'loop-start': ['[/', '\\]'],
   'loop-end': ['[\\', '/]'],
+  subroutine: ['[[', ']]'],
+  // No bracket pair: Mermaid names this one.
+  document: ['@{ shape: doc, label: "', '" }'],
   line: ['--', ''],
 };
 

@@ -64,6 +64,7 @@
         { "include": "#line-node" },
         { "include": "#connection" },
         { "include": "#part-use" },
+        { "include": "#named-shape" },
         { "include": "#shape" }
       ]
     },
@@ -152,6 +153,7 @@
         { "include": "#line-node" },
         { "include": "#connection" },
         { "include": "#part-use" },
+        { "include": "#named-shape" },
         { "include": "#shape" }
       ]
     },
@@ -202,9 +204,25 @@
       }
     },
 
+    "named-shape": {
+      "comment": "`id@{ shape: doc, label: \"…\" }` — a shape Mermaid names rather than brackets (§3.1).",
+      "match": "^\\s*([A-Za-z0-9_぀-鿿]+)\\s*(@\\{)\\s*(shape)\\s*(:)\\s*([\\w-]+)\\s*(?:(,)\\s*(label)\\s*(:)\\s*(\"(?:[^\"\\\\]|\\\\.)*\"))?\\s*(\\})\\s*(?:(:::)([\\w-]+))?\\s*$",
+      "captures": {
+        "1": { "name": "entity.name.tag.dgm" },
+        "2": { "name": "keyword.operator.shape.dgm" },
+        "3": { "name": "variable.parameter.dgm" },
+        "5": { "name": "support.constant.shape.dgm" },
+        "7": { "name": "variable.parameter.dgm" },
+        "9": { "name": "string.quoted.double.label.dgm" },
+        "10": { "name": "keyword.operator.shape.dgm" },
+        "11": { "name": "punctuation.definition.class.dgm" },
+        "12": { "name": "entity.other.attribute-name.class.dgm" }
+      }
+    },
+
     "shape": {
       "comment": "The bracket pair is the shape (§3.1). Longer pairs are tried first, as the reader does.",
-      "match": "^\\s*([A-Za-z0-9_぀-鿿]+)\\s*(\\[/|\\[\\\\|\\{\\{|\\(\\[|\\[\\(|\\(\\(|>|\\[|\\{|\\(|\")(.*?)(\\\\\\]|/\\]|\\}\\}|\\]\\)|\\)\\]|\\)\\)|\\]|\\}|\\)|\")\\s*(?:(:::)([\\w-]+))?\\s*$",
+      "match": "^\\s*([A-Za-z0-9_぀-鿿]+)\\s*(\\[\\[|\\[/|\\[\\\\|\\{\\{|\\(\\[|\\[\\(|\\(\\(|>|\\[|\\{|\\(|\")(.*?)(\\]\\]|\\\\\\]|/\\]|\\}\\}|\\]\\)|\\)\\]|\\)\\)|\\]|\\}|\\)|\")\\s*(?:(:::)([\\w-]+))?\\s*$",
       "captures": {
         "1": { "name": "entity.name.tag.dgm" },
         "2": { "name": "keyword.operator.shape.dgm" },

@@ -42,6 +42,12 @@ function picture(source: string, read: PartReader): string {
 const lines = (...text: string[]): string => `${text.join('\n')}\n`;
 
 describe('formatDiagram', () => {
+  it('サブルーチンとドキュメントの書き方を揃える', () => {
+    const text = formatDiagram(lines('flow {', '  a[[ 共通 ]]', '  bb @{shape:document,label:"仕様書"}', '}')).text;
+    expect(text).toContain('  a  [[共通]]');
+    expect(text).toContain('  bb @{ shape: doc, label: "仕様書" }');
+  });
+
   it('writes a hand-typed drawing in the canonical form', () => {
     const typed = lines(
       '# 構成図',

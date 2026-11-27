@@ -46,6 +46,8 @@ const PRESETS: Readonly<Record<
   // turned over.
   'loop-start':    { preset: 'trapezoid' },
   'loop-end':      { preset: 'trapezoid', flipV: true },
+  'subroutine':    { preset: 'flowChartPredefinedProcess' },
+  'document':      { preset: 'flowChartDocument' },
 };
 
 export interface DrawingOptions {
