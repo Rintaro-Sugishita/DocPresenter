@@ -51,8 +51,8 @@ export function renderDiagram(
   const tables = new Map(laid.tables.map(table => [table.container, table]));
 
   // A shape written `visible: false` keeps its room and is not drawn, nor is
-  // what it holds, nor a connection to it — except for an editor, which draws
-  // it faintly so it can be picked.
+  // what it holds, nor a connection to it. An editor keeps it in the picture,
+  // marked, so its outline can be shown when it is picked; it draws nothing.
   const unseen = new Set<string>();
   const hide = (id: string, depth = 0): void => {
     if (unseen.has(id) || depth > 64) return;
@@ -89,7 +89,8 @@ export function renderDiagram(
     }
   }
   const drawn = laid.routes
-    .filter(route => hidden || (route.edge.line !== 'invisible' && !unseen.has(route.edge.from) && !unseen.has(route.edge.to)))
+    .filter(route => !unseen.has(route.edge.from) && !unseen.has(route.edge.to))
+    .filter(route => hidden || route.edge.line !== 'invisible')
     .map(route => renderEdge(route, byId, laid.boxes, rounded, marks, ends));
   const edges = [
     ...drawn.map(e => e.geometry),

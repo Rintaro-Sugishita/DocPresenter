@@ -13,9 +13,11 @@ export const DIAGRAM_STYLE = `
 /* Ctrl held while dragging: the copy that will be left follows the pointer,
    drawn faint, and the shapes stay where they are. */
 .dp-canvas-ghost { opacity: 0.55; pointer-events: none; }
-/* Visible = False: still there to pick, drawn faintly with a dashed edge. */
-.dp-canvas-stage .dp-unseen { opacity: 0.3; }
-.dp-canvas-stage .dp-unseen > :not(text) { stroke-dasharray: 4 3; }
+/* Visible = False: drawn as nothing, as in the document, and not in the way
+   of a press either. It keeps its room (an empty row of a stack); picked from
+   the source or the item table, only the selection's outline shows where. */
+.dp-canvas-stage .dp-unseen { opacity: 0; pointer-events: none; }
+.dp-canvas-stage .dp-unseen * { pointer-events: none !important; }
 .dp-canvas-copying, .dp-canvas-copying * { cursor: copy !important; }
 .dp-canvas-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 0.5em;

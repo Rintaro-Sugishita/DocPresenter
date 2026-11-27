@@ -765,7 +765,7 @@ Recognised properties in version 0.1:
 | `font` | no | — | the typeface of its label, one family name (`font: "Yu Gothic"`) |
 | `font-size` | no | — | the size of its label in units (`font-size: 18`); 6 to 96. The shape is measured at it |
 | `enabled` | no | yes | `enabled: false` draws a control that cannot be used: the `disabled` part's look (§7.7) |
-| `visible` | no | yes | `visible: false` keeps the shape's room and draws nothing — not what it holds, not its connections (an empty row in a stack). An editor draws it faintly so it can be picked |
+| `visible` | no | yes | `visible: false` keeps the shape's room and draws nothing — not what it holds, not its connections (an empty row in a stack). An editor draws nothing either; picked from the source or a table, it shows only the selection outline |
 | `opacity` | no | — | how see-through the shape is, 0 to 1 |
 
 A property not listed here is passed through as a token. A reader MUST NOT reject
