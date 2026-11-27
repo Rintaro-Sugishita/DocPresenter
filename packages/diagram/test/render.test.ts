@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { parseDiagram } from '@docpresenter/diagram';
-import { renderDiagram, renderOverlay, roundedPath, withParts } from '../src/index.js';
+import { layOutDiagram, renderDiagram, renderOverlay, roundedPath, withParts } from '../src/index.js';
 
 const draw = (path: string): string => renderDiagram(parseDiagram(readFileSync(path, 'utf8')));
 
@@ -260,6 +260,25 @@ describe('部品', () => {
 
   it('知らない部品は黙って消えない', () => {
     expect(draw('net/nope')).toContain('dp-missing-part');
+  });
+
+  it('絵から下へ出る線は、名前を貫かず名前の下から出る', () => {
+    const file = parseDiagram([
+      'free {', '  r [ルータ]', '  b [下]', '  s [横]', '  r --> b', '  r --> s', '}', '',
+      'layout {', '  r @ (0, 0) 100x90', '  b @ (0, 200) 100x40', '  s @ (300, 10) 100x40', '}', '',
+      'style {', '  r { icon: net/router }', '}',
+    ].join('\n'));
+    const svg = renderDiagram(file);
+    const r = layOutDiagram(file).boxes.get('r')!;
+    const start = (to: string): number[] => {
+      const edge = new RegExp(`data-edge="r-&gt;${to}"><polyline points="([0-9.]+),([0-9.]+)`).exec(svg);
+      return [Number(edge?.[1]), Number(edge?.[2])];
+    };
+    // 下へは箱（絵と名前）の下端から。
+    expect(start('b')[1]).toBeCloseTo(r.y + r.height, 0);
+    // 横へは今までどおり絵の縁から。
+    expect(start('s')[0]).toBeLessThan(r.x + r.width);
+    expect(start('s')[1]).toBeLessThan(r.y + r.height - 20);
   });
 });
 

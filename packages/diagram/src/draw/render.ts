@@ -596,10 +596,9 @@ function renderEdge(
     points = [moved(points[0]!, from, fromArt), moved(points[1]!, to, toArt)];
   }
   const clipped = [...points];
-  clipped[0] = border(fromArt ?? from, fromArt ? 'rect' : byId.get(edge.from)?.shape ?? 'rect', points[1]!, points[0]);
-  clipped[clipped.length - 1] = border(
-    toArt ?? to, toArt ? 'rect' : byId.get(edge.to)?.shape ?? 'rect',
-    points[points.length - 2]!, points[points.length - 1]);
+  clipped[0] = endAt(from, fromArt, byId.get(edge.from)?.shape ?? 'rect', points[1]!, points[0]!);
+  clipped[clipped.length - 1] = endAt(
+    to, toArt, byId.get(edge.to)?.shape ?? 'rect', points[points.length - 2]!, points[points.length - 1]!);
 
   const plate = edgeLabelBox(route);
   const change = marks?.edges.get(`${edge.from}->${edge.to}`);
@@ -624,6 +623,19 @@ function renderEdge(
     geometry,
     label: plate && route.labelAt ? open + labelText(plate, route.labelAt) + '</g>' : '',
   };
+}
+
+/**
+ * Where a line meets a shape. A picture with its name under it is met at the
+ * picture — unless the line leaves through the picture's bottom, where it
+ * would run on through the name: then it meets the bottom of the name.
+ */
+function endAt(box: Box, art: Box | undefined, shape: ShapeKind, toward: Point, at: Point): Point {
+  if (!art) return border(box, shape, toward, at);
+  const met = border(art, 'rect', toward, at);
+  const bottom = art.y + art.height;
+  if (Math.abs(met.y - bottom) > 0.5 || toward.y <= bottom) return met;
+  return border(box, 'rect', toward, at);
 }
 
 function arrowHead(start: Point, end: Point): string {
