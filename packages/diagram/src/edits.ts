@@ -251,6 +251,30 @@ function intoLayout(file: DiagramFile, source: string, line: string): Omit<Edit,
   return { span: { start: end, end: byteLength(source) }, text: `\n\nlayout {\n  ${line}\n}\n` };
 }
 
+/** A callout's line: `callout memo1 api "words"`. */
+export function calloutLine(id: string, target: string, text: string): string {
+  return `callout ${id} ${target} "${text.replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * Puts a callout on a shape: a balloon of words pointing at it, its own line
+ * at the end of the drawing. It is placed beside the shape until someone
+ * drags it, which pins it like any shape.
+ */
+export function addCallout(file: DiagramFile, source: string, target: string, text: string): { edit: Edit; id: string } {
+  if (!file.body) throw new DiagramEditError(dgm('diagram.edit.noBody'));
+  find(file, target);
+  const id = nextShapeId(file, 'callout');
+  return {
+    id,
+    edit: {
+      span: { start: file.body.insertAt, end: file.body.insertAt },
+      text: `\n${file.body.indent}${calloutLine(id, target, text)}`,
+      ...described(dgm('diagram.did.callout')),
+    },
+  };
+}
+
 /** Everything a group holds, including what the groups inside it hold. */
 export function groupMembers(file: DiagramFile, id: string): string[] {
   const seen = new Set<string>();
@@ -425,6 +449,8 @@ const BRACKETS: Readonly<Record<ShapeKind, readonly [string, string]>> = {
   'loop-start': ['[/', '\\]'],
   'loop-end': ['[\\', '/]'],
   subroutine: ['[[', ']]'],
+  // Written as a line of its own (calloutLine); the pair is never used.
+  callout: ['"', '"'],
   // No bracket pair: Mermaid names this one.
   document: ['@{ shape: doc, label: "', '" }'],
   // A line is written as the connector it is drawn like, and has nothing to
@@ -437,7 +463,7 @@ const BASE: Readonly<Record<ShapeKind, string>> = {
   rect: 'box', 'round-rect': 'box', stadium: 'pill', cylinder: 'store',
   ellipse: 'oval', diamond: 'branch', note: 'note', text: 'label', group: 'group',
   parallelogram: 'io', hexagon: 'prep', 'loop-start': 'loop', 'loop-end': 'loopEnd',
-  subroutine: 'sub', document: 'doc',
+  subroutine: 'sub', document: 'doc', callout: 'memo',
   line: 'rule',
 };
 
@@ -640,6 +666,8 @@ function removalOf(file: DiagramFile, source: string, ids: readonly string[]): C
     if (!file.nodes.some(n => n.id === id)) throw new DiagramEditError(dgm('diagram.edit.missingShape', { id }));
     going.add(id);
   }
+  // A callout goes with what it points at: it would point at nothing.
+  for (const node of file.nodes) if (node.target !== undefined && going.has(node.target)) going.add(node.id);
 
   const changes: Change[] = [];
   for (const node of file.nodes) {
@@ -966,6 +994,8 @@ export function setItems(
 export function setNodeShape(file: DiagramFile, id: string, shape: ShapeKind): Edit {
   const node = find(file, id);
   if (node.shape === 'group') throw new DiagramEditError(dgm('diagram.edit.groupShape'));
+  // A callout is a balloon for another shape, and nothing else is.
+  if (node.shape === 'callout' || shape === 'callout') throw new DiagramEditError(dgm('diagram.edit.groupShape'));
   // The shape's range covers the rows as well, so writing one line over it
   // would take them with it. Rows belong to a part; stop rather than drop.
   if (node.items.length > 0) throw new DiagramEditError(dgm('diagram.edit.rowsShape'));
@@ -1092,6 +1122,7 @@ function find(file: DiagramFile, id: string): Node {
 function nodeLine(node: Node, shape: ShapeKind, text: string, gap = ' '): string {
   const [open, close] = BRACKETS[shape];
   const name = node.className === undefined ? '' : `:::${node.className}`;
+  if (shape === 'callout') return calloutLine(node.id, node.target ?? '', text) + name;
   return `${node.id}${gap}${open}${text}${close}${name}`;
 }
 

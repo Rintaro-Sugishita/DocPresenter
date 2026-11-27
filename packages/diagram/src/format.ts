@@ -24,6 +24,7 @@ import { layOutDiagram } from './layout.js';
 import { dgm } from './messages.js';
 import type { Bend, Callout, Container, DiagramFile, Edge, Node, Part, Placement, Sizing } from './model.js';
 import { parseDiagram } from './parse.js';
+import { calloutLine } from './edits.js';
 import { withParts, type PartReader } from './parts.js';
 
 export interface FormattedDiagram {
@@ -663,6 +664,9 @@ function writeBody(
       ? spaced(piece, [INDENT + groupLine(piece.value, laneColumns, order, 'lane')])
       : piece.value.shape === 'group'
       ? (INDENT + groupLine(piece.value, groupColumns, order)).split('\n')
+      : piece.value.shape === 'callout'
+      ? [INDENT + calloutLine(piece.value.id, piece.value.target ?? '', piece.value.text)
+        + (piece.value.className === undefined ? '' : `:::${piece.value.className}`)]
       : shapeLines(file, piece, lines, idWidth),
   });
   const writeEdge = (piece: Piece<Edge>): Written => ({
@@ -794,6 +798,7 @@ const BRACKETS: Readonly<Record<Node['shape'], readonly [string, string]>> = {
   'loop-start': ['[/', '\\]'],
   'loop-end': ['[\\', '/]'],
   subroutine: ['[[', ']]'],
+  callout: ['"', '"'],
   // No bracket pair: Mermaid names this one.
   document: ['@{ shape: doc, label: "', '" }'],
   line: ['--', ''],

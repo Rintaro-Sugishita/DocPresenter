@@ -65,6 +65,8 @@ export function shapeOutlines(
     case 'rect':       return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 0 } }];
     case 'group':      return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 4 } }];
     case 'round-rect': return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 8 } }];
+    // Its tail is drawn with it where the shape it points at is known (balloonPath).
+    case 'callout':    return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 6 } }];
     case 'stadium':    return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: h / 2 } }];
     case 'ellipse':
       return [{ outline: { kind: 'ellipse', cx: x + w / 2, cy: y + h / 2, rx: w / 2, ry: h / 2 } }];
@@ -214,6 +216,39 @@ export function labelLayout(
       + pictureHeight + lineHeight * 0.65
     : box.y + (box.height + lid) / 2 - ((box.lines.length - 1) * lineHeight) / 2;
   return { x, anchor, top, lineHeight };
+}
+
+/**
+ * A callout's balloon with its tail, as one outline: a rounded box, and on the
+ * side that faces the shape it points at a wedge that reaches that shape's
+ * edge. One path, so the tail joins the box without a seam.
+ */
+export function balloonPath(box: Box, target: Box): string {
+  const { x, y, width: w, height: h } = box;
+  const r = Math.min(6, w / 4, h / 4);
+  const c = { x: x + w / 2, y: y + h / 2 };
+  const t = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
+  // The point of the target's edge on the way from the balloon's middle.
+  const tip = border(target, 'rect', c, t);
+  const inside = tip.x > x && tip.x < x + w && tip.y > y && tip.y < y + h;
+  const dx = (tip.x - c.x) / (w / 2 || 1);
+  const dy = (tip.y - c.y) / (h / 2 || 1);
+  const side: 'top' | 'bottom' | 'left' | 'right' = Math.abs(dx) > Math.abs(dy)
+    ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'bottom' : 'top');
+  const half = 7;
+  const along = (low: number, high: number, at: number): number => Math.max(low + r + half, Math.min(high - r - half, at));
+  const wedge = (a: string, b: string): string => (inside ? '' : `L ${a} L ${n(tip.x)} ${n(tip.y)} L ${b} `);
+  const bx = along(x, x + w, (c.x + tip.x) / 2);
+  const by = along(y, y + h, (c.y + tip.y) / 2);
+  return `M ${n(x + r)} ${n(y)} `
+    + (side === 'top' ? wedge(`${n(bx - half)} ${n(y)}`, `${n(bx + half)} ${n(y)}`) : '')
+    + `L ${n(x + w - r)} ${n(y)} A ${n(r)} ${n(r)} 0 0 1 ${n(x + w)} ${n(y + r)} `
+    + (side === 'right' ? wedge(`${n(x + w)} ${n(by - half)}`, `${n(x + w)} ${n(by + half)}`) : '')
+    + `L ${n(x + w)} ${n(y + h - r)} A ${n(r)} ${n(r)} 0 0 1 ${n(x + w - r)} ${n(y + h)} `
+    + (side === 'bottom' ? wedge(`${n(bx + half)} ${n(y + h)}`, `${n(bx - half)} ${n(y + h)}`) : '')
+    + `L ${n(x + r)} ${n(y + h)} A ${n(r)} ${n(r)} 0 0 1 ${n(x)} ${n(y + h - r)} `
+    + (side === 'left' ? wedge(`${n(x)} ${n(by + half)}`, `${n(x)} ${n(by - half)}`) : '')
+    + `L ${n(x)} ${n(y + r)} A ${n(r)} ${n(r)} 0 0 1 ${n(x + r)} ${n(y)} Z`;
 }
 
 /** Where the line from the centre towards `towards` leaves the shape. */

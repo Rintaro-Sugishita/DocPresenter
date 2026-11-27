@@ -136,6 +136,7 @@ const NODE_GAP = 36;     // between shapes in the same row
 const GROUP_PAD = 20;    // between a group's border and its contents
 const GROUP_HEADER = 18; // room for the group's own label
 const CHANNEL_GAP = 28;  // between the shapes and a detouring connection
+const CALLOUT_GAP = 18;  // between a callout and the shape it points at, for its tail
 const FONT = 14;
 const LINE_HEIGHT = 20;
 /** How far apart the lines of words of a size are: as the default is, scaled. */
@@ -156,11 +157,14 @@ export const EDGE_LABEL = { fontSize: 12, padding: 8, height: 18, lineHeight: 15
 export function layOutDiagram(diagram: DiagramFile, locale: Locale = DEFAULT_LOCALE): LaidOutDiagram {
   const diagnostics: Phrase[] = [];
   const byId = new Map(diagram.nodes.map(n => [n.id, n]));
-  const plain = diagram.nodes.filter(n => n.shape !== 'group');
+  // A callout is laid out last, beside what it points at: it takes no part
+  // in how the drawing is arranged and no line goes round it.
+  const balloons = diagram.nodes.filter(n => n.shape === 'callout');
+  const plain = diagram.nodes.filter(n => n.shape !== 'group' && n.shape !== 'callout');
   const groups = diagram.nodes.filter(n => n.shape === 'group');
 
   const sizes = new Map<string, { width: number; height: number; lines: readonly TextLine[]; natural?: number }>();
-  for (const node of plain) sizes.set(node.id, measure(node, diagram));
+  for (const node of [...plain, ...balloons]) sizes.set(node.id, measure(node, diagram));
 
   const auto = diagram.mode === 'flow'
     ? autoPositions(diagram, plain, sizes, diagnostics)
@@ -235,6 +239,24 @@ export function layOutDiagram(diagram: DiagramFile, locale: Locale = DEFAULT_LOC
     if (box) boxes.set(group.id, box);
   }
 
+  const routed = new Map(boxes);
+  for (const node of balloons) {
+    const target = node.target === undefined ? undefined : boxes.get(node.target);
+    const size = sizes.get(node.id)!;
+    const pin = diagram.layout.get(node.id);
+    if (!target) diagnostics.push(dgm('diagram.layout.missingEnd', { id: node.target ?? node.id }));
+    // Above and to the right of what it points at, unless it was put somewhere.
+    const at = pin ?? (target
+      ? { x: target.x + target.width * 0.6, y: target.y - size.height - CALLOUT_GAP }
+      : undefined);
+    if (!at) continue;
+    boxes.set(node.id, {
+      x: at.x, y: at.y,
+      width: pin?.width ?? size.width, height: pin?.height ?? size.height,
+      z: pin?.z ?? 1, lines: size.lines,
+    });
+  }
+
   for (const edge of diagram.edges) {
     for (const end of [edge.from, edge.to]) {
       if (!byId.has(end)) diagnostics.push(dgm('diagram.layout.missingEnd', { id: end }));
@@ -249,7 +271,7 @@ export function layOutDiagram(diagram: DiagramFile, locale: Locale = DEFAULT_LOC
   for (const note of diagram.itemLinks?.notes ?? []) diagnostics.push(note);
   const marks = itemMarks(diagram, boxes);
 
-  const routes = route(diagram, boxes, auto.courses);
+  const routes = route(diagram, routed, auto.courses);
   const notes = diagnostics.map(one => ({ id: one.id, message: say(locale, one), span: placeOf(diagram, one) }));
   return normalize(boxes, routes, diagram, notes, holes, marks, tables);
 }

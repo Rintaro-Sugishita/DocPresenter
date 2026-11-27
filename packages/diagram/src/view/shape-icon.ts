@@ -36,6 +36,8 @@ export function shapeIcon(shape: ShapeKind): string {
         return `<polygon points="1.5,2.5 16.5,2.5 14,13.5 4,13.5" ${OUTLINE}/>`;
       case 'line':
         return `<path d="M1.5 8 L16.5 8" ${OUTLINE}/>`;
+      case 'callout':
+        return `<path d="M3 2.5 L15 2.5 Q16.5 2.5 16.5 4 L16.5 9 Q16.5 10.5 15 10.5 L8 10.5 L4.5 14 L5 10.5 L3 10.5 Q1.5 10.5 1.5 9 L1.5 4 Q1.5 2.5 3 2.5 Z" ${OUTLINE}/>`;
       case 'subroutine':
         return `<rect x="1.5" y="2.5" width="15" height="11" ${OUTLINE}/>`
           + `<path d="M4 2.5 L4 13.5 M14 2.5 L14 13.5" ${OUTLINE}/>`;

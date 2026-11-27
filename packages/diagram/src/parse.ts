@@ -96,6 +96,12 @@ const SIZING = /^([A-Za-z0-9_぀-鿿]+)\s+(\d+)x(\d+)\s*$/;
 const PLACEMENT = /^([A-Za-z0-9_぀-鿿]+)\s*@\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s*(?:(\d+)x(\d+))?\s*(?:z\s*:\s*(-?\d+))?\s*(lock)?\s*$/;
 /** `a -> b @ (120, 200); (320, 200)` — the corners a connection turns through. */
 const BEND = /^([A-Za-z0-9_぀-鿿]+)\s*-+>\s*([A-Za-z0-9_぀-鿿]+)\s*@\s*(.+)$/;
+/**
+ * `callout memo1 api "ここで JWT を検証する"` — a balloon of words pointing at a
+ * shape. Its own id, so it is placed, styled and deleted like any shape; the
+ * shape it points at; its words, quoted, `\"` for a quote.
+ */
+const CALLOUT_NODE = /^callout\s+([A-Za-z0-9_぀-鿿]+)\s+([A-Za-z0-9_぀-鿿]+)\s*(?:"((?:[^"\\]|\\.)*)")?\s*(?::::([\w-]+))?\s*$/;
 /** `route: avoid` — how the lines of the drawing run, in its layout section. */
 const ROUTE_ALL = /^route\s*:\s*(straight|avoid)\s*$/;
 /** `a -> b route: avoid` — how one line runs. */
@@ -108,7 +114,7 @@ const ROUTE_LINE = /^([A-Za-z0-9_぀-鿿]+)\s*-+>\s*([A-Za-z0-9_぀-鿿]+)\s+rou
  * read. The first is cut where a connector or a bracket starts.
  */
 const LEADING_NAME = new RegExp(
-  `^(?:group\\s+|lane\\s+|(?:stack|grid|tabs)\\s+)?([${ID_CHARS}-]+?)(?=\\s|$|[\\[({>"@:<~]|-[-.>])`);
+  `^(?:group\\s+|lane\\s+|callout\\s+|(?:stack|grid|tabs)\\s+)?([${ID_CHARS}-]+?)(?=\\s|$|[\\[({>"@:<~]|-[-.>])`);
 const TARGET_NAME = new RegExp(
   `^[${ID_CHARS}]+\\s*(?:<-\\.->|<-->|<->|-\\.->|-->|->|--|-+>|~~~)\\s*([${ID_CHARS}-]+)`);
 
@@ -529,6 +535,15 @@ function parseBody(
         className: undefined, items: [],
         children: lane[3]!.split(';').map(s => s.trim()).filter(s => s !== ''),
         span,
+      });
+      continue;
+    }
+
+    const balloon = CALLOUT_NODE.exec(text);
+    if (balloon) {
+      nodes.push({
+        id: balloon[1]!, text: (balloon[3] ?? '').replace(/\\"/g, '"'), shape: 'callout', target: balloon[2]!,
+        className: balloon[4], children: [], items: [], span,
       });
       continue;
     }

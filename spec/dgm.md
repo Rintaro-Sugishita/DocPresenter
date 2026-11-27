@@ -436,6 +436,23 @@ Connections cross lanes freely; a lane is not something a line goes round.
 The order of the `lane` lines is the order of the bands, so a writer MUST keep
 it (§6.3).
 
+### 3.7 A callout
+
+```
+callout id target "words" [:::class]
+```
+
+A balloon of words pointing at another shape: an aside about that shape,
+drawn beside it with a tail that reaches its edge. It has an id of its own, so
+it is pinned, sized, styled and deleted like any shape; `target` is the shape
+it points at, and the words are quoted, `\"` for a quote inside them, `
+` a
+line break as in any label. A callout takes no part in arranging the drawing:
+a flow lays itself out without it, no connection goes round it, and with no
+pin it is put above and to the right of what it points at. A pin puts it
+anywhere; its tail follows. Deleting the shape it points at deletes it too.
+A callout is drawn in front of the shapes (`z` 1 unless its pin says).
+
 ### 3.4 Example
 
 ```

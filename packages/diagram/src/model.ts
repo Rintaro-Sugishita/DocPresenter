@@ -13,6 +13,8 @@ export type ShapeKind =
   // A step defined elsewhere, and a document: Mermaid's subroutine and its
   // `@{ shape: doc }`.
   | 'subroutine' | 'document'
+  // A balloon of words pointing at another shape: `callout id target "…"`.
+  | 'callout'
   // A line standing on its own, as opposed to a connection between two
   // shapes. A screen is full of rules that divide it and arrows that point at
   // it, and neither of those joins one thing to another — so neither can be
@@ -48,6 +50,8 @@ export type FlowDirection = 'TB' | 'TD' | 'BT' | 'LR' | 'RL';
 export interface Node {
   readonly id: string;
   readonly text: string;
+  /** What a callout points at: the id of another shape. Only a callout has one. */
+  readonly target?: string;
   readonly shape: ShapeKind;
   /**
    * The rows of a tree, a list or a menu, when the shape is one of those.

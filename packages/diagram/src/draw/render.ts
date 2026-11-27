@@ -19,7 +19,7 @@ import { isListing, listingArt } from './listing.js';
 import { TABLE_PICTURE, type TableRules } from '../arrange.js';
 import { members, scrollsAcross, scrollsDown, shownPage, tabPages, SCROLL_BAR, TAB_STRIP } from '../arrange.js';
 import {
-  arrowHead as arrowCorners, border, cylinderRadius, labelLayout, n, roundedPath, shapeOutlines,
+  arrowHead as arrowCorners, balloonPath, border, cylinderRadius, labelLayout, n, roundedPath, shapeOutlines,
   LINE_HEIGHT, PLAIN_LINE, type LineLook, type Outline, type ShapePart,
 } from './geometry.js';
 
@@ -70,7 +70,11 @@ export function renderDiagram(
     const box = laid.boxes.get(id);
     if (!node || !box) continue;
     if (unseen.has(id) && !hidden) continue;
-    const drawn = renderNode(node, box, diagram, url, marks, tables.get(id));
+    const target = node.target === undefined ? undefined : laid.boxes.get(node.target);
+    // A balloon pointing at a shape nobody draws points at nothing.
+    if (node.target !== undefined && unseen.has(node.target) && !unseen.has(id)) unseen.add(id);
+    if (unseen.has(id) && !hidden) continue;
+    const drawn = renderNode(node, box, diagram, url, marks, tables.get(id), target);
     (box.z < 0 ? behind : front).push(unseen.has(id) ? drawn.replace('class="dp-node', 'class="dp-unseen dp-node') : drawn);
   }
 
@@ -158,7 +162,7 @@ export function diagramDiagnostics(diagram: DiagramFile, locale: Locale = DEFAUL
 
 function renderNode(
   node: Node, box: Box, diagram: DiagramFile, url?: (path: string) => string,
-  marks?: DiagramMarks, table?: TableRules,
+  marks?: DiagramMarks, table?: TableRules, target?: Box,
 ): string {
   const icon = diagram.style.get(node.id)?.get('icon');
   const classes = [
@@ -175,7 +179,9 @@ function renderNode(
   // for a control that holds a value, nowhere for a scrollbar.
   const shape = icon
     ? (table && icon === TABLE_PICTURE ? tableArt(box, table) : picture(iconPicture(diagram, icon) ?? icon, box, url, node.items))
-    : shapeElement(node.shape, box, lineLook(diagram.style.get(node.id)));
+    : node.shape === 'callout' && target
+      ? `<path d="${balloonPath(box, target)}"/>`
+      : shapeElement(node.shape, box, lineLook(diagram.style.get(node.id)));
   const place = textPlace(icon);
   const text = node.shape === 'group'
     ? groupLabel(box)

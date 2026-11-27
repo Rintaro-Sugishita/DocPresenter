@@ -48,6 +48,7 @@ const PRESETS: Readonly<Record<
   'loop-end':      { preset: 'trapezoid', flipV: true },
   'subroutine':    { preset: 'flowChartPredefinedProcess' },
   'document':      { preset: 'flowChartDocument' },
+  'callout':       { preset: 'wedgeRoundRectCallout' },
 };
 
 export interface DrawingOptions {

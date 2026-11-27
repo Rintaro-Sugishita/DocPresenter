@@ -64,6 +64,7 @@
         { "include": "#line-node" },
         { "include": "#connection" },
         { "include": "#part-use" },
+        { "include": "#callout" },
         { "include": "#named-shape" },
         { "include": "#shape" }
       ]
@@ -153,6 +154,7 @@
         { "include": "#line-node" },
         { "include": "#connection" },
         { "include": "#part-use" },
+        { "include": "#callout" },
         { "include": "#named-shape" },
         { "include": "#shape" }
       ]
@@ -199,6 +201,19 @@
         "2": { "name": "support.class.part.dgm" },
         "3": { "name": "punctuation.separator.part.dgm" },
         "4": { "name": "string.quoted.double.label.dgm", "patterns": [{ "include": "#inline" }] },
+        "5": { "name": "punctuation.definition.class.dgm" },
+        "6": { "name": "entity.other.attribute-name.class.dgm" }
+      }
+    },
+
+    "callout": {
+      "comment": "`callout memo1 api \"…\"` — a balloon of words pointing at a shape (§3.7).",
+      "match": "^\\s*(callout)\\s+([A-Za-z0-9_぀-鿿]+)\\s+([A-Za-z0-9_぀-鿿]+)\\s*(\"(?:[^\"\\\\]|\\\\.)*\")?\\s*(?:(:::)([\\w-]+))?\\s*$",
+      "captures": {
+        "1": { "name": "keyword.other.callout.dgm" },
+        "2": { "name": "entity.name.tag.dgm" },
+        "3": { "name": "variable.other.dgm" },
+        "4": { "name": "string.quoted.double.label.dgm" },
         "5": { "name": "punctuation.definition.class.dgm" },
         "6": { "name": "entity.other.attribute-name.class.dgm" }
       }

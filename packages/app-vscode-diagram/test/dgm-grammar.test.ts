@@ -161,6 +161,13 @@ describe('.dgm の色付け', () => {
     expect(await scopeOf(file, 2, 'warn')).toBe('entity.other.attribute-name.class.dgm');
   });
 
+  it('吹き出しの行に色が付く', () => {
+    const file = ['free {', '  api [API]', '  callout memo1 api "検証する"', '}'].join('\n');
+    expect(scopeOf(file, 2, 'callout')).toBe('keyword.other.callout.dgm');
+    expect(scopeOf(file, 2, 'memo1')).toBe('entity.name.tag.dgm');
+    expect(scopeOf(file, 2, 'api')).toBe('variable.other.dgm');
+  });
+
   it('拡張機能の宣言が文法と言語設定を指している', () => {
     const manifest = JSON.parse(readFileSync('packages/app-vscode-diagram/package.json', 'utf8'));
     const [language] = manifest.contributes.languages;

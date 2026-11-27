@@ -22,7 +22,7 @@ import {
 import { DIAGRAM_MESSAGES, dgm } from '../messages.js';
 import {
   addNode, bendEdge, canUnpin, editBetween, withLibrary, connectNodes, disconnectNodes, groupMembers, groupNodes,
-  nextShapeId, pinNode, pinNodes, restack, setDrawingRoute, setLineRoute, setLocked, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, setStackFlow,
+  addCallout, nextShapeId, pinNode, pinNodes, restack, setDrawingRoute, setLineRoute, setLocked, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, setStackFlow,
   putIntoContainer, setNodePart, setNodeShape, setNodeStyle, setNodeText, unpinNode,
   setEdgeLabel, renameNode, moveToOrigin,
   DiagramEditError,
@@ -2609,6 +2609,25 @@ export function createCanvas(options: CanvasOptions): Canvas {
           name => options.apply(() => eachOf(targets.length > 0 ? targets : [id],
             (now, text, one) => setNodePart(now, text, one, name), dgm('diagram.did.changePart')), [...picked]),
           targets.length > 1 ? undefined : file.partOf.get(id)),
+      });
+    }
+    // Words pointing at the shape, in a balloon beside it.
+    if (node && node.shape !== 'callout' && node.shape !== 'line' && file.body) {
+      items.push({
+        label: t('diagram.canvas.addCallout'),
+        icon: shapeIcon('callout'),
+        separated: true,
+        run: () => {
+          let added: { edit: Edit; id: string };
+          try {
+            added = addCallout(file, source, id, t('diagram.new.callout'));
+          } catch (error) {
+            if (error instanceof DiagramEditError) { options.onError?.(describeEdit(error)); return; }
+            throw error;
+          }
+          textPicks.set(owner, added.id);
+          options.apply(() => added.edit, [added.id]);
+        },
       });
     }
     items.push(...stateItems(id));
