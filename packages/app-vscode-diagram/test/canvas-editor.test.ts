@@ -40,7 +40,7 @@ describe('キャンバス', () => {
     expect(view.html()).toContain('canvas.js');
     await view.say({ kind: 'ready' });
     expect(view.sent).toEqual([{
-      kind: 'open', source: DGM, libraries: { '../shared/parts.dgm': PARTS }, itemTable: 'login-items.table', locale: 'ja', pictures: {},
+      kind: 'open', source: DGM, libraries: { '../shared/parts.dgm': PARTS }, itemTable: 'login-items.table', locale: 'ja', pictures: {}, commitKey: 'ctrl-enter',
     }]);
   });
 

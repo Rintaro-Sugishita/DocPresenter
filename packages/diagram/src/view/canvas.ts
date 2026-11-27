@@ -2093,6 +2093,9 @@ export function createCanvas(options: CanvasOptions): Canvas {
       else kinds.set(part.group, [one]);
     }
     const menus = [...kinds].map(([group, items]): MenuItem => ({ label: group, items }));
+    // The repository's own icons first: they are why this project has a set.
+    const own = projectIcons(name => addShape('text', event, name, name));
+    if (own) menus.unshift(own);
     // A zone — the frame round a LAN or a DMZ — goes with the pictures: it is
     // what a network drawing puts them in. A drawing laid out by its flow has
     // nowhere to pin one.
@@ -2104,6 +2107,28 @@ export function createCanvas(options: CanvasOptions): Canvas {
       });
     }
     return menus;
+  }
+
+  /**
+   * The repository's icons (`.docpresenter/icons.yml`) as a menu of their
+   * own, each drawn small with its own picture; undefined when it has none.
+   */
+  function projectIcons(run: (name: string) => void, current?: string): MenuItem | undefined {
+    const icons = [...file.icons ?? []];
+    if (icons.length === 0) return undefined;
+    return {
+      label: t('diagram.canvas.projectIcons'),
+      items: icons.map(([name, path]): MenuItem => {
+        const href = options.picture?.(path);
+        return {
+          label: name,
+          icon: href === undefined ? shapeIcon('rect')
+            : `<svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true"><image href="${href.replace(/"/g, '&quot;')}" x="1" y="0" width="16" height="16" preserveAspectRatio="xMidYMid meet"/></svg>`,
+          disabled: name === current,
+          run: () => run(name),
+        };
+      }),
+    };
   }
 
   /**
@@ -2323,7 +2348,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const own = file.style.get(id)?.get('icon');
     // Offered on a picture: the image part, or a shape already showing a file.
     // On every text box it was a line nobody wanted between the ones they do.
-    if (own === undefined || (own !== 'ui/image' && !isIconPath(own))) return [];
+    if (own === undefined || (own !== 'ui/image' && !isIconPath(own) && !file.icons?.has(own))) return [];
     const items: MenuItem[] = [{
       label: t('diagram.canvas.pickPicture'),
       run: () => {
@@ -2438,11 +2463,10 @@ export function createCanvas(options: CanvasOptions): Canvas {
    */
   function iconItems(id: string): MenuItem[] {
     const icon = file.style.get(id)?.get('icon');
-    if (icon === undefined || icon.startsWith('ui/') || stencilArt(icon) === undefined) return [];
-    const targets = picked.filter(one => {
-      const other = file.style.get(one)?.get('icon');
-      return other !== undefined && !other.startsWith('ui/') && stencilArt(other) !== undefined;
-    });
+    const pictured = (one: string | undefined): boolean => one !== undefined
+      && ((!one.startsWith('ui/') && stencilArt(one) !== undefined) || file.icons?.has(one) === true);
+    if (!pictured(icon)) return [];
+    const targets = picked.filter(one => pictured(file.style.get(one)?.get('icon')));
     const kinds = new Map<string, MenuItem[]>();
     for (const part of stencilParts(locale)) {
       if (part.name.startsWith('ui/')) continue;
@@ -2456,7 +2480,12 @@ export function createCanvas(options: CanvasOptions): Canvas {
       const kind = kinds.get(part.group);
       if (kind) kind.push(one); else kinds.set(part.group, [one]);
     }
-    return [{ label: t('diagram.canvas.changeIcon'), items: [...kinds].map(([group, list]): MenuItem => ({ label: group, items: list })) }];
+    const menus = [...kinds].map(([group, list]): MenuItem => ({ label: group, items: list }));
+    const own = projectIcons(name => options.apply(() => eachOf(targets.length > 0 ? targets : [id],
+      (_, text, shape) => setNodeStyle(parseDiagram(text), text, shape, { icon: name }), dgm('diagram.did.icon')), [...picked]),
+    targets.length <= 1 ? icon : undefined);
+    if (own) menus.unshift(own);
+    return [{ label: t('diagram.canvas.changeIcon'), items: menus }];
   }
 
   /**

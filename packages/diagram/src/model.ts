@@ -342,6 +342,11 @@ export interface DiagramFile {
   readonly body: Section | undefined;
   /** The layout layer: only what a human pinned. */
   readonly layout: ReadonlyMap<string, Placement>;
+  /**
+   * The repository's own icons (`.docpresenter/icons.yml`), each name with
+   * its picture's path from the drawing. Found when the parts are applied.
+   */
+  readonly icons?: ReadonlyMap<string, string>;
   /** `route: avoid` in the layout section: how the drawing's lines run by default. */
   readonly route?: { readonly value: LineRoute; readonly span: ByteSpan } | undefined;
   /**

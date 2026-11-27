@@ -14,6 +14,7 @@ import { textWidth } from '../text.js';
 import type { DiagramFile, Item, Node, Point, ShapeKind } from '../model.js';
 import { DEFAULT_LOCALE, escapeAttr, escapeHtml, type Locale } from '@docpresenter/base';
 import { isIconPath, stencilArt, textPlace } from './stencil.js';
+import { iconPicture } from '../icon-set.js';
 import { isListing, listingArt } from './listing.js';
 import { TABLE_PICTURE, type TableRules } from '../arrange.js';
 import { members, scrollsAcross, scrollsDown, shownPage, tabPages, SCROLL_BAR, TAB_STRIP } from '../arrange.js';
@@ -173,7 +174,7 @@ function renderNode(
   // is the picture's own business: under it for a thing with a name, inside it
   // for a control that holds a value, nowhere for a scrollbar.
   const shape = icon
-    ? (table && icon === TABLE_PICTURE ? tableArt(box, table) : picture(icon, box, url, node.items))
+    ? (table && icon === TABLE_PICTURE ? tableArt(box, table) : picture(iconPicture(diagram, icon) ?? icon, box, url, node.items))
     : shapeElement(node.shape, box, lineLook(diagram.style.get(node.id)));
   const place = textPlace(icon);
   const text = node.shape === 'group'
@@ -356,7 +357,8 @@ const ICON_ROOM = 44;
  * rows and a shape with no picture are their whole box: undefined.
  */
 function artBox(diagram: DiagramFile, node: Node, box: Box): Box | undefined {
-  const icon = diagram.style.get(node.id)?.get('icon');
+  const own = diagram.style.get(node.id)?.get('icon');
+  const icon = iconPicture(diagram, own) ?? own;
   if (icon === undefined || icon === TABLE_PICTURE) return undefined;
   if (isListing(icon) && node.items.length > 0) return undefined;
   if (!isIconPath(icon)) {

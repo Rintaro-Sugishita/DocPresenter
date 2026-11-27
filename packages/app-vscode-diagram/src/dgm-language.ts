@@ -6,7 +6,7 @@
 // and @docpresenter/diagram decides what fits where; this only reads files and
 // hands its answers to the editor.
 
-import { completeDiagram, parseDiagram, partsOf, type Completion, type CompletionContext, type Part } from '@docpresenter/diagram';
+import { completeDiagram, ICON_SET_FILE, parseDiagram, partsOf, type Completion, type CompletionContext, type Part } from '@docpresenter/diagram';
 import * as vscode from 'vscode';
 import { hostLocale } from './l10n.js';
 
@@ -112,6 +112,17 @@ export async function librariesUsed(uri: vscode.Uri, text: string): Promise<Map<
   if (table !== undefined) {
     const source = await readText(vscode.Uri.joinPath(uri, '..', ...table.split('/')));
     if (source !== undefined) files.set(table, source);
+  }
+  // The repository's own icons, as the drawing reaches them: from its
+  // folder up to the workspace's root.
+  const root = vscode.workspace.getWorkspaceFolder(uri)?.uri;
+  if (root !== undefined) {
+    const depth = vscode.workspace.asRelativePath(uri, false).split(/[\\/]/).length - 1;
+    for (let up = 0; up <= depth; up++) {
+      const path = `${'../'.repeat(up)}${ICON_SET_FILE}`;
+      const found = await readText(vscode.Uri.joinPath(uri, '..', ...path.split('/')));
+      if (found !== undefined) { files.set(path, found); break; }
+    }
   }
   const waiting = usesOf(text);
   while (waiting.length > 0) {

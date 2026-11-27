@@ -44,7 +44,8 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
       const theme = kind === 'open' ? await readText(vscode.Uri.joinPath(media, 'theme.css')) : undefined;
       let pictures: Record<string, string> = {};
       try {
-        pictures = await pictureData(document.uri, withParts(parseDiagram(source), path => libraries[path]).style);
+        const drawing = withParts(parseDiagram(source), path => libraries[path]);
+        pictures = await pictureData(document.uri, drawing.style, drawing.icons?.values());
       } catch { /* 読めない図には絵も無い */ }
       post({
         kind, source, libraries, itemTable, locale: hostLocale(), pictures,

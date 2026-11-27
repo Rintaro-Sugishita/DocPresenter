@@ -25,7 +25,7 @@ export async function exportSvg(extensionUri: vscode.Uri, uri?: vscode.Uri): Pro
   try {
     const files = await librariesUsed(target, source);
     const drawing = withParts(parseDiagram(source), used => files.get(used));
-    svg = renderDiagram(drawing, await picturesOf(target, drawing.style), undefined, hostLocale());
+    svg = renderDiagram(drawing, await picturesOf(target, drawing.style, drawing.icons?.values()), undefined, hostLocale());
   } catch (error) {
     void vscode.window.showErrorMessage(`DocPresenter Diagram: ${t('diagramExt.svg.unreadable', {
       path, message: describeError(error, hostLocale()),
@@ -56,9 +56,9 @@ export async function exportSvg(extensionUri: vscode.Uri, uri?: vscode.Uri): Pro
  * drawn as its name, which is what the renderer does without a picture.
  */
 async function picturesOf(
-  drawing: vscode.Uri, style: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  drawing: vscode.Uri, style: ReadonlyMap<string, ReadonlyMap<string, string>>, more: Iterable<string> = [],
 ): Promise<(path: string) => string> {
-  const found = await pictureData(drawing, style);
+  const found = await pictureData(drawing, style, more);
   return path => found[path] ?? path;
 }
 
@@ -72,10 +72,12 @@ const PICTURE_TYPES: Readonly<Record<string, string>> = {
  */
 export async function pictureData(
   drawing: vscode.Uri, style: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  /** More pictures by path from the drawing: the repository's own icons. */
+  more: Iterable<string> = [],
 ): Promise<Record<string, string>> {
   const found: Record<string, string> = {};
-  for (const rule of style.values()) {
-    const icon = rule.get('icon');
+  const paths = [...[...style.values()].map(rule => rule.get('icon')), ...more];
+  for (const icon of paths) {
     const type = icon === undefined ? undefined : PICTURE_TYPES[/\.([a-z]+)$/i.exec(icon)?.[1]?.toLowerCase() ?? ''];
     if (icon === undefined || type === undefined || icon in found) continue;
     try {

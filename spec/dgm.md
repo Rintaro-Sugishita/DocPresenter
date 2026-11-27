@@ -814,6 +814,22 @@ lambda { icon: ./icons/lambda.svg }
   `net/cloud`, `net/internet`, `net/vpn`, `net/router`, `net/switch`,
   `net/firewall`, `net/server`, `net/storage`, `net/user`, `net/mobile`.
 - **a path** ending in `.svg`, `.png`, `.jpg`, `.gif` or `.webp`, resolved relative to the `.dgm` file.
+- **a name from the repository's icon set.** `.docpresenter/icons.yml`, at the
+  repository's root, names the pictures a project uses over and over, one
+  `name: path` to a line, the path from the root:
+
+  ```
+  # name: picture, from the repository's root
+  main-db: assets/icons/db.png
+  logo:    assets/logo.svg
+  ```
+
+  A drawing then writes `icon: main-db`. The set is looked for in the
+  drawing's folder and each folder above it, the first found being the
+  repository's. A name in the set is taken before a built-in name of the same
+  spelling, so a project can draw its own router. A line that is not
+  `name: path`, or whose path is not a picture, is skipped. An editor offers
+  the set's pictures as a group of their own, and keeps writing the name.
 
 The distinction between §3.1 and this one is deliberate and worth stating,
 because it is the answer to "where do the AWS icons go". **Shapes are a

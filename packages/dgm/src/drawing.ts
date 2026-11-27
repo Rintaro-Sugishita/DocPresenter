@@ -27,8 +27,8 @@ export function svgOf(file: string, drawing: DiagramFile, theme: string, locale:
 /** The `icon:` pictures given by path, as data URLs. One that cannot be read is drawn as its name. */
 function picturesOf(file: string, drawing: DiagramFile): (path: string) => string {
   const found = new Map<string, string>();
-  for (const rule of drawing.style.values()) {
-    const icon = rule.get('icon');
+  // The repository's own icons are pictures by path too, once the drawing is read with its parts.
+  for (const icon of [...[...drawing.style.values()].map(rule => rule.get('icon')), ...drawing.icons?.values() ?? []]) {
     if (icon === undefined || !/\.(svg|png)$/i.test(icon) || found.has(icon)) continue;
     try {
       const bytes = readFileSync(resolve(dirname(file), icon));
