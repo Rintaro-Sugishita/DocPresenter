@@ -910,8 +910,9 @@ function pinLine(
 ): string {
   const size = columns.size > 0 ? ` ${sizeOf(pin).padStart(columns.size)}` : '';
   const z = pin.z === undefined ? '' : `  z:${pin.z}`;
+  const lock = pin.locked ? '  lock' : '';
   return `${padToWidth(id, columns.id)} @ (${String(pin.x).padStart(columns.x)}, `
-    + `${String(pin.y).padStart(columns.y)})${size}${z}`.replace(/\s+$/, '');
+    + `${String(pin.y).padStart(columns.y)})${size}${z}${lock}`.replace(/\s+$/, '');
 }
 
 /** `a->b` back to `a -> b`. An id has no hyphen, so the `->` is the only one. */

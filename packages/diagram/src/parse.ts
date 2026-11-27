@@ -93,7 +93,7 @@ const LANE_OPEN = /^lane\s+([A-Za-z0-9_぀-鿿]+)\s*(?:"([^"]*)")?\s*\{$/;
 const DIRECTION = /^(TB|TD|BT|LR|RL)$/;
 /** `id WxH`: a size and no place. */
 const SIZING = /^([A-Za-z0-9_぀-鿿]+)\s+(\d+)x(\d+)\s*$/;
-const PLACEMENT = /^([A-Za-z0-9_぀-鿿]+)\s*@\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s*(?:(\d+)x(\d+))?\s*(?:z\s*:\s*(-?\d+))?\s*$/;
+const PLACEMENT = /^([A-Za-z0-9_぀-鿿]+)\s*@\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s*(?:(\d+)x(\d+))?\s*(?:z\s*:\s*(-?\d+))?\s*(lock)?\s*$/;
 /** `a -> b @ (120, 200); (320, 200)` — the corners a connection turns through. */
 const BEND = /^([A-Za-z0-9_぀-鿿]+)\s*-+>\s*([A-Za-z0-9_぀-鿿]+)\s*@\s*(.+)$/;
 
@@ -739,6 +739,7 @@ function parseLayout(
       width: m[4] ? Number(m[4]) : undefined,
       height: m[5] ? Number(m[5]) : undefined,
       z: m[6] ? Number(m[6]) : undefined,
+      ...(m[7] ? { locked: true } : {}),
       span: source.span,
     });
   }

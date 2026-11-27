@@ -465,7 +465,7 @@ one for a shape nobody moved.
 ### 4.1 A pin
 
 ```
-id @ (x, y) [WxH] [z:N]
+id @ (x, y) [WxH] [z:N] [lock]
 ```
 
 - `x`, `y` — the top-left corner, integers, possibly negative. Required.
@@ -473,6 +473,11 @@ id @ (x, y) [WxH] [z:N]
   sized to fit its label.
 - `z:N` — stacking order, an integer, possibly negative. Optional, default `0`.
   Larger is in front.
+- `lock` — an editor does not move or resize the shape: a frame behind the
+  others, say, that a stray drag would otherwise pull out of place. It changes
+  nothing drawn, and a reader that ignores it still reads the pin. An editor
+  offers to lock and unlock it, and still lets the shape be picked, renamed
+  and restyled.
 
 ```
 layout {

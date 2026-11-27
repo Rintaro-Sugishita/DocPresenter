@@ -607,9 +607,9 @@ function renderEdge(
     + ` data-edge="${escapeAttr(`${edge.from}->${edge.to}`)}">`;
   const geometry = [
     open,
-    // A flow turns its corners on a curve; a free drawing keeps the corners
-    // its author put there.
-    rounded
+    // Corners are turned on a curve, in a free drawing as in a flow: a sharp
+    // corner on a thin line reads as a jag. A straight line is a line.
+    rounded || clipped.length > 2
       ? `<path class="dp-edge-line" d="${roundedPath(clipped, undefined, route.hops)}"/>`
       : `<polyline points="${clipped.map(p => `${n(p.x)},${n(p.y)}`).join(' ')}"/>`,
     ...(edge.arrow !== 'none'

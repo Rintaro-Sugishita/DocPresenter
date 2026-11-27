@@ -118,6 +118,11 @@ export interface Placement {
   readonly width: number | undefined;
   readonly height: number | undefined;
   readonly z: number | undefined;
+  /**
+   * `lock` at the end of the pin: an editor does not move or resize the shape
+   * (a frame behind the others, dragged by mistake). Not drawn.
+   */
+  readonly locked?: boolean;
   /** The pin's own line, so dragging one shape rewrites one line. */
   readonly span: ByteSpan;
 }

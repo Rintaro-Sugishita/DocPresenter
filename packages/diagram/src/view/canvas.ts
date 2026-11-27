@@ -22,7 +22,7 @@ import {
 import { DIAGRAM_MESSAGES, dgm } from '../messages.js';
 import {
   addNode, bendEdge, canUnpin, editBetween, withLibrary, connectNodes, disconnectNodes, groupMembers, groupNodes,
-  nextShapeId, pinNode, pinNodes, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, setStackFlow,
+  nextShapeId, pinNode, pinNodes, restack, setLocked, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, setStackFlow,
   putIntoContainer, setNodePart, setNodeShape, setNodeStyle, setNodeText, unpinNode,
   setEdgeLabel, renameNode, moveToOrigin,
   DiagramEditError,
@@ -444,15 +444,18 @@ export function createCanvas(options: CanvasOptions): Canvas {
       if (!box) continue;
       // Every picked shape is washed over, not merely outlined: with several
       // picked, an outline alone is a thin line among many other thin lines.
-      const outline = shape('rect', 'dp-canvas-outline');
+      const outline = shape('rect', isLocked(id) ? 'dp-canvas-outline dp-canvas-locked' : 'dp-canvas-outline');
       place(outline, thick(box));
       overlay.append(outline);
     }
 
     const box = preview?.box ?? boxOf(primary());
-    // Resizing is one shape's business: a handle on a selection of several
-    // would have to mean something, and nothing it could mean is obvious.
-    if (box && picked.length === 1) {
+    // The handles sit on the shape pressed last. With several picked in a
+    // free drawing, pulling one pulls every unlocked one by as much; a locked
+    // shape has none.
+    const handled = primary();
+    if (box && handled !== undefined && !isLocked(handled)
+      && (picked.length === 1 || (file.mode === 'free' && resizable().includes(handled)))) {
       // The handle is drawn at a fixed size on screen, so it stays grabbable on
       // a drawing the pane had to shrink.
       // One on every corner and every side, so a shape can grow towards
@@ -617,6 +620,9 @@ export function createCanvas(options: CanvasOptions): Canvas {
   /** The picked shape whose box holds the point, the innermost first. */
   function pickedAt(at: { x: number; y: number }): string | undefined {
     for (const id of [...picked].reverse()) {
+      // A locked frame picked behind the others does not take their presses:
+      // it cannot be dragged, and what is on it can.
+      if (isLocked(id)) continue;
       const box = laid.boxes.get(id);
       if (box && at.x >= box.x && at.x <= box.x + box.width && at.y >= box.y && at.y <= box.y + box.height) return id;
     }
@@ -694,8 +700,41 @@ export function createCanvas(options: CanvasOptions): Canvas {
   /** Where a shape is being shown while the selection is dragged. */
   function shifted(id: string): Box | undefined {
     const box = boxOf(id);
+    if (box && drag?.moved && drag.kind === 'resize' && drag.along?.includes(id)) return resizedAlong(box, drag);
     if (!box || !drag?.moved || !moving.has(id)) return box;
     return { ...box, x: box.x + drag.by.x, y: box.y + drag.by.y };
+  }
+
+  /**
+   * Another picked shape, resized by as much as the one under the pointer:
+   * the same sides pulled the same distance, each from its own corner — as
+   * PowerPoint does with several shapes picked.
+   */
+  function resizedAlong(box: Box, current: Drag): Box {
+    const size = current.size;
+    if (!size) return box;
+    const sides = current.sides ?? { across: 1, down: 1 };
+    const width = sides.across === 0 ? box.width : Math.max(MIN_SIZE, round(box.width + size.width - current.box.width));
+    const height = sides.down === 0 ? box.height : Math.max(MIN_SIZE, round(box.height + size.height - current.box.height));
+    return {
+      ...box,
+      x: sides.across < 0 ? box.x + box.width - width : box.x,
+      y: sides.down < 0 ? box.y + box.height - height : box.y,
+      width, height,
+    };
+  }
+
+  /** Whether a shape's pin says `lock`: the editor leaves it where it is. */
+  function isLocked(id: string): boolean {
+    return file.layout.get(id)?.locked === true;
+  }
+
+  /** Which picked shapes a resize from the handles changes: the unlocked ones a pin places. */
+  function resizable(): string[] {
+    const held = containerOf(file);
+    return picked.filter(id => !isLocked(id)
+      && file.nodes.find(n => n.id === id)?.shape !== 'line'
+      && (picked.length === 1 || file.layout.has(id) || !held.has(id)));
   }
 
   function bandBox(): Box {
@@ -751,11 +790,13 @@ export function createCanvas(options: CanvasOptions): Canvas {
     /** The shape actually under the press, when the press took hold of what holds it. */
     under?: string | undefined;
     /** While copying, what follows the pointer: a drawn copy of each shape, the shapes themselves staying put. */
-    ghosts?: Map<string, Element>;
+    ghosts?: Map<string, Element> | undefined;
     /** Which sides a resize moves: -1 the left or top, 1 the right or bottom, 0 neither. */
     sides?: { across: -1 | 0 | 1; down: -1 | 0 | 1 };
     /** Where the shape's corner is after a resize from the left or the top. */
     corner?: { x: number; y: number };
+    /** The other picked shapes a resize changes by as much, each from its own corner. */
+    along?: readonly string[];
   }
   let drag: Drag | undefined;
   /** What moves with the pointer: the picked shapes and what they contain. */
@@ -807,7 +848,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const target = event.target as Element | null;
     // The text box and its bar sit over the drawing but are not part of it.
     if (target?.closest('.dp-canvas-text, .dp-format-bar')) return;
-    const onHandle = target?.closest('.dp-canvas-handle') != null && picked.length === 1;
+    const onHandle = target?.closest('.dp-canvas-handle') != null && picked.length >= 1;
     const onEnd = target?.closest('.dp-canvas-end')?.getAttribute('data-end');
     const onColumn = target?.closest('.dp-canvas-column') != null ? labelColumn() : undefined;
     if (onColumn) {
@@ -954,6 +995,11 @@ export function createCanvas(options: CanvasOptions): Canvas {
     if (!box) return;
     moving = whole ? new Set(whole.shapes) : movingSet();
     if (moving.size === 0) {
+      // A locked shape is picked and stays put; nothing to say but that.
+      if (picked.every(one => isLocked(one))) {
+        if (hint) hint.textContent = t('diagram.canvas.locked', { id });
+        return;
+      }
       options.onError?.(t('diagram.edit.empty', { id }));
       return;
     }
@@ -965,6 +1011,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
       by: { x: 0, y: 0 }, size: undefined,
       copy: !onHandle && (event.ctrlKey || event.metaKey) && file.mode === 'free',
       ...(onHandle ? { sides: sidesOf(target?.closest('.dp-canvas-handle')?.getAttribute('data-handle')) } : {}),
+      ...(onHandle && picked.length > 1 ? { along: resizable().filter(one => one !== (whole?.id ?? id)) } : {}),
       ...(kept !== undefined ? { under: under.shape } : {}),
     };
   });
@@ -1032,6 +1079,8 @@ export function createCanvas(options: CanvasOptions): Canvas {
   function movingSet(): Set<string> {
     const ids = new Set<string>();
     for (const id of picked) {
+      // A locked shape stays where it is, and what it holds with it.
+      if (isLocked(id)) continue;
       const node = file.nodes.find(n => n.id === id);
       if (node?.shape === 'group') {
         for (const child of groupMembers(file, id)) ids.add(child);
@@ -1076,6 +1125,53 @@ export function createCanvas(options: CanvasOptions): Canvas {
     });
   }
 
+  /**
+   * Whether the drag leaves a copy, as Ctrl says now. A copy being made shows
+   * the shapes where they are and a drawn copy of them following the pointer;
+   * a plain move shows the shapes themselves following it. Switching moves
+   * whatever is following the pointer over to the other.
+   */
+  function copying(current: Drag, on: boolean, force = false): void {
+    // Only shapes are copied: a band, a bend or a line's end being dragged is not.
+    if (current.kind !== 'move' || current.id === '' || file.mode !== 'free' || moving.size === 0) return;
+    if (!force && (current.copy ?? false) === on) return;
+    current.copy = on;
+    if (!current.moved) return;
+    owner.addEventListener('keydown', ctrlDuringDrag, true);
+    owner.addEventListener('keyup', ctrlDuringDrag, true);
+    const shift = current.by.x !== 0 || current.by.y !== 0
+      ? `translate(${current.by.x}, ${current.by.y})` : undefined;
+    if (on) {
+      current.ghosts ??= new Map();
+      for (const id of moving) {
+        const node = drawing.querySelector(`[data-node="${cssEscape(id)}"]`);
+        if (!node || current.ghosts.has(id)) continue;
+        node.removeAttribute('transform');
+        const ghost = node.cloneNode(true) as Element;
+        ghost.removeAttribute('data-node');
+        ghost.classList.add('dp-canvas-ghost');
+        if (shift) ghost.setAttribute('transform', shift);
+        node.parentNode?.append(ghost);
+        current.ghosts.set(id, ghost);
+      }
+      stage.classList.add('dp-canvas-copying');
+    } else {
+      for (const [id, ghost] of current.ghosts ?? []) {
+        ghost.remove();
+        const node = drawing.querySelector(`[data-node="${cssEscape(id)}"]`);
+        if (shift) node?.setAttribute('transform', shift);
+      }
+      current.ghosts = undefined;
+      stage.classList.remove('dp-canvas-copying');
+    }
+  }
+
+  /** Ctrl pressed or let go with the pointer still: the drag turns into a copy, or back. */
+  function ctrlDuringDrag(event: KeyboardEvent): void {
+    if (event.key !== 'Control' && event.key !== 'Meta') return;
+    if (drag) copying(drag, event.ctrlKey || event.metaKey);
+  }
+
   stage.addEventListener('pointermove', event => {
     const current = drag;
     if (!current) {
@@ -1103,22 +1199,11 @@ export function createCanvas(options: CanvasOptions): Canvas {
       // click that lands on the canvas instead of the shape renames nothing.
       stage.setPointerCapture(current.pointerId);
       current.moved = true;
-      // A copy is being made: the shapes stay where they are, and a copy of
-      // them is what the pointer carries — so what letting go will do is seen.
-      if (current.copy && current.kind === 'move') {
-        current.ghosts = new Map();
-        for (const id of moving) {
-          const node = drawing.querySelector(`[data-node="${cssEscape(id)}"]`);
-          if (!node) continue;
-          const ghost = node.cloneNode(true) as Element;
-          ghost.removeAttribute('data-node');
-          ghost.classList.add('dp-canvas-ghost');
-          node.parentNode?.append(ghost);
-          current.ghosts.set(id, ghost);
-        }
-        stage.classList.add('dp-canvas-copying');
-      }
+      copying(current, current.copy ?? false, true);
     }
+    // Ctrl may be pressed or let go at any time before the drop, as in
+    // PowerPoint and Excel: held as it is let go, a copy is left.
+    copying(current, event.ctrlKey || event.metaKey);
 
     if (bending) {
       const route = lineOf(line);
@@ -1212,7 +1297,13 @@ export function createCanvas(options: CanvasOptions): Canvas {
   const finish = (event: PointerEvent): void => {
     const current = drag;
     if (!current) return;
+    if (event.type === 'pointerup' && current.kind === 'move' && current.id !== '' && current.moved
+      && file.mode === 'free' && moving.size > 0) {
+      current.copy = event.ctrlKey || event.metaKey;
+    }
     drag = undefined;
+    owner.removeEventListener('keydown', ctrlDuringDrag, true);
+    owner.removeEventListener('keyup', ctrlDuringDrag, true);
     // Taken now so that every way out of this clears it: a mark left behind
     // would say the next drag lands where the last one would have.
     const landed = dropping;
@@ -1322,6 +1413,17 @@ export function createCanvas(options: CanvasOptions): Canvas {
         return;
       }
       const corner = current.corner ?? box;
+      if (current.along && current.along.length > 0) {
+        const pins = new Map([[id, { x: corner.x - laid.origin.x, y: corner.y - laid.origin.y, ...size }]]);
+        for (const one of current.along) {
+          const before = laid.boxes.get(one);
+          if (!before) continue;
+          const after = resizedAlong(before, current);
+          pins.set(one, { x: after.x - laid.origin.x, y: after.y - laid.origin.y, width: after.width, height: after.height });
+        }
+        options.apply(() => ({ ...pinNodes(file, source, pins), ...described(dgm('diagram.did.resizeAll')) }), [...picked]);
+        return;
+      }
       options.apply(() => pinNode(file, source, id, {
         x: corner.x - laid.origin.x, y: corner.y - laid.origin.y, ...size,
       }), [id]);
@@ -2465,6 +2567,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
       });
     }
     items.push(...stateItems(id));
+    items.push(...arrangeItems(id));
     items.push(...fieldItems(id));
     items.push(...flowItems(id));
     items.push(...scrollItems(id));
@@ -2598,6 +2701,34 @@ export function createCanvas(options: CanvasOptions): Canvas {
         dgm(disabled ? 'diagram.did.enable' : 'diagram.did.disable')), [...picked]),
     });
     return items;
+  }
+
+  /**
+   * Where the shape stands among the others, in a free drawing: locked in
+   * place, in front of everything or behind it. Each acts on every picked
+   * shape that has a pin to write it on.
+   */
+  function arrangeItems(id: string): MenuItem[] {
+    if (file.mode !== 'free' || !file.layout.has(id)) return [];
+    const pinned = picked.filter(one => file.layout.has(one));
+    const targets = pinned.length > 0 ? pinned : [id];
+    const locked = isLocked(id);
+    const depths = new Map([...laid.boxes].map(([one, box]) => [one, box.z]));
+    return [
+      {
+        label: t(locked ? 'diagram.canvas.unlock' : 'diagram.canvas.lock'),
+        separated: true,
+        run: () => options.apply(() => setLocked(file, source, targets, !locked), [...picked]),
+      },
+      {
+        label: t('diagram.canvas.front'),
+        run: () => options.apply(() => restack(file, source, targets, 'front', depths), [...picked]),
+      },
+      {
+        label: t('diagram.canvas.back'),
+        run: () => options.apply(() => restack(file, source, targets, 'back', depths), [...picked]),
+      },
+    ];
   }
 
   function bodyColumnOf(id: string): { table: string; col: number } | undefined {
@@ -3246,7 +3377,8 @@ export function createCanvas(options: CanvasOptions): Canvas {
         y: round(box.y - laid.origin.y + by.y),
       });
     };
-    for (const [id, by] of deltas) add(id, by);
+    // A locked shape stays: the others line up with it.
+    for (const [id, by] of deltas) if (!isLocked(id)) add(id, by);
     if (pins.size === 0) return;
     options.apply(() => ({ ...pinNodes(file, source, pins), ...described(what) }), [...picked]);
   }

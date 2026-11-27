@@ -400,7 +400,7 @@
     },
 
     "pin": {
-      "match": "^\\s*([A-Za-z0-9_぀-鿿]+)\\s*(@)\\s*(\\(\\s*-?\\d+\\s*,\\s*-?\\d+\\s*\\))\\s*(?:(\\d+)(x)(\\d+))?\\s*(?:(z)\\s*(:)\\s*(-?\\d+))?\\s*$",
+      "match": "^\\s*([A-Za-z0-9_぀-鿿]+)\\s*(@)\\s*(\\(\\s*-?\\d+\\s*,\\s*-?\\d+\\s*\\))\\s*(?:(\\d+)(x)(\\d+))?\\s*(?:(z)\\s*(:)\\s*(-?\\d+))?\\s*(lock)?\\s*$",
       "captures": {
         "1": { "name": "variable.other.dgm" },
         "2": { "name": "keyword.operator.at.dgm" },
@@ -410,7 +410,8 @@
         "6": { "name": "constant.numeric.height.dgm" },
         "7": { "name": "support.type.property-name.dgm" },
         "8": { "name": "punctuation.separator.key-value.dgm" },
-        "9": { "name": "constant.numeric.dgm" }
+        "9": { "name": "constant.numeric.dgm" },
+        "10": { "name": "storage.modifier.lock.dgm" }
       }
     },
 

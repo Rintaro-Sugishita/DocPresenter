@@ -86,6 +86,8 @@ export const DIAGRAM_STYLE = `
 .dp-canvas-outline {
   fill: rgba(31, 95, 168, 0.12); stroke: #1f5fa8; stroke-width: 1.5; pointer-events: none;
 }
+/* A locked shape: picked, but with no handles and a dashed outline. */
+.dp-canvas-outline.dp-canvas-locked { stroke-dasharray: 4 3; fill: rgba(120, 120, 120, 0.10); stroke: #6b7280; }
 .dp-canvas-handle { fill: #fff; stroke: #1f5fa8; stroke-width: 1.5; cursor: nwse-resize; }
 .dp-canvas-handle-ne, .dp-canvas-handle-sw { cursor: nesw-resize; }
 .dp-canvas-handle-n, .dp-canvas-handle-s { cursor: ns-resize; }

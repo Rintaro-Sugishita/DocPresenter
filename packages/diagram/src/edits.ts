@@ -26,6 +26,8 @@ export interface Pin {
   readonly width?: number | undefined;
   readonly height?: number | undefined;
   readonly z?: number | undefined;
+  /** `lock`: an editor leaves the shape where it is. */
+  readonly locked?: boolean | undefined;
 }
 
 /**
@@ -72,6 +74,7 @@ export function pinNodes(
         width: pin.width ?? existing.width,
         height: pin.height ?? existing.height,
         z: pin.z ?? existing.z,
+        locked: pin.locked ?? existing.locked,
       };
       changes.push({ span: existing.span, text: formatPlacement(id, merged, like) });
       continue;
@@ -97,6 +100,47 @@ export function pinNodes(
     }
   }
   return splice(source, changes, anyNew ? dgm('diagram.did.pin') : dgm('diagram.did.move'));
+}
+
+/**
+ * Locks shapes where they are, or lets them go: `lock` at the end of each
+ * one's pin. Only a pinned shape has a place to keep; the others are refused.
+ */
+export function setLocked(
+  file: DiagramFile, source: string, ids: readonly string[], locked: boolean,
+): Edit {
+  const changes: Change[] = [];
+  for (const id of ids) {
+    const pin = file.layout.get(id);
+    if (!pin) throw new DiagramEditError(dgm('diagram.edit.lockNeedsPin', { id }));
+    if ((pin.locked ?? false) === locked) continue;
+    const like = sliceBytes(source, pin.span.start, pin.span.end);
+    changes.push({ span: pin.span, text: formatPlacement(id, { ...pin, locked }, like) });
+  }
+  if (changes.length === 0) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  return splice(source, changes, dgm(locked ? 'diagram.did.lock' : 'diagram.did.unlock'));
+}
+
+/**
+ * Brings shapes in front of everything else, or puts them behind it: a
+ * depth one past the frontmost or the backmost shape of the drawing, kept on
+ * each one's pin. Their order among themselves stays as it was.
+ */
+export function restack(
+  file: DiagramFile, source: string, ids: readonly string[], to: 'front' | 'back',
+  depths: ReadonlyMap<string, number>,
+): Edit {
+  const others = [...depths].filter(([id]) => !ids.includes(id)).map(([, z]) => z);
+  if (others.length === 0) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  const mine = [...ids].sort((a, b) => (depths.get(a) ?? 0) - (depths.get(b) ?? 0));
+  const start = to === 'front' ? Math.max(...others) + 1 : Math.min(...others) - mine.length;
+  const pins = new Map<string, Pin>();
+  mine.forEach((id, index) => {
+    const pin = file.layout.get(id);
+    if (!pin) throw new DiagramEditError(dgm('diagram.edit.lockNeedsPin', { id }));
+    pins.set(id, { x: pin.x, y: pin.y, z: start + index });
+  });
+  return { ...pinNodes(file, source, pins), ...described(dgm(to === 'front' ? 'diagram.did.front' : 'diagram.did.back')) };
 }
 
 /**
@@ -250,7 +294,8 @@ export function formatPlacement(
   const size = pin.width !== undefined && pin.height !== undefined
     ? ` ${round(pin.width)}x${round(pin.height)}` : '';
   const z = pin.z !== undefined ? `  z:${pin.z}` : '';
-  const text = `${padTo(id, idWidth ?? id.length + 1)}@ (${round(pin.x)}, ${round(pin.y)})${size}${z}`;
+  const lock = pin.locked ? '  lock' : '';
+  const text = `${padTo(id, idWidth ?? id.length + 1)}@ (${round(pin.x)}, ${round(pin.y)})${size}${z}${lock}`;
   return like === undefined ? text : keepColumns(text, like);
 }
 
