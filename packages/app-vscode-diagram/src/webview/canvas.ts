@@ -15,11 +15,17 @@ import { takesFocus } from './focus.js';
 
 declare function acquireVsCodeApi(): {
   postMessage(message: FromCanvas): void;
-  getState?(): { items?: ItemsSide } | undefined;
-  setState?(state: { items?: ItemsSide }): void;
+  getState?(): ViewState | undefined;
+  setState?(state: ViewState): void;
 };
 /** Where the screen's item table is shown beside it, or not at all. */
 type ItemsSide = 'below' | 'right' | 'none';
+/** What the screen remembers across VS Code hiding and showing it. */
+interface ViewState {
+  readonly items?: ItemsSide;
+  /** How much of the window the drawing takes beside its item table, in percent, by side. */
+  readonly split?: Partial<Record<'below' | 'right', number>>;
+}
 
 const host = acquireVsCodeApi();
 const stage = document.getElementById('canvas')!;
@@ -32,21 +38,40 @@ style.textContent = [
   // On a dark VS Code the paper goes dark too, made from these same rules.
   // The theme is a document's, and keeps a page of text to a reading width;
   // a drawing and its item table use the whole window.
-  'body { margin: 0; padding: 16px; background: #f3f4f6; color: #1c1f24; max-width: none; }',
-  '#canvas { background: #fff; padding: 12px; border-radius: 4px; display: inline-block; min-width: 320px; }',
-  '#status { font: 12px system-ui, sans-serif; color: #b3261e; margin-bottom: 8px; min-height: 1em; }',
+  // The window is the frame: the page itself never scrolls. The bar over the
+  // drawing stays put and only the drawing scrolls under it, and with the item
+  // table beside it each side scrolls on its own, split where the author
+  // dragged the divider.
+  'html, body { height: 100%; }',
+  'body { margin: 0; padding: 12px 16px; box-sizing: border-box; background: #f3f4f6; color: #1c1f24; max-width: none; display: flex; flex-direction: column; overflow: hidden; }',
+  '#canvas { flex: 1 1 auto; min-height: 0; display: flex; }',
+  '#canvas > .dp-canvas, .dp-with-items > .dp-canvas { background: #fff; padding: 12px; border-radius: 4px; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1 1 auto; }',
+  '.dp-canvas > .dp-canvas-bar { flex: none; }',
+  // The zoom buttons sit on the view's corner; what scrolls is the frame in it.
+  '.dp-canvas > .dp-canvas-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }',
+  '.dp-canvas-view > .dp-canvas-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; max-height: none; }',
+  '#status { font: 12px system-ui, sans-serif; color: #b3261e; margin-bottom: 8px; min-height: 1em; flex: none; }',
   // The screen and its item table, side by side or one over the other.
-  '.dp-with-items { display: flex; gap: 16px; align-items: flex-start; }',
-  '.dp-with-items.dp-items-below { flex-direction: column; }',
-  '.dp-with-items.dp-items-right { width: calc(100vw - 72px); }',
-  '.dp-with-items.dp-items-right > .dp-canvas { flex: 3 1 0; min-width: 0; }',
-  '.dp-with-items.dp-items-right > .dp-items-pane { flex: 2 1 0; }',
-  '.dp-items-pane { background: #fff; border-radius: 4px; padding: 8px 12px; min-width: 320px; max-width: 100%; overflow: auto; font: 13px system-ui, sans-serif; }',
-  '.dp-items-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: #3a4048; }',
+  '.dp-with-items { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }',
+  '.dp-with-items.dp-items-below, .dp-with-items.dp-items-none { flex-direction: column; }',
+  '.dp-with-items > .dp-canvas { flex: 0 0 var(--dp-split, 60%); }',
+  '.dp-with-items.dp-items-none > .dp-canvas { flex: 1 1 auto; }',
+  '.dp-with-items > .dp-items-pane { flex: 1 1 0; min-width: 0; min-height: 0; }',
+  '.dp-with-items.dp-items-none > .dp-items-pane { flex: none; }',
+  '.dp-items-pane { background: #fff; border-radius: 4px; padding: 8px 12px; box-sizing: border-box; overflow: auto; font: 13px system-ui, sans-serif; }',
+  '.dp-items-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: #3a4048; position: sticky; top: -8px; left: 0; background: inherit; z-index: 1; padding: 2px 0; }',
   '.dp-items-head strong { font-weight: 600; margin-right: auto; }',
   '.dp-items-head button { border: 1px solid #d3d7dd; background: #f7f8fa; color: #3a4048; border-radius: 3px; padding: 0.2em 0.6em; font: inherit; font-size: 12px; cursor: pointer; }',
   '.dp-items-head button.dp-on { background: #dce6f2; border-color: #9cb4d0; }',
   '.dp-items-shown { margin-top: 8px; font: 12px system-ui, sans-serif; }',
+  // The divider between the two: dragged, it moves where they meet.
+  '.dp-split { flex: none; position: relative; touch-action: none; }',
+  '.dp-items-right > .dp-split { width: 10px; cursor: col-resize; }',
+  '.dp-items-below > .dp-split { height: 10px; cursor: row-resize; }',
+  '.dp-split::after { content: ""; position: absolute; background: #c9ced6; border-radius: 2px; }',
+  '.dp-items-right > .dp-split::after { left: 4px; width: 2px; top: 0; bottom: 0; }',
+  '.dp-items-below > .dp-split::after { top: 4px; height: 2px; left: 0; right: 0; }',
+  '.dp-split:hover::after, .dp-split.dp-dragging::after, .dp-split:focus-visible::after { background: #1f5fa8; }',
 ].join('\n');
 document.head.append(style);
 // Light or dark as VS Code's colour theme is; the theme's own rules follow on `open`.
@@ -69,6 +94,8 @@ let asked = 0;
 let edge: string | undefined;
 /** The item table beside the screen: where it is shown, and where its selection was. */
 let itemsSide: ItemsSide = host.getState?.()?.items ?? 'below';
+let split: Partial<Record<'below' | 'right', number>> = host.getState?.()?.split ?? {};
+const remember = (): void => host.setState?.({ items: itemsSide, split });
 let itemsAt: GridPosition = { row: 0, column: 0 };
 let itemsTarget = 'cell';
 let itemsGrid: Grid | undefined;
@@ -140,7 +167,7 @@ function draw(first = false): void {
       ];
       return choices.map(([side, label]) => ({
         label, disabled: side === itemsSide,
-        run: () => { itemsSide = side; host.setState?.({ items: side }); draw(); },
+        run: () => { itemsSide = side; remember(); draw(); },
       }));
     },
     picture: path => pictures[path],
@@ -157,7 +184,17 @@ function draw(first = false): void {
   const canvasFocused = stage.contains(document.activeElement) && !inItems;
   itemsGrid?.flush();
   itemsGrid = undefined;
+  // Each side scrolls in a frame of its own, built again with every edit: it
+  // is put back where it was, as the page's own scroll used to stay.
+  const scrolled = ['.dp-canvas-scroll', '.dp-items-pane'].map(selector => {
+    const old = stage.querySelector(selector);
+    return { selector, top: old?.scrollTop ?? 0, left: old?.scrollLeft ?? 0 };
+  });
   stage.replaceChildren(withItemTable(canvas.element, file.itemTable?.path, inItems));
+  for (const { selector, top, left } of scrolled) {
+    const next = stage.querySelector(selector);
+    if (next) { next.scrollTop = top; next.scrollLeft = left; }
+  }
   if (takesFocus({ pageFocused: document.hasFocus(), canvasFocused, first })) canvas.focus();
 }
 
@@ -185,14 +222,14 @@ function withItemTable(canvas: HTMLElement, path: string | undefined, focused: b
     button.classList.toggle('dp-on', side === itemsSide);
     button.addEventListener('click', () => {
       itemsSide = side;
-      host.setState?.({ items: side });
+      remember();
       draw();
     });
     head.append(button);
   }
   pane.append(head);
   const wrap = document.createElement('div');
-  wrap.className = `dp-with-items dp-items-${itemsSide === 'right' ? 'right' : 'below'}`;
+  wrap.className = `dp-with-items dp-items-${itemsSide}`;
   if (itemsSide === 'none') {
     // Hidden, the buttons stay: a way back under the screen.
     pane.classList.add('dp-items-shown');
@@ -230,8 +267,62 @@ function withItemTable(canvas: HTMLElement, path: string | undefined, focused: b
     showSource: () => host.postMessage({ kind: 'open-file', path }),
   });
   pane.append(itemsGrid.element);
-  wrap.append(canvas, pane);
+  wrap.append(canvas, divider(wrap, itemsSide), pane);
   return wrap;
+}
+
+/** The drawing's share of the window beside its item table, before the author drags it. */
+const SPLIT_FIRST = { right: 60, below: 65 } as const;
+
+/**
+ * The bar between the drawing and its item table. Dragged, it gives the
+ * drawing that share of the window, kept for the next time this side is
+ * shown; each side scrolls in what it is given.
+ */
+function divider(wrap: HTMLElement, side: 'below' | 'right'): HTMLElement {
+  const bar = document.createElement('div');
+  bar.className = 'dp-split';
+  bar.setAttribute('role', 'separator');
+  bar.setAttribute('aria-orientation', side === 'right' ? 'vertical' : 'horizontal');
+  bar.tabIndex = 0;
+  const show = (percent: number): void => wrap.style.setProperty('--dp-split', `${percent}%`);
+  const clamp = (percent: number): number => Math.min(90, Math.max(10, percent));
+  show(split[side] ?? SPLIT_FIRST[side]);
+  const at = (event: PointerEvent): number => {
+    const box = wrap.getBoundingClientRect();
+    return clamp(side === 'right'
+      ? ((event.clientX - box.left) / Math.max(1, box.width)) * 100
+      : ((event.clientY - box.top) / Math.max(1, box.height)) * 100);
+  };
+  bar.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    bar.setPointerCapture(event.pointerId);
+    bar.classList.add('dp-dragging');
+    const move = (next: PointerEvent): void => show(at(next));
+    const up = (last: PointerEvent): void => {
+      bar.removeEventListener('pointermove', move);
+      bar.removeEventListener('pointerup', up);
+      bar.removeEventListener('pointercancel', up);
+      bar.classList.remove('dp-dragging');
+      split = { ...split, [side]: Math.round(at(last) * 10) / 10 };
+      remember();
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', up);
+    bar.addEventListener('pointercancel', up);
+  });
+  // From the keyboard too: the arrows move it a step.
+  bar.addEventListener('keydown', event => {
+    const step = ({ ArrowLeft: -5, ArrowUp: -5, ArrowRight: 5, ArrowDown: 5 } as Record<string, number>)[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    const next = clamp((split[side] ?? SPLIT_FIRST[side]) + step);
+    split = { ...split, [side]: next };
+    show(next);
+    remember();
+  });
+  return bar;
 }
 
 window.addEventListener('message', (event: MessageEvent<ToCanvas>) => {
