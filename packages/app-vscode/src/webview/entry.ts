@@ -10,7 +10,7 @@ import { followColourScheme, isLocale, toLf, useDarkStyle } from '@docpresenter/
 import { PAGE_STYLE } from '../page-style.js';
 import { VSCODE_MESSAGES } from '../messages.js';
 import { isWorkbookPath, splitWorkbookPath, withWorkbooks } from '@docpresenter/xlsx';
-import { joinPath, parseDocument, renderDocument, resolveDocument } from '@docpresenter/markdown';
+import { coverFieldsFrom, coverRows, joinPath, parseDocument, renderDocument, resolveDocument } from '@docpresenter/markdown';
 import {
   createHistory, DEFAULT_SETTINGS, mountSheetView, starterResource,
   type EditorSettings, type Picture, type ResourceKind, type SheetView,
@@ -85,9 +85,14 @@ const loader = {
 /** Files made from this screen whose first edit — their whole text — the host has already written. */
 const created = new Set<string>();
 
+/** The repository's settings, as the host read them: the cover's fields among them. */
+let repository: unknown;
+
 const render = (text: string): string => {
   const doc = parseDocument(text);
-  return renderDocument(doc, resolveDocument(doc, settings.locale), { loader, path: documentPath });
+  // The cover is shown as it will be printed, apart from the first page.
+  const coverPage = coverRows(doc.frontmatter.raw, coverFieldsFrom(repository), settings.locale);
+  return renderDocument(doc, resolveDocument(doc, settings.locale), { loader, path: documentPath, coverPage });
 };
 
 /**
@@ -248,6 +253,7 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
     documentPath = message.path;
     history = createHistory();
     useItemSettings(message.settings);
+    repository = message.settings;
     // The files come as they are on disk; the screen measures every range on
     // their LF text, so a range means the same on every machine (protocol.ts).
     source = toLf(message.source);

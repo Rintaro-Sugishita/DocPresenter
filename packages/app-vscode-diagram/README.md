@@ -76,6 +76,16 @@ Right-click a `.dgm` → **"Open in DocPresenter Diagram"**, or press **Ctrl+K V
   **Space+drag** (or a middle-button drag) moves the view.
 - **"Source"** shows the text beside the canvas. While the text cannot be read (half typed), the canvas keeps the last
   picture and says what is wrong.
+- A shape's words **break with Enter** (Ctrl+Enter commits, as DocPresenter's `commitKey` setting says); the file
+  spells the break `\n`.
+- **Add a callout** from the right-click menu: a balloon of words pointing at the shape (`callout`).
+- In a free drawing a shape can be **locked** (`lock` at the end of its `layout` line). Also: bring to front / send to
+  back, resize several shapes at once, copy by holding Ctrl when you drop (pressed or released mid-drag), **Make lines
+  level or plumb**, and lines that run square round shapes with **`route: avoid`** (whole drawing or one line).
+- Name a project's own pictures in `.docpresenter/icons.yml` (`name: path`) and write `icon: name`; they are offered
+  under "+ Part" too.
+- With the item table shown, drag the bar between it and the canvas to share the room. The bar over the drawing stays
+  put as it scrolls.
 
 ## Writing a `.dgm` as text
 

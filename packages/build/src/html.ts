@@ -6,7 +6,7 @@
 // Nothing about the result depends on where it is put.
 
 import {
-  describe, headingsOf, isAddress, renderDocument, paperOf, paperStyle,
+  coverFieldsFrom, describe, headingsOf, isAddress, renderDocument, paperOf, paperStyle,
   type DiffMarks, type DocumentFile,
   type ResolvedDocument, type ResourceLoader, hasMath, KATEX_STYLE, MATH_RULES,
 } from '@docpresenter/markdown';
@@ -25,6 +25,14 @@ export const BASE_PAGE_STYLE = [
   ':where(.dp-title-page) > :where(h1) { margin-bottom: 0.6em; }',
   ':where(.dp-paged .dp-title-page) { margin-top: 55mm; margin-bottom: 20mm; }',
   ':where(.dp-title-page table) { margin-left: auto; margin-right: auto; }',
+  // On screen the cover is shown as it is printed, apart from the first page:
+  // the title part with room round it, and a page break marked after it.
+  '@media screen {',
+  '  :where(:root:not(.dp-paged)) :where(.dp-front > .dp-cover-page) {'
+    + ' padding: 8vh 0 2em; margin-bottom: 2.5em; border-bottom: 1px dashed #c3c8d0; }',
+  '  :where(:root:not(.dp-paged)) :where(.dp-front > .dp-cover-page > dl) {'
+    + ' width: 62%; margin: 10vh 0 0 auto; }',
+  '}',
 ].join('\n');
 
 export interface PageOptions {
@@ -348,17 +356,5 @@ export function coverFields(workspace: Workspace): readonly CoverField[] {
   if (text === undefined) return COVER_FIELDS;
   let settings: unknown;
   try { settings = parseYaml(text); } catch { return COVER_FIELDS; }
-  const cover = (settings as { cover?: { fields?: unknown } } | null)?.cover;
-  const listed = cover?.fields;
-  if (!Array.isArray(listed)) return COVER_FIELDS;
-  const out: CoverField[] = [];
-  for (const one of listed) {
-    if (typeof one === 'string' && one.trim() !== '') out.push({ key: one.trim() });
-    else if (one && typeof one === 'object') {
-      for (const [key, label] of Object.entries(one as Record<string, unknown>)) {
-        out.push(label === null || label === undefined ? { key } : { key, label: String(label) });
-      }
-    }
-  }
-  return out;
+  return coverFieldsFrom(settings);
 }

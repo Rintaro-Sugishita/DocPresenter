@@ -17,6 +17,7 @@ export * from './document/numbers.js';
 export * from './document/variables.js';
 export * from './document/paper.js';
 export * from './document/settings.js';
+export * from './document/cover.js';
 export * from './review.js';
 export * from './numbering/model.js';
 export * from './numbering/resolve.js';

@@ -47,6 +47,12 @@ export const MARKDOWN_MESSAGES = defineMessages({
   'markdown.diff.goneColumns': '削除した列：',
   'markdown.diff.goneParts': '図から削除：',
   'markdown.code.text': 'テキスト',
+  'markdown.cover.document': '文書番号',
+  'markdown.cover.version': '版',
+  'markdown.cover.status': '状態',
+  'markdown.cover.author': '作成',
+  'markdown.cover.updated': '更新',
+  'markdown.cover.end': 'ここまでが表紙',
 }, {
   'markdown.parse.separatorNeedsBlank': '`---` needs a blank line before it (otherwise it reads as a setext heading)',
   'markdown.parse.unclosedFrontmatter': 'The frontmatter is not closed',
@@ -83,6 +89,12 @@ export const MARKDOWN_MESSAGES = defineMessages({
   'markdown.diff.goneColumns': 'Removed columns:',
   'markdown.diff.goneParts': 'Removed from the drawing:',
   'markdown.code.text': 'Text',
+  'markdown.cover.document': 'Document No.',
+  'markdown.cover.version': 'Version',
+  'markdown.cover.status': 'Status',
+  'markdown.cover.author': 'Author',
+  'markdown.cover.updated': 'Updated',
+  'markdown.cover.end': 'End of the cover',
 });
 
 export const md = MARKDOWN_MESSAGES.phrase;

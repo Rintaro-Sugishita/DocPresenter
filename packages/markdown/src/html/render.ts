@@ -52,6 +52,13 @@ export interface RenderOptions {
   readonly path?: string;
   /** What `{{name}}` stands for, when the caller has worked it out already. */
   readonly variables?: ReadonlyMap<string, string>;
+  /**
+   * For a preview: show the cover as it will be printed, apart from the first
+   * page. What the first sheet writes before its first `##`, when it opens
+   * with a `#` heading, is followed by these rows (the cover's fields) and a
+   * mark where the cover's page ends. Without it the sheet is as written.
+   */
+  readonly coverPage?: readonly (readonly [string, string])[];
 }
 
 export function renderDocument(
@@ -71,9 +78,27 @@ export function renderDocument(
   const split = sheetsOf(document, resolved);
   const gone = removedPlacer(split.flatMap(sheet => sheet.blocks), options);
   const sheets = split.map(sheet => {
-    const blocks = sheet.blocks
-      .map(block => gone(block, piece => renderBlock(piece, elementByBlock, resolved, options)))
-      .join('\n');
+    const rendered = sheet.blocks
+      .map(block => gone(block, piece => renderBlock(piece, elementByBlock, resolved, options)));
+    // The cover, in a preview: the title part of the first sheet, its fields,
+    // and where its page ends — as the PDF sets it on a page of its own.
+    const first = sheet.blocks[0];
+    const titled = options.coverPage !== undefined && sheet.index === 1
+      && first?.kind === 'heading' && first.level === 1;
+    const at = titled ? sheet.blocks.findIndex(block => block.kind === 'heading' && block.level === 2) : -1;
+    const cut = at < 0 ? sheet.blocks.length : at;
+    const blocks = titled
+      ? [
+        ...rendered.slice(0, cut),
+        ...(options.coverPage!.length === 0 ? [] : [
+          '<dl class="dp-cover-fields dp-cover-preview-fields">'
+            + options.coverPage!.map(([name, value]) => `<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd>`).join('')
+            + '</dl>',
+        ]),
+        `<div class="dp-cover-end" role="separator" aria-label="${escapeAttr(MARKDOWN_MESSAGES.in(options.locale ?? DEFAULT_LOCALE)('markdown.cover.end'))}"></div>`,
+        ...rendered.slice(cut),
+      ].join('\n')
+      : rendered.join('\n');
     // A sheet with no heading of its own is named by the document it takes in.
     const borrowed = importedHeadingOf(sheet.blocks, path => options.loader.read(path));
     const title = borrowed ? borrowed.heading.text : sheet.title;

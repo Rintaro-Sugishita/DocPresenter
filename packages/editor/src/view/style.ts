@@ -27,6 +27,30 @@ export const EDITOR_STYLE = `
   padding: var(--page-margin-top, 20mm) var(--page-margin-right, 18mm)
     var(--page-margin-bottom, 18mm) max(var(--page-margin-left, 18mm), 5.5em);
 }
+/* The cover, as it will be printed: the title part of the first sheet,
+   centred and given the height of a page of its own, its fields under it, and
+   where its page ends marked as a page break is. */
+.dp-sheet > :has(~ .dp-cover-end) { text-align: center; }
+.dp-sheet > :first-child:has(~ .dp-cover-end) { margin-top: 12vh; }
+.dp-page[data-paper] .dp-sheet > :first-child:has(~ .dp-cover-end) { margin-top: 55mm; }
+.dp-cover-preview-fields {
+  display: grid; grid-template-columns: max-content 1fr; gap: 0; width: 62%;
+  margin: 18vh 0 0 auto; font-size: 0.9em;
+  border-top: 2px solid #3a4048;
+}
+.dp-cover-preview-fields dt, .dp-cover-preview-fields dd {
+  margin: 0; padding: 0.45em 0.8em; border-bottom: 1px solid #d3d7dd;
+}
+.dp-cover-preview-fields dt { background: #f4f5f7; color: #5a6270; }
+.dp-sheet > .dp-cover-preview-fields { text-align: left; }
+.dp-cover-end {
+  border-top: 1px dashed #c3c8d0; margin: 2.5em 0; position: relative; height: 0;
+}
+.dp-cover-end::after {
+  content: attr(aria-label);
+  position: absolute; right: 0; top: -0.75em; background: #fff; padding: 0 0.5em;
+  font-size: 0.7em; color: #98a0ab; font-family: system-ui, sans-serif;
+}
 .dp-editor-pane:not(.dp-continuous) > .dp-page[data-paper] .dp-sheet:not([hidden]) {
   min-height: calc(var(--page-height) - var(--page-margin-top, 20mm) - var(--page-margin-bottom, 18mm));
 }
