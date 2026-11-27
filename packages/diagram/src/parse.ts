@@ -6,7 +6,7 @@ import { byteLength, LocalizedError, type ByteSpan, type Phrase } from '@docpres
 import { dgm } from './messages.js';
 import type {
   ArrowStyle, Bend, Callout, DiagramFile, DiagramMode, Edge, EdgeStyle, FlowDirection, LayoutBlock, Node,
-  Container, Item, Part, Placement, Point, Section, ShapeKind, Sizing,
+  Container, Item, LineRoute, Part, Placement, Point, Section, ShapeKind, Sizing,
 } from './model.js';
 
 /** One source line, trimmed, with the bytes it occupies. */
@@ -96,6 +96,10 @@ const SIZING = /^([A-Za-z0-9_぀-鿿]+)\s+(\d+)x(\d+)\s*$/;
 const PLACEMENT = /^([A-Za-z0-9_぀-鿿]+)\s*@\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s*(?:(\d+)x(\d+))?\s*(?:z\s*:\s*(-?\d+))?\s*(lock)?\s*$/;
 /** `a -> b @ (120, 200); (320, 200)` — the corners a connection turns through. */
 const BEND = /^([A-Za-z0-9_぀-鿿]+)\s*-+>\s*([A-Za-z0-9_぀-鿿]+)\s*@\s*(.+)$/;
+/** `route: avoid` — how the lines of the drawing run, in its layout section. */
+const ROUTE_ALL = /^route\s*:\s*(straight|avoid)\s*$/;
+/** `a -> b route: avoid` — how one line runs. */
+const ROUTE_LINE = /^([A-Za-z0-9_぀-鿿]+)\s*-+>\s*([A-Za-z0-9_぀-鿿]+)\s+route\s*:\s*(straight|avoid)\s*$/;
 
 /**
  * Where an id stands on a line — first (after `group`, `stack`, `grid` or
@@ -156,6 +160,7 @@ export function parseDiagram(source: string): DiagramFile {
   const edges: Edge[] = [];
   const layout = new Map<string, Placement>();
   const sizes = new Map<string, Sizing>();
+  let route: { value: LineRoute; span: ByteSpan } | undefined;
   const bends = new Map<string, Bend>();
   const containers = new Map<string, Container>();
   const style = new Map<string, ReadonlyMap<string, string>>();
@@ -225,7 +230,7 @@ export function parseDiagram(source: string): DiagramFile {
       image = quoted[1]!;
       parseCallouts(inner, callouts);
     } else if (kind === 'layout') {
-      parseLayout(inner, layout, bends, containers, sizes);
+      parseLayout(inner, layout, bends, containers, sizes, found => { route = found; });
       layoutBlock = blockOf(lines, raw, start, i, inner);
     } else {
       theme = parseStyle(inner, style, styleSpans) ?? theme;
@@ -238,7 +243,8 @@ export function parseDiagram(source: string): DiagramFile {
   if (!mode && uses.length > 0) mode = 'parts';
   if (!mode) throw new DiagramParseError(dgm('diagram.parse.noSection'), 1);
   return {
-    mode, direction, ...(swim ? { swim: true as const } : {}), comments, nodes, edges, body, layout, sizes, bends, containers, layoutBlock, styleBlock,
+    mode, direction, ...(swim ? { swim: true as const } : {}), ...(route ? { route } : {}),
+    comments, nodes, edges, body, layout, sizes, bends, containers, layoutBlock, styleBlock,
     theme, style, styleSpans, image, callouts, uses, itemTable, itemLinks: undefined,
     parts, partOf, partSizes: new Map(),
     // What the file can reach is known only once the parts are applied, which
@@ -681,10 +687,18 @@ const DEFAULT_PAD = 16;
 function parseLayout(
   body: readonly SourceLine[], out: Map<string, Placement>, bends: Map<string, Bend>,
   containers: Map<string, Container>, sizes: Map<string, Sizing>,
+  setRoute: (route: { value: LineRoute; span: ByteSpan }) => void = () => {},
 ): void {
   for (let i = 0; i < body.length; i++) {
     const source = body[i]!;
     const text = source.text;
+    const all = ROUTE_ALL.exec(text);
+    if (all) { setRoute({ value: all[1] as LineRoute, span: source.span }); continue; }
+    const one = ROUTE_LINE.exec(text);
+    if (one) {
+      bends.set(`${one[1]}->${one[2]}`, { points: [], route: one[3] as LineRoute, span: source.span });
+      continue;
+    }
     if (text === '' || text.startsWith('#')) continue;
     refuseHyphens(text, source.number);
 

@@ -22,7 +22,7 @@ import {
 import { DIAGRAM_MESSAGES, dgm } from '../messages.js';
 import {
   addNode, bendEdge, canUnpin, editBetween, withLibrary, connectNodes, disconnectNodes, groupMembers, groupNodes,
-  nextShapeId, pinNode, pinNodes, restack, setLocked, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, setStackFlow,
+  nextShapeId, pinNode, pinNodes, restack, setDrawingRoute, setLineRoute, setLocked, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, setStackFlow,
   putIntoContainer, setNodePart, setNodeShape, setNodeStyle, setNodeText, unpinNode,
   setEdgeLabel, renameNode, moveToOrigin,
   DiagramEditError,
@@ -35,6 +35,7 @@ import {
   setColumnPart, setRowRole, setScroll, tableOf, type RowRole,
 } from '../table.js';
 import { stackNodes } from '../stack-up.js';
+import { straightenLines } from '../straighten.js';
 import { duplicateNodes, type Copied } from '../copy.js';
 import { checkState, isDisabled, isHidden, setEnabled, setVisible, toggleCheck } from '../states.js';
 import {
@@ -1827,11 +1828,26 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const edge = lineOf(name)?.edge;
     if (!edge) return [];
     const bent = (file.bends.get(name)?.points.length ?? 0) > 0;
+    const pinned = file.layout.has(edge.from) || file.layout.has(edge.to);
+    const own = file.bends.get(name);
+    const now = own?.points.length === 0 ? own.route : undefined;
     return [
       { label: t('diagram.canvas.editLineText'), run: () => beginLineText(name) },
       ...(bent ? [{
         label: t('diagram.canvas.straighten'),
         run: () => dropCorner('all'),
+      }] : []),
+      ...(file.mode === 'free' && !bent && pinned ? [{
+        label: t('diagram.canvas.squareLine'),
+        run: () => options.apply(() => straightenLines(file, source, laid, [name]), [], name),
+      }] : []),
+      ...(file.mode === 'free' ? [{
+        label: t('diagram.canvas.route'),
+        items: ([undefined, 'straight', 'avoid'] as const).map((route): MenuItem => ({
+          label: t(`diagram.canvas.route.${route ?? 'default'}`),
+          disabled: !bent && now === route,
+          run: () => options.apply(() => setLineRoute(file, source, edge.from, edge.to, route), [], name),
+        })),
       }] : []),
       {
         label: t('diagram.canvas.deleteLine'),
@@ -3289,6 +3305,20 @@ export function createCanvas(options: CanvasOptions): Canvas {
       { label: t('diagram.canvas.selectAll'), run: selectAll },
       { label: t('diagram.canvas.repeat'), disabled: !repeats.has(owner), run: repeat },
       ...(file.layout.size > 0 ? [{ label: t('diagram.canvas.toOrigin'), run: toOrigin }] : []),
+      ...(file.mode === 'free' && file.edges.length > 0 ? [
+        {
+          label: t('diagram.canvas.squareAll'),
+          run: () => options.apply(() => straightenLines(file, source, laid), [...picked]),
+        },
+        {
+          label: t('diagram.canvas.routeAll'),
+          items: (['straight', 'avoid'] as const).map((route): MenuItem => ({
+            label: t(`diagram.canvas.route.${route}`),
+            disabled: (file.route?.value ?? 'straight') === route,
+            run: () => options.apply(() => setDrawingRoute(file, source, route), [...picked]),
+          })),
+        },
+      ] : []),
       ...tableItems().map((item, index) => ({ ...item, separated: index === 0 })),
       ...(options.drawingMenu?.() ?? []).map((item, index) => ({ ...item, separated: index === 0 })),
     ];

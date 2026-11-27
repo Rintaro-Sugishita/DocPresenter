@@ -378,10 +378,31 @@ function route(
     return box;
   };
 
+  // In a free drawing a line may be asked to run as a flow's do — square,
+  // round the shapes in its way — by the drawing or by its own line. Which way
+  // it runs is its own: along whichever way its two shapes are further apart.
+  const avoiding = new Set<Edge>();
+  const routed = new Map(courses);
+  if (diagram.mode !== 'flow') {
+    for (const edge of diagram.edges) {
+      const bend = diagram.bends.get(`${edge.from}->${edge.to}`);
+      if (bend && bend.points.length > 0) continue;
+      if ((bend?.route ?? diagram.route?.value ?? 'straight') !== 'avoid') continue;
+      const from = boxes.get(edge.from);
+      const to = boxes.get(edge.to);
+      if (!from || !to || edge.from === edge.to) continue;
+      const a = centre(from);
+      const b = centre(to);
+      const wide = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+      avoiding.add(edge);
+      routed.set(edge, { across: wide, back: wide ? b.x < a.x : b.y < a.y });
+    }
+  }
+
   // Where every line leaves, enters and turns, decided for all of them
   // together: one line cannot tell on its own whether it is about to be drawn
   // on top of another.
-  const { places: placed, corridors } = channels(diagram, boxes, courses, frameOf, across, aside);
+  const { places: placed, corridors } = channels(diagram, boxes, routed, frameOf, across, aside);
 
   const routes: EdgeRoute[] = [];
   for (const edge of diagram.edges) {
@@ -411,7 +432,7 @@ function route(
       return true;
     };
 
-    if (diagram.mode !== 'flow') {
+    if (diagram.mode !== 'flow' && !avoiding.has(edge)) {
       // Moved aside square to the line, measured from the end with the
       // smaller name, so that `a -> b` and `b -> a` go to opposite sides.
       const shift = clampShift(aside.get(edge) ?? 0, from, to);
@@ -428,7 +449,7 @@ function route(
 
     // A connection the layout did not place — one to a group, or to a pinned
     // shape — runs the way the drawing does.
-    const course = courses.get(edge)
+    const course = routed.get(edge)
       ?? { across, back: across ? b.x < a.x : b.y < a.y };
     const turn = course.across;
     // A group is met level with the other end, inside its frame, rather than

@@ -543,6 +543,16 @@ result adds corners, and an author who wants the corner gone deletes the line
 happens when a Mermaid flowchart is imported into draw.io and every edge arrives
 carrying a dozen waypoints that have to be removed one at a time.
 
+**How an unbent line runs in a free drawing.** By default straight from shape
+to shape. `route: avoid` alone on a line of the layout section makes every
+unbent line of the drawing run as a flow's lines do: square, turning on a
+curve, round the shapes in its way, along whichever way its two shapes are
+further apart. One line can say otherwise for itself, `from -> to route:
+straight` or `from -> to route: avoid`, on a line of its own where its bend
+would go; a line with corners runs through them whatever it is told. A writer
+leaves `route: straight` unsaid for the drawing, since it is the default, and
+puts `route:` first in the layout section.
+
 A size with no place is written without the `@`:
 
 ```

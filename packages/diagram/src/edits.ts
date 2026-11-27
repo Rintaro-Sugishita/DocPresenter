@@ -10,7 +10,7 @@ import {
 } from '@docpresenter/base';
 import { dgm } from './messages.js';
 import { containerOf, members, EMPTY_CELL } from './arrange.js';
-import type { Container, DiagramFile, Item, Node, ShapeKind } from './model.js';
+import type { Container, DiagramFile, Item, LineRoute, Node, ShapeKind } from './model.js';
 
 export class DiagramEditError extends LocalizedError {
   constructor(message: Phrase) {
@@ -206,6 +206,49 @@ export function bendEdge(
     text: `\n\nlayout {\n  ${line}\n}\n`,
     ...described(dgm('diagram.did.bend')),
   };
+}
+
+/**
+ * How one line of a free drawing runs: straight, round the shapes in its way,
+ * or (undefined) as the drawing says. Corners put in by hand go, since a line
+ * with corners runs through them whatever it is told.
+ */
+export function setLineRoute(
+  file: DiagramFile, source: string, from: string, to: string, route: LineRoute | undefined,
+): Edit {
+  if (!file.edges.some(e => e.from === from && e.to === to)) {
+    throw new DiagramEditError(dgm('diagram.edit.missingLine', { from, to }));
+  }
+  const existing = file.bends.get(`${from}->${to}`);
+  if (existing?.points.length === 0 && existing.route === route) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  const phrase = dgm('diagram.did.route');
+  if (route === undefined) {
+    if (!existing) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+    return splice(source, [whole(source, existing.span, '')], phrase);
+  }
+  const line = `${from} -> ${to} route: ${route}`;
+  if (existing) return { span: existing.span, text: line, ...described(phrase) };
+  return { ...intoLayout(file, source, line), ...described(phrase) };
+}
+
+/** How the lines of a free drawing run unless one says otherwise: `route: avoid` in its layout. */
+export function setDrawingRoute(file: DiagramFile, source: string, route: LineRoute): Edit {
+  const phrase = dgm('diagram.did.route');
+  if ((file.route?.value ?? 'straight') === route) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  // Straight is what a drawing does when it says nothing, so saying it is a line too many.
+  if (route === 'straight') return splice(source, [whole(source, file.route!.span, '')], phrase);
+  if (file.route) return { span: file.route.span, text: `route: ${route}`, ...described(phrase) };
+  return { ...intoLayout(file, source, `route: ${route}`), ...described(phrase) };
+}
+
+/** A line added at the end of the layout section, or the section made for it. */
+function intoLayout(file: DiagramFile, source: string, line: string): Omit<Edit, 'description'> {
+  if (file.layoutBlock) {
+    const { insertAt, indent } = file.layoutBlock;
+    return { span: { start: insertAt, end: insertAt }, text: `\n${indent}${line}` };
+  }
+  const end = byteLength(source.replace(/\s+$/, ''));
+  return { span: { start: end, end: byteLength(source) }, text: `\n\nlayout {\n  ${line}\n}\n` };
 }
 
 /** Everything a group holds, including what the groups inside it hold. */
@@ -1018,7 +1061,9 @@ export function reconnect(
   if (bend) {
     changes.push({
       span: bend.span,
-      text: `${from} -> ${to} @ ` + bend.points.map(p => `(${p.x}, ${p.y})`).join('; '),
+      text: bend.points.length === 0 && bend.route !== undefined
+        ? `${from} -> ${to} route: ${bend.route}`
+        : `${from} -> ${to} @ ` + bend.points.map(p => `(${p.x}, ${p.y})`).join('; '),
     });
   }
   return splice(source, changes, dgm('diagram.did.reconnect'));
@@ -1272,6 +1317,8 @@ export function moveToOrigin(file: DiagramFile, source: string): Edit {
       sliceBytes(source, pin.span.start, pin.span.end)),
   }));
   for (const [key, bend] of file.bends) {
+    // A line that only says how it runs has no corner to move.
+    if (bend.points.length === 0) continue;
     const [from, to] = key.split('->');
     changes.push({
       span: bend.span,

@@ -217,6 +217,8 @@ interface Pieces {
   readonly pins: Piece<{ id: string; pin: Placement }>[];
   readonly sizes: Piece<{ id: string; size: Sizing }>[];
   readonly bends: Piece<{ key: string; bend: Bend }>[];
+  /** `route: avoid` in the layout section; one at most. */
+  readonly routes: Piece<{ value: string }>[];
   readonly containers: Piece<Container>[];
   readonly style: Piece<StyleEntry>[];
   readonly parts: Piece<Part>[];
@@ -260,12 +262,13 @@ function collectPieces(
   for (const [id, pin] of file.layout) add('pin', { id, pin }, pin.span);
   for (const [id, size] of file.sizes ?? []) add('size', { id, size }, size.span);
   for (const [key, bend] of file.bends) add('bend', { key, bend }, bend.span);
+  if (file.route) add('route', file.route, file.route.span);
   for (const container of file.containers.values()) add('container', container, container.span);
   for (const part of file.parts.values()) add('part', part, part.span);
   for (const callout of file.callouts) add('callout', callout, callout.span);
 
   const out: Pieces = {
-    nodes: [], edges: [], body: [], pins: [], sizes: [], bends: [], containers: [], style: [], parts: [], callouts: [],
+    nodes: [], edges: [], body: [], pins: [], sizes: [], bends: [], routes: [], containers: [], style: [], parts: [], callouts: [],
     laneTrailing: new Map(), trailing: new Map(),
   };
   const laneTrailing = out.laneTrailing as Map<string, string[]>;
@@ -309,6 +312,7 @@ function collectPieces(
         case 'pin': out.pins.push(piece); break;
         case 'size': out.sizes.push(piece); break;
         case 'bend': out.bends.push(piece); break;
+        case 'route': out.routes.push(piece); break;
         case 'container': out.containers.push(piece); break;
         case 'part': out.parts.push(piece); break;
         case 'callout': out.callouts.push(piece); break;
@@ -887,6 +891,7 @@ function writeLayout(
   const bendWidth = widest(bends.map(piece => bendName(piece.value.key)));
 
   return [
+    pieces.routes.map(piece => ({ leading: piece.leading, lines: [`${INDENT}route: ${piece.value.value}`] })),
     containers,
     pins.map(piece => ({ leading: piece.leading, lines: [INDENT + pinLine(piece.value.id, piece.value.pin, pinColumns)] })),
     sizes.map(piece => ({
@@ -895,8 +900,10 @@ function writeLayout(
     })),
     bends.map(piece => ({
       leading: piece.leading,
-      lines: [`${INDENT}${padToWidth(bendName(piece.value.key), bendWidth)} @ `
-        + piece.value.bend.points.map(point => `(${point.x}, ${point.y})`).join('; ')],
+      lines: [piece.value.bend.points.length === 0 && piece.value.bend.route !== undefined
+        ? `${INDENT}${padToWidth(bendName(piece.value.key), bendWidth)} route: ${piece.value.bend.route}`
+        : `${INDENT}${padToWidth(bendName(piece.value.key), bendWidth)} @ `
+          + piece.value.bend.points.map(point => `(${point.x}, ${point.y})`).join('; ')],
     })),
   ];
 }

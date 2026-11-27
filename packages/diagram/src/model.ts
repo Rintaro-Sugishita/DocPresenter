@@ -146,8 +146,17 @@ export interface Section {
  * the layout layer beside the pins — the semantics section says what connects
  * to what and nothing about the path it takes.
  */
+/**
+ * How a free drawing's line runs when nobody bent it: straight from shape to
+ * shape, or square, round the shapes in its way, as a flow's lines run.
+ */
+export type LineRoute = 'straight' | 'avoid';
+
 export interface Bend {
+  /** The corners the author put in. None for a line that only says how it runs. */
   readonly points: readonly Point[];
+  /** `a -> b route: avoid` — how this line runs, over the drawing's own way. */
+  readonly route?: LineRoute;
   /** The bend's own line. */
   readonly span: ByteSpan;
 }
@@ -333,6 +342,8 @@ export interface DiagramFile {
   readonly body: Section | undefined;
   /** The layout layer: only what a human pinned. */
   readonly layout: ReadonlyMap<string, Placement>;
+  /** `route: avoid` in the layout section: how the drawing's lines run by default. */
+  readonly route?: { readonly value: LineRoute; readonly span: ByteSpan } | undefined;
   /**
    * Sizes written without a place (`textbox2 206x39`): how big a shape is,
    * leaving where it goes to whatever arranges it — its container. A pin
