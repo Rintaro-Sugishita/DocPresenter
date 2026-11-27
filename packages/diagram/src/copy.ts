@@ -88,7 +88,10 @@ export function duplicateNodes(
     const written = sliceBytes(copied.source, node.span.start, node.span.end);
     if (node.shape === 'group') {
       const indent = file.body.indent;
-      body.push(groupText({ ...node, id: name(id) }, node.children.filter(one => all.includes(one)).map(name), indent));
+      const { close: _close, ...open } = node;
+      // A block lane's copy is written on one line: the shapes it held are
+      // copied as lines of their own, not inside it.
+      body.push(groupText({ ...open, id: name(id) }, node.children.filter(one => all.includes(one)).map(name), indent));
     } else {
       body.push(lead(written, id));
     }

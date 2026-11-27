@@ -42,15 +42,15 @@ style {
 }
 ```
 
-There are five section names, in three layers:
+There are six section names, in three layers:
 
 | Layer | Section | Holds | Required |
 |---|---|---|:--:|
-| **L1 semantics** | `free` / `flow` / `overlay` | what is in the drawing | **exactly one** |
+| **L1 semantics** | `free` / `flow` / `swim` / `overlay` | what is in the drawing | **exactly one** |
 | **L2 layout** | `layout` | positions a person pinned, corners a line turns through | optional |
 | **L3 style** | `style` | the theme, and per-shape appearance | optional |
 
-A file **MUST** contain exactly one of `free`, `flow`, and `overlay`; a reader
+A file **MUST** contain exactly one of `free`, `flow`, `swim`, and `overlay`; a reader
 MUST report an error when there is none. It **SHOULD** contain at most one
 `layout` and one `style`; a reader that finds several MUST merge them in the
 order they appear.
@@ -70,14 +70,14 @@ free Authentication {
 
 The free text is a **title for people**. A reader MAY show it and MUST NOT
 attach meaning to it, with two exceptions: `overlay` requires it, and there it is
-a quoted path (§5); and in `flow`, a first or last word that is one of Mermaid's
-directions says which way the flow runs (§3.5). The text MUST NOT contain `{`.
+a quoted path (§5); and in `flow` and `swim`, a first or last word that is one of
+Mermaid's directions says which way the flow runs (§3.5). The text MUST NOT contain `{`.
 
 ### 1.2 Why three layers
 
 So that a diff says which kind of change it is without being read closely.
 
-- Semantics changed → only the `free` / `flow` block moved. **Review this.**
+- Semantics changed → only the `free` / `flow` / `swim` block moved. **Review this.**
 - Someone nudged a shape → only `layout` moved. **Skip this.**
 - Colours changed → only `style` moved.
 
@@ -274,6 +274,10 @@ wrote; a reader MUST accept both, and both MAY mix `;` and line breaks. A
 comment line among the members is allowed, though a formatter that has nowhere
 to keep it leaves the file as written.
 
+A lane (§3.6) is not written this way: under `lane id {` the lines are the
+shapes the lane holds, so a lane's members by name stay on its own line,
+separated by `;`.
+
 A group is drawn as a container behind its members and MAY be given a pin of its
 own; DocPresenter writes `z:-1` for groups so that members stay clickable.
 Nested groups are not specified in version 0.1, beyond what §3.5 says of a group
@@ -322,6 +326,104 @@ arranged by the container, so its direction does not apply.
 
 In `free`, nothing is computed, so a direction has nothing to act on; a reader
 SHOULD say so rather than ignore it.
+
+### 3.6 Swimlanes: `swim`
+
+A `swim` is a `flow` whose shapes are kept to **lanes**. It holds every line a
+`flow` holds, read the same way, and a lane, written in one of two ways.
+
+**As a block**, the shapes written inside it:
+
+```
+lane id ["label"] {
+  shape lines, group lines, connection lines, comments
+}
+```
+
+The opening line ends in `{` and nothing follows it; the lane runs to the
+matching `}` on a line of its own, braces counted as a section's are (§1). What
+the lane holds is every shape and group written inside it. A connection written
+inside is a connection like any other, and says nothing about the lane. A lane
+MUST NOT be written inside a lane.
+
+**On one line**, listing what it holds, as a group is written (§3.3):
+
+```
+lane id ["label"] { member; member; … }
+```
+
+The block is the usual way: a step is written once, where it belongs, and moving
+it to another lane is moving its line. The one-line form suits a lane that holds
+shapes written elsewhere, and both MAY be mixed in one `swim`.
+
+Either way the label is optional and defaults to the id, and a lane takes no
+direction: every lane runs the way the whole drawing does. A lane is a group for every other
+purpose: its id is unique among shapes and groups, a style rule may name it,
+and a connection may end at it. A `lane` line anywhere but in a `swim` is an
+error, and a reader MUST report it.
+
+```
+swim Ordering LR {
+  lane cust "Customer" {
+    start ([Start])
+    order [Place order]
+    recv  ([Receive])
+  }
+
+  lane shop "Shop" {
+    accept [Accept]
+    check  {In stock?}
+    ship   [Ship]
+  }
+
+  lane wh "Warehouse" { pick; pack }
+
+  pick [Pick]
+  pack [Pack]
+
+  start  --> order
+  order  --> accept
+  accept --> check
+  check  --> order "no"
+  check  --> pick  "yes"
+  ship   --> recv
+  pick   --> pack
+  pack   --> ship
+}
+```
+
+A renderer lays a `swim` out in two steps:
+
+1. **Along the flow**, exactly as the same lines in a `flow`, as if there were
+   no lanes: which step comes after which is what the connections say, and a
+   lane changes none of it.
+2. **Across the flow**, each lane is a band, side by side in the order the
+   `lane` lines are written — top to bottom when the flow runs across the page
+   (`LR`, `RL`), left to right when it runs down (`TB`, `BT`). Every shape is
+   drawn inside the band of its lane. A band is as thick as the most it holds
+   at any one step, and every band is as long as the whole drawing, so the
+   lanes line up at both ends.
+
+A lane's members are what it lists; a plain group listed in a lane brings what
+it holds. A shape listed in two lanes is in the first, and a reader SHOULD say
+so. A shape in no lane is still drawn — after the last lane, outside every
+band — and a reader SHOULD say so: a step nobody assigned is a gap in the
+diagram the author will want to see. A `swim` with no lanes is laid out as a
+`flow`, and a reader SHOULD say so.
+
+A block lane is one entity like any other, and its line is its **opening line**:
+that is the range a reader carries for it (§6.1), and changing its label
+rewrites that line alone. The shapes inside carry their own lines, so adding or
+removing one is a one-line diff that leaves the lane's line untouched. An editor
+that deletes a block lane SHOULD delete its opening and closing lines and keep
+what it held, which is then in no lane.
+
+A pin (§4.1) wins here as everywhere: a pinned shape is drawn where it is
+pinned, in its lane or not, and a pinned lane is drawn as a pinned group.
+Connections cross lanes freely; a lane is not something a line goes round.
+
+The order of the `lane` lines is the order of the bands, so a writer MUST keep
+it (§6.3).
 
 ### 3.4 Example
 
@@ -544,12 +646,17 @@ Sections are separated by one blank line and indented by two spaces. A comment
 belongs to the line below it and moves with it; a blank line is written before a
 line that has comments.
 
-**The semantics section.** Shapes, then groups, then connections, each block
-separated by a blank line.
+**The semantics section.** In a `swim`, the lanes first, in the order they were
+written (§3.6); then shapes, then groups, then connections, each block
+separated by a blank line. A block lane holds its shapes and then its groups,
+one level deeper, ordered as the same lines outside a lane are; the
+connections written inside it are written with the others. A block lane is
+separated from the lanes beside it by a blank line.
 
 | Line | Canonical form |
 |---|---|
-| header | `flow Title LR {` — the title, then the direction (§3.5) |
+| header | `flow Title LR {` — the title, then the direction (§3.5); `swim` the same |
+| lane | `lane id "label" {` for a block; `lane id "label" { a; b }` on one line, the one-line lanes' columns lined up as a group's |
 | shape | `id [label]:::class`, the ids padded to one column. The brackets as tight as reading them back allows: `[ /a/ ]` keeps its spaces, or it would read as a parallelogram |
 | part | `id part:"label"`; a part holding rows writes them two spaces deeper per level, `-` or `+`, then `*` for the picked one |
 | group | `group id "label" LR {`, then one member to a line two spaces deeper, then `}`. The label is left out when it is the id, which is what a group without one shows |
@@ -595,7 +702,7 @@ for a wide (CJK) character, one otherwise.
 
 **What a formatter guarantees.** It MUST NOT change what the file means or what
 it draws. DocPresenter's reads its own result back and compares it with the
-original — the model, every comment, and for `free` and `flow` every box, every
+original — the model, every comment, and for `free`, `flow` and `swim` every box, every
 route, and which of two overlapping shapes is in front — and writes nothing it
 cannot prove the same. Two cases follow from that:
 
@@ -853,6 +960,6 @@ second-guess it.
 ## 9. Not in version 0.1
 
 Stated so that an implementer knows these are absent rather than undocumented:
-ports on a shape (`web.right -> api.left`), nested groups, swimlanes, layers,
+ports on a shape (`web.right -> api.left`), nested groups, layers,
 curved connections (as opposed to the rounded corners of §8), `-.-` (dashed,
 no arrowhead), and any way to set a font.

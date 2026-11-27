@@ -553,13 +553,18 @@ function removalOf(file: DiagramFile, source: string, ids: readonly string[]): C
   for (const node of file.nodes) {
     if (going.has(node.id)) {
       changes.push(whole(source, node.span, ''));
+      // A lane written as a block goes without what it holds: its opening and
+      // closing lines go, and the shapes inside stay, in no lane.
+      if (node.close) changes.push(whole(source, node.close, ''));
       const pin = file.layout.get(node.id);
       if (pin) changes.push(whole(source, pin.span, ''));
       const sized = file.sizes?.get(node.id);
       if (sized) changes.push(whole(source, sized.span, ''));
       continue;
     }
-    if (node.shape !== 'group' || !node.children.some(child => going.has(child))) continue;
+    // A block lane holds what is written inside it: a line deleted there is
+    // a member gone, and the lane's own line says nothing to rewrite.
+    if (node.shape !== 'group' || node.close || !node.children.some(child => going.has(child))) continue;
     changes.push({
       span: node.span,
       text: groupText(node, node.children.filter(child => !going.has(child)), indentBefore(file, source, node.span.start)),
@@ -999,9 +1004,14 @@ function nodeLine(node: Node, shape: ShapeKind, text: string, gap = ' '): string
 /**
  * A group as it is written: its members one to a line under it and the
  * closing brace on its own, at `indent` — the indent of the group's own
- * line, which the span it replaces starts after.
+ * line, which the span it replaces starts after. A lane is written as it was:
+ * a block lane's span is only its opening line, what it holds being below it,
+ * and a one-line lane stays on one line, since a block of bare ids under
+ * `lane x {` would read as the shapes it holds.
  */
 export function groupText(group: Node, children: readonly string[], indent: string): string {
+  if (group.close) return `lane ${group.id} "${group.text}" {`;
+  if (group.lane) return `lane ${group.id} "${group.text}" ${children.length === 0 ? '{}' : `{ ${children.join('; ')} }`}`;
   const way = group.direction === undefined ? '' : ` ${group.direction}`;
   const head = `group ${group.id} "${group.text}"${way}`;
   if (children.length === 0) return `${head} {}`;
