@@ -3,7 +3,7 @@
 // the host writes it, and the text is the only state there is.
 
 import {
-  applyEdit, BASE_STYLE, describeError, followColourScheme, localizeEdit, useDarkStyle, type Locale,
+  applyEdit, BASE_STYLE, describeError, type CommitKey, followColourScheme, localizeEdit, useDarkStyle, type Locale,
 } from '@docpresenter/base';
 import {
   createCanvas, DIAGRAM_STYLE, parseDiagram, pickAt, rememberSource, useItemSettings, withParts,
@@ -86,6 +86,7 @@ let source = '';
 let libraries: Readonly<Record<string, string>> = {};
 let itemTable = '';
 let locale: Locale = 'ja';
+let commitKey: CommitKey = 'ctrl-enter';
 let picked: readonly string[] = [];
 let pictures: Readonly<Record<string, string>> = {};
 /** The questions for a picture still waiting for the author, by their number. */
@@ -118,6 +119,7 @@ function draw(first = false): void {
     selected: picked,
     selectedEdge: edge,
     locale,
+    commitKey,
     itemSource: file.itemTable === undefined ? undefined : libraries[file.itemTable.path],
     newItemTable: {
       path: itemTable,
@@ -360,6 +362,7 @@ window.addEventListener('message', (event: MessageEvent<ToCanvas>) => {
   libraries = message.libraries;
   itemTable = message.itemTable;
   locale = message.locale;
+  commitKey = message.commitKey ?? commitKey;
   if (message.theme !== undefined) useDarkStyle(document, 'theme', message.theme);
   draw(message.kind === 'open');
 });

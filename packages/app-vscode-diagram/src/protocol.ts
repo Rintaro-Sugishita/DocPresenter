@@ -22,6 +22,8 @@ export type ToCanvas =
     readonly pictures?: Readonly<Record<string, string>>;
     /** The repository's settings (`.docpresenter/settings.yml`), read. */
     readonly settings?: unknown;
+    /** Which Enter is done with a label being typed (DocPresenter's `commitKey`). */
+    readonly commitKey?: 'ctrl-enter' | 'enter' | 'shift-enter' | 'alt-enter';
   }
   /** The picture the author chose for a `pick-picture`, as the drawing writes its path; none when they did not. */
   | { readonly kind: 'picked'; readonly id: number; readonly path?: string; readonly url?: string }

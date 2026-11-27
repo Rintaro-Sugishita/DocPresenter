@@ -40,7 +40,7 @@ import { checkState, isDisabled, isHidden, setEnabled, setVisible, toggleCheck }
 import {
   addField, addLabel, fieldOf, fieldShapes, formOf, isLabelForm, setLabelColumn, setLabelSide, type AddedField,
 } from '../fields.js';
-import { toggleInline, type InlineMark } from '@docpresenter/base';
+import { isCommit, toggleInline, type CommitKey, type InlineMark } from '@docpresenter/base';
 import { createMenu, createToolbar, type MenuItem } from '@docpresenter/base';
 import { alignIcon, lineIcon, partIcon, rowIcon, shapeIcon } from './shape-icon.js';
 import { isListing, rowBoxes, rowTextAt, type Listing } from '../draw/listing.js';
@@ -189,6 +189,12 @@ export interface CanvasOptions {
    * Without it the canvas does not offer to choose one.
    */
   readonly pickPicture?: (() => Promise<string | undefined>) | undefined;
+  /**
+   * Which Enter is done with a label being typed; every other Enter breaks
+   * its line. The same setting the document editor follows. Ctrl+Enter when
+   * nobody says.
+   */
+  readonly commitKey?: CommitKey | undefined;
 }
 
 export interface Canvas {
@@ -2762,10 +2768,13 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const stageAt = stage.getBoundingClientRect();
     const factor = scale();
 
-    const input = owner.createElement('input');
-    input.className = 'dp-canvas-text';
-    input.value = node.text;
+    // A box of several lines: the file spells a break `\n`, the author only
+    // presses Enter for one.
+    const input = owner.createElement('textarea');
+    input.className = 'dp-canvas-text dp-canvas-text-lines';
+    input.value = labelToLines(node.text);
     input.spellcheck = false;
+    input.rows = 1;
     const left = rect.left - stageAt.left + box.x * factor;
     const top = rect.top - stageAt.top + box.y * factor;
     input.style.left = `${left}px`;
@@ -2804,7 +2813,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const finish = (keep: boolean): void => {
       if (done) return;
       done = true;
-      const text = input.value;
+      const text = linesToLabel(input.value);
       input.remove();
       toolbar.element.remove();
       stage.focus({ preventScroll: true });
@@ -2819,7 +2828,14 @@ export function createCanvas(options: CanvasOptions): Canvas {
       // Every key here belongs to the text, including the ones the canvas uses.
       event.stopPropagation();
       if (event.isComposing) return;
-      if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+      if (isCommit(event, options.commitKey ?? 'ctrl-enter')) { event.preventDefault(); finish(true); return; }
+      // Any other Enter is a line break, which the box itself makes; one with
+      // a modifier the box would ignore is made here.
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey || event.altKey)) {
+        event.preventDefault();
+        input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
+        sync();
+      }
       if (event.key === 'Escape') { event.preventDefault(); finish(false); }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
         event.preventDefault();
@@ -3550,4 +3566,29 @@ function cssEscape(value: string): string {
 
 function round(value: number): number {
   return Math.round(value);
+}
+
+/**
+ * A label as it is typed: each `\n` the file spells is a line of the box.
+ * Any other backslash pair is left as written, so `\\n` (a backslash, then
+ * an n) stays what it was.
+ */
+export function labelToLines(label: string): string {
+  let out = '';
+  for (let i = 0; i < label.length; i++) {
+    const char = label[i]!;
+    if (char === '\\' && i + 1 < label.length) {
+      const next = label[i + 1]!;
+      out += next === 'n' ? '\n' : char + next;
+      i++;
+      continue;
+    }
+    out += char;
+  }
+  return out;
+}
+
+/** The box's lines written back as the file spells them: one line, `\n` between. */
+export function linesToLabel(lines: string): string {
+  return lines.replace(/\r\n?/g, '\n').replace(/\n/g, '\\n');
 }

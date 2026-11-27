@@ -1051,6 +1051,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     const shared = {
       owner,
       file,
+      commitKey: settings.commitKey,
       source: text,
       itemSource: file.itemTable === undefined
         ? undefined : options.readResource?.(joinPath(current.path, file.itemTable.path)),

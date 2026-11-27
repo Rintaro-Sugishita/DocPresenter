@@ -73,7 +73,7 @@ await page.fill('.dp-canvas-text', '判定');
 await page.$eval('.dp-canvas-text', el => el.setSelectionRange(0, 2));
 await page.dispatchEvent('.dp-canvas-text', 'select');
 await page.click('.dp-canvas-format .dp-format-bold');
-await page.keyboard.press('Enter');
+await page.keyboard.press('Control+Enter');
 await page.waitForTimeout(400);
 check('書式もソースに入る', (await source()).includes('branch1 {**判定**}'),
   (await source()).split('\n').find(l => l.includes('branch1')));

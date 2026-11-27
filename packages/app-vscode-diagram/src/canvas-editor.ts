@@ -5,7 +5,7 @@
 // `WorkspaceEdit`, so undo, the unsaved dot and the Git diff are VS Code's own,
 // and the text editor beside the canvas shows the change as it is made.
 
-import { byteLength, replaceBytes, unitsBefore } from '@docpresenter/base';
+import { byteLength, readCommitKey, replaceBytes, unitsBefore } from '@docpresenter/base';
 import * as vscode from 'vscode';
 import { itemTableName } from '@docpresenter/diagram';
 import { itemTableOf, librariesUsed, readText } from './dgm-language.js';
@@ -48,6 +48,9 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
       } catch { /* 読めない図には絵も無い */ }
       post({
         kind, source, libraries, itemTable, locale: hostLocale(), pictures,
+        // DocPresenter's own setting, when it is there: a label is typed as a
+        // paragraph is, and the same Enter is done with it.
+        commitKey: readCommitKey(vscode.workspace.getConfiguration('docpresenter').get('commitKey')),
         ...(theme === undefined ? {} : { theme }), ...(settings === undefined ? {} : { settings }),
       });
     };
@@ -148,7 +151,11 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
       const text = document.getText();
       post({ kind: 'cursor', offset: byteLength(text.slice(0, document.offsetAt(at))) });
     });
-    panel.onDidDispose(() => { changed.dispose(); moved.dispose(); });
+    // Which Enter is done with a label, changed in the settings, applies at once.
+    const configured = vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('docpresenter.commitKey')) void send('update');
+    });
+    panel.onDidDispose(() => { changed.dispose(); moved.dispose(); configured.dispose(); });
   }
 }
 

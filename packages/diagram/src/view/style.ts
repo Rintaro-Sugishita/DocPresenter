@@ -77,6 +77,8 @@ export const DIAGRAM_STYLE = `
   text-align: center; border: 1.5px solid #1f5fa8; border-radius: 2px;
   background: #fff; color: #1c1f24; padding: 0 0.3em; min-width: 4em;
 }
+/* A label of several lines: as tall as the shape, the lines in the middle of it. */
+.dp-canvas-text-lines { resize: none; overflow: auto; line-height: 1.35; padding: 0.3em; white-space: pre-wrap; }
 /* 行の文字は左から始まるので、行の入力欄だけは中央寄せをやめる。 */
 .dp-canvas-row-text { text-align: left; min-width: 2em; }
 .dp-canvas-stage:focus-visible { box-shadow: 0 0 0 2px #cfe0f5; }
