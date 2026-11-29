@@ -72,23 +72,18 @@ describe('.dgm の色付け', () => {
     expect(scopeOf(file, 2, 'a')).toBe('variable.other.dgm');
   });
 
-  it('swim の見出しと lane の行に色が付く', () => {
-    const file = 'swim 受注 LR {\n  lane cust "顧客" { a; b }\n  a [A]\n  b [B]\n  a --> b\n}';
+  it('swim のレーン・段のグループに色が付き、レーンの } で swim は閉じない', () => {
+    const file = 'swim 受注 {\n  lane cust "顧客" {\n    order [注文]\n    recv ([受取])\n\n    group prep "準備" {\n      pick [ピック]\n    }\n  }\n  a --> b\n}\nstyle {\n}';
     expect(scopeOf(file, 0, 'swim')).toBe('keyword.control.section.dgm');
-    expect(scopeOf(file, 0, 'LR')).toBe('entity.name.section.dgm keyword.other.direction.dgm');
     expect(scopeOf(file, 1, 'lane')).toBe('keyword.other.lane.dgm');
     expect(scopeOf(file, 1, 'cust')).toBe('entity.name.tag.dgm');
-    expect(scopeOf(file, 1, 'b')).toBe('variable.other.dgm');
-    expect(scopeOf(file, 4, '-->')).toBe('keyword.operator.connector.dgm');
-  });
-
-  it('ブロックのレーンの中も図形として色が付き、その } で swim は閉じない', () => {
-    const file = 'swim {\n  lane cust "顧客" {\n    a [A]\n  }\n  b [B]\n}\nstyle {\n}';
-    expect(scopeOf(file, 1, 'lane')).toBe('keyword.other.lane.dgm');
-    expect(scopeOf(file, 2, 'a')).toBe('entity.name.tag.dgm');
-    expect(scopeOf(file, 2, 'A')).toBe('string.unquoted.label.dgm');
-    expect(scopeOf(file, 4, 'b')).toBe('entity.name.tag.dgm');
-    expect(scopeOf(file, 6, 'style')).toBe('keyword.control.section.dgm');
+    expect(scopeOf(file, 2, 'order')).toBe('entity.name.tag.dgm');
+    expect(scopeOf(file, 2, '注文')).toBe('string.unquoted.label.dgm');
+    expect(scopeOf(file, 3, 'recv')).toBe('entity.name.tag.dgm');
+    expect(scopeOf(file, 5, 'group')).toBe('keyword.other.group.dgm');
+    expect(scopeOf(file, 6, 'pick')).toBe('entity.name.tag.dgm');
+    expect(scopeOf(file, 9, '-->')).toBe('keyword.operator.connector.dgm');
+    expect(scopeOf(file, 11, 'style')).toBe('keyword.control.section.dgm');
   });
 
   it('両端の矢印も接続記号として色が付く', () => {
@@ -159,13 +154,6 @@ describe('.dgm の色付け', () => {
     expect(await scopeOf(file, 2, 'doc')).toBe('support.constant.shape.dgm');
     expect(await scopeOf(file, 2, '"仕様書"')).toBe('string.quoted.double.label.dgm');
     expect(await scopeOf(file, 2, 'warn')).toBe('entity.other.attribute-name.class.dgm');
-  });
-
-  it('吹き出しの行に色が付く', () => {
-    const file = ['free {', '  api [API]', '  callout memo1 api "検証する"', '}'].join('\n');
-    expect(scopeOf(file, 2, 'callout')).toBe('keyword.other.callout.dgm');
-    expect(scopeOf(file, 2, 'memo1')).toBe('entity.name.tag.dgm');
-    expect(scopeOf(file, 2, 'api')).toBe('variable.other.dgm');
   });
 
   it('拡張機能の宣言が文法と言語設定を指している', () => {

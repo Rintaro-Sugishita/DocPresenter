@@ -178,6 +178,16 @@ function draw(first = false): void {
       asking.set(id, done);
       host.postMessage({ kind: 'pick-picture', id });
     }),
+    registerIcon: () => new Promise(done => {
+      const id = ++asked;
+      asking.set(id, done);
+      host.postMessage({ kind: 'register-icon', id });
+    }),
+    registerIconFolder: () => new Promise<void>(done => {
+      const id = ++asked;
+      asking.set(id, () => done());
+      host.postMessage({ kind: 'register-icon', id, folder: true });
+    }),
     close: () => { picked = []; edge = undefined; draw(); },
     onError: message => host.postMessage({ kind: 'error', message }),
   });
@@ -346,6 +356,11 @@ window.addEventListener('message', (event: MessageEvent<ToCanvas>) => {
       edge = found.name;
     }
     draw();
+    return;
+  }
+    if (message.kind === 'registered') {
+    asking.get(message.id)?.(message.name);
+    asking.delete(message.id);
     return;
   }
     if (message.kind === 'picked') {

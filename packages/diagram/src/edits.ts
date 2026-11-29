@@ -9,6 +9,7 @@ import {
   type ByteSpan, type Edit, type Phrase,
 } from '@docpresenter/base';
 import { dgm } from './messages.js';
+import { cellChanges, groupHead, isSwimGroup, laneRemoval } from './swim-edits.js';
 import { containerOf, members, EMPTY_CELL } from './arrange.js';
 import type { Container, DiagramFile, Item, LineRoute, Node, ShapeKind } from './model.js';
 
@@ -251,30 +252,6 @@ function intoLayout(file: DiagramFile, source: string, line: string): Omit<Edit,
   return { span: { start: end, end: byteLength(source) }, text: `\n\nlayout {\n  ${line}\n}\n` };
 }
 
-/** A callout's line: `callout memo1 api "words"`. */
-export function calloutLine(id: string, target: string, text: string): string {
-  return `callout ${id} ${target} "${text.replace(/"/g, '\\"')}"`;
-}
-
-/**
- * Puts a callout on a shape: a balloon of words pointing at it, its own line
- * at the end of the drawing. It is placed beside the shape until someone
- * drags it, which pins it like any shape.
- */
-export function addCallout(file: DiagramFile, source: string, target: string, text: string): { edit: Edit; id: string } {
-  if (!file.body) throw new DiagramEditError(dgm('diagram.edit.noBody'));
-  find(file, target);
-  const id = nextShapeId(file, 'callout');
-  return {
-    id,
-    edit: {
-      span: { start: file.body.insertAt, end: file.body.insertAt },
-      text: `\n${file.body.indent}${calloutLine(id, target, text)}`,
-      ...described(dgm('diagram.did.callout')),
-    },
-  };
-}
-
 /** Everything a group holds, including what the groups inside it hold. */
 export function groupMembers(file: DiagramFile, id: string): string[] {
   const seen = new Set<string>();
@@ -449,8 +426,6 @@ const BRACKETS: Readonly<Record<ShapeKind, readonly [string, string]>> = {
   'loop-start': ['[/', '\\]'],
   'loop-end': ['[\\', '/]'],
   subroutine: ['[[', ']]'],
-  // Written as a line of its own (calloutLine); the pair is never used.
-  callout: ['"', '"'],
   // No bracket pair: Mermaid names this one.
   document: ['@{ shape: doc, label: "', '" }'],
   // A line is written as the connector it is drawn like, and has nothing to
@@ -463,7 +438,7 @@ const BASE: Readonly<Record<ShapeKind, string>> = {
   rect: 'box', 'round-rect': 'box', stadium: 'pill', cylinder: 'store',
   ellipse: 'oval', diamond: 'branch', note: 'note', text: 'label', group: 'group',
   parallelogram: 'io', hexagon: 'prep', 'loop-start': 'loop', 'loop-end': 'loopEnd',
-  subroutine: 'sub', document: 'doc', callout: 'memo',
+  subroutine: 'sub', document: 'doc',
   line: 'rule',
 };
 
@@ -511,6 +486,8 @@ export interface NewShape {
    * where it goes, the way it decides for everything else already in there.
    */
   readonly into?: { readonly container: string; readonly after?: string | undefined } | undefined;
+  /** In a swim, the cell of its table it is written in (`row` one past the last adds a row). */
+  readonly cell?: { readonly row: number; readonly column: number } | undefined;
 }
 
 /**
@@ -565,10 +542,13 @@ export function addNode(file: DiagramFile, source: string, shape: NewShape): Edi
   const written = named
     ? `${shape.part}:${text === '' ? '' : `"${text}"`}`
     : `${open}${text}${close}`;
-  const changes: Change[] = [{
-    span: { start: file.body.insertAt, end: file.body.insertAt },
-    text: `\n${file.body.indent}${id} ${written}`,
-  }];
+  // In a swim it is written in its cell; anywhere else on a line of its own.
+  const changes: Change[] = shape.cell && file.grid
+    ? cellChanges(file, source, shape.cell, `${id} ${written}`)
+    : [{
+      span: { start: file.body.insertAt, end: file.body.insertAt },
+      text: `\n${file.body.indent}${id} ${written}`,
+    }];
   // Sections the file does not have yet are written once, after everything
   // else: two separate appends would both claim the end of the file.
   const tail: string[] = [];
@@ -647,6 +627,83 @@ export function groupNodes(
 }
 
 /**
+ * The group that names this shape among what it holds, if any. A lane is not
+ * counted: which lane a shape is in is a different question, and a block lane
+ * holds its shapes by where their lines are, not by naming them.
+ */
+export function parentGroup(file: DiagramFile, id: string): Node | undefined {
+  return file.nodes.find(n => n.shape === 'group' && !isSwimGroup(n) && n.children.includes(id));
+}
+
+/**
+ * The groups these shapes could be put into: every group that is not one of
+ * them, nor inside one of them (a group cannot hold itself), and that does
+ * not already hold all of them.
+ */
+export function groupsToJoin(file: DiagramFile, ids: readonly string[]): Node[] {
+  const inside = new Set(ids);
+  for (const id of ids) for (const member of groupMembers(file, id)) inside.add(member);
+  return file.nodes.filter(n => n.shape === 'group' && !isSwimGroup(n) && !inside.has(n.id)
+    && !ids.every(id => n.children.includes(id)));
+}
+
+/**
+ * Puts shapes into a group that is already there. The group's line gains
+ * their names, and whichever group named them before loses them: a shape is
+ * held by one group, and a group inside the one it leaves still keeps it
+ * inside that one. Nothing moves — a pin stays a pin.
+ */
+export function joinGroup(file: DiagramFile, source: string, group: string, ids: readonly string[]): Edit {
+  const target = find(file, group);
+  if (target.shape !== 'group' || target.lane !== undefined) {
+    throw new DiagramEditError(dgm('diagram.edit.notGroup', { id: group }));
+  }
+  for (const id of ids) find(file, id);
+  if (!groupsToJoin(file, ids).some(n => n.id === group)) {
+    const id = ids.find(one => one === group || groupMembers(file, one).includes(group)) ?? ids[0] ?? group;
+    throw new DiagramEditError(dgm(id === group || groupMembers(file, id).includes(group)
+      ? 'diagram.edit.groupInItself' : 'diagram.edit.alreadyIn', { id, name: group }));
+  }
+  const moving = ids.filter(id => !target.children.includes(id));
+  const children = new Map<string, string[]>();
+  for (const id of moving) {
+    const from = parentGroup(file, id);
+    if (from) children.set(from.id, (children.get(from.id) ?? [...from.children]).filter(one => one !== id));
+  }
+  children.set(group, [...(children.get(group) ?? target.children), ...moving]);
+  return splice(source, regrouped(file, source, children), dgm('diagram.did.joinGroup', { name: group }));
+}
+
+/**
+ * Takes shapes out of the group that holds them, one step out: into the group
+ * around that one, if there is one, and otherwise out of every group.
+ */
+export function leaveGroup(file: DiagramFile, source: string, ids: readonly string[]): Edit {
+  const children = new Map<string, string[]>();
+  const current = (node: Node): string[] => children.get(node.id) ?? [...node.children];
+  let any = false;
+  for (const id of ids) {
+    find(file, id);
+    const from = parentGroup(file, id);
+    if (!from) continue;
+    any = true;
+    children.set(from.id, current(from).filter(one => one !== id));
+    const outer = parentGroup(file, from.id);
+    if (outer) children.set(outer.id, [...current(outer), id]);
+  }
+  if (!any) throw new DiagramEditError(dgm('diagram.edit.inNoGroup', { id: ids[0] ?? '' }));
+  return splice(source, regrouped(file, source, children), dgm('diagram.did.leaveGroup'));
+}
+
+/** Each group's line rewritten to hold what the map says it now holds. */
+function regrouped(file: DiagramFile, source: string, children: ReadonlyMap<string, readonly string[]>): Change[] {
+  return [...children].map(([id, held]) => {
+    const node = find(file, id);
+    return { span: node.span, text: groupText(node, held, indentBefore(file, source, node.span.start)) };
+  });
+}
+
+/**
  * Removes a shape and everything that referred to it: its pin, the connections
  * at either end of it, and its name inside a group. A file left pointing at a
  * shape that is gone renders as a warning, which is not what "delete" means.
@@ -666,25 +723,21 @@ function removalOf(file: DiagramFile, source: string, ids: readonly string[]): C
     if (!file.nodes.some(n => n.id === id)) throw new DiagramEditError(dgm('diagram.edit.missingShape', { id }));
     going.add(id);
   }
-  // A callout goes with what it points at: it would point at nothing.
-  for (const node of file.nodes) if (node.target !== undefined && going.has(node.target)) going.add(node.id);
 
-  const changes: Change[] = [];
+  // A swim's lanes that lose an entry are written again without it.
+  const lanes = laneRemoval(file, source, going);
+  const changes: Change[] = lanes.changes;
   for (const node of file.nodes) {
     if (going.has(node.id)) {
-      changes.push(whole(source, node.span, ''));
-      // A lane written as a block goes without what it holds: its opening and
-      // closing lines go, and the shapes inside stay, in no lane.
-      if (node.close) changes.push(whole(source, node.close, ''));
+      if (!lanes.handled.has(node.id)) changes.push(whole(source, node.span, ''));
       const pin = file.layout.get(node.id);
       if (pin) changes.push(whole(source, pin.span, ''));
       const sized = file.sizes?.get(node.id);
       if (sized) changes.push(whole(source, sized.span, ''));
       continue;
     }
-    // A block lane holds what is written inside it: a line deleted there is
-    // a member gone, and the lane's own line says nothing to rewrite.
-    if (node.shape !== 'group' || node.close || !node.children.some(child => going.has(child))) continue;
+    // A swim's lanes and step groups were written again with their lanes.
+    if (node.shape !== 'group' || isSwimGroup(node) || !node.children.some(child => going.has(child))) continue;
     changes.push({
       span: node.span,
       text: groupText(node, node.children.filter(child => !going.has(child)), indentBefore(file, source, node.span.start)),
@@ -868,6 +921,10 @@ export function setNodeText(
   // A shape written as a part stays that part: `idLabel label:"…"` is renamed
   // in its words, not turned into a box of the same words.
   const part = file.partOf.get(id);
+  if (node.shape === 'group' && node.inCell && source !== undefined) {
+    const head = groupHead(source, node);
+    return { span: head, text: `group ${node.id} "${text.replace(/"/g, '\\"')}" {`, ...described(dgm('diagram.did.text')) };
+  }
   const line = node.shape === 'group'
     ? groupText({ ...node, text }, node.children, indentBefore(file, source, node.span.start))
     : part !== undefined
@@ -994,8 +1051,6 @@ export function setItems(
 export function setNodeShape(file: DiagramFile, id: string, shape: ShapeKind): Edit {
   const node = find(file, id);
   if (node.shape === 'group') throw new DiagramEditError(dgm('diagram.edit.groupShape'));
-  // A callout is a balloon for another shape, and nothing else is.
-  if (node.shape === 'callout' || shape === 'callout') throw new DiagramEditError(dgm('diagram.edit.groupShape'));
   // The shape's range covers the rows as well, so writing one line over it
   // would take them with it. Rows belong to a part; stop rather than drop.
   if (node.items.length > 0) throw new DiagramEditError(dgm('diagram.edit.rowsShape'));
@@ -1122,7 +1177,6 @@ function find(file: DiagramFile, id: string): Node {
 function nodeLine(node: Node, shape: ShapeKind, text: string, gap = ' '): string {
   const [open, close] = BRACKETS[shape];
   const name = node.className === undefined ? '' : `:::${node.className}`;
-  if (shape === 'callout') return calloutLine(node.id, node.target ?? '', text) + name;
   return `${node.id}${gap}${open}${text}${close}${name}`;
 }
 
@@ -1135,8 +1189,8 @@ function nodeLine(node: Node, shape: ShapeKind, text: string, gap = ' '): string
  * `lane x {` would read as the shapes it holds.
  */
 export function groupText(group: Node, children: readonly string[], indent: string): string {
-  if (group.close) return `lane ${group.id} "${group.text}" {`;
-  if (group.lane) return `lane ${group.id} "${group.text}" ${children.length === 0 ? '{}' : `{ ${children.join('; ')} }`}`;
+  // A swim's lane is its opening line; what it holds is written inside it.
+  if (group.lane) return `lane ${group.id} "${group.text.replace(/"/g, '\\"')}" {`;
   const way = group.direction === undefined ? '' : ` ${group.direction}`;
   const head = `group ${group.id} "${group.text}"${way}`;
   if (children.length === 0) return `${head} {}`;

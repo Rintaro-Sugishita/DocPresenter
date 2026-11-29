@@ -65,8 +65,6 @@ export function shapeOutlines(
     case 'rect':       return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 0 } }];
     case 'group':      return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 4 } }];
     case 'round-rect': return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 8 } }];
-    // Its tail is drawn with it where the shape it points at is known (balloonPath).
-    case 'callout':    return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 6 } }];
     case 'stadium':    return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: h / 2 } }];
     case 'ellipse':
       return [{ outline: { kind: 'ellipse', cx: x + w / 2, cy: y + h / 2, rx: w / 2, ry: h / 2 } }];
@@ -219,7 +217,7 @@ export function labelLayout(
 }
 
 /**
- * A callout's balloon with its tail, as one outline: a rounded box, and on the
+ * A note's balloon with its tail, as one outline: a rounded box, and on the
  * side that faces the shape it points at a wedge that reaches that shape's
  * edge. One path, so the tail joins the box without a seam.
  */

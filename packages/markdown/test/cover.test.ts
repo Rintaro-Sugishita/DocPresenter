@@ -24,16 +24,25 @@ describe('表紙のプレビュー', () => {
     expect(coverRows(raw, coverFieldsFrom({ cover: { fields: [] } }), 'ja')).toEqual([]);
   });
 
-  it('最初の ## の前で表紙を区切り、欄を並べる', () => {
+  it('# から最初の ## の直前までが表紙の 1 ページ、## からが次のページ', () => {
     const html = render(SOURCE, [['文書番号', 'DD-0042']]);
-    const end = html.indexOf('dp-cover-end');
-    expect(end).toBeGreaterThan(html.indexOf('副題'));
-    expect(end).toBeLessThan(html.indexOf('概要'));
-    expect(html).toContain('<dt>文書番号</dt><dd>DD-0042</dd>');
+    const sections = html.split('<section ').slice(1);
+    expect(sections).toHaveLength(2);
+    expect(sections[0]).toContain('dp-cover-sheet');
+    expect(sections[0]).toContain('data-sheet="1"');
+    expect(sections[0]).toContain('data-title="表紙"');
+    expect(sections[0]).toContain('副題');
+    expect(sections[0]).toContain('<dt>文書番号</dt><dd>DD-0042</dd>');
+    expect(sections[0]).not.toContain('概要');
+    expect(sections[1]).toContain('data-sheet="1"');
+    expect(sections[1]).toContain('data-after-cover="true"');
+    expect(sections[1]).toMatch(/data-title="[^"]*概要"/);
+    expect(sections[1]).toContain('本文');
   });
 
   it('頼まれなければ、# で始まらなければ、そのまま', () => {
-    expect(render(SOURCE)).not.toContain('dp-cover-end');
-    expect(render('## 概要\n\n本文', [])).not.toContain('dp-cover-end');
+    expect(render(SOURCE)).not.toContain('dp-cover-sheet');
+    expect(render(SOURCE).split('<section ')).toHaveLength(2);
+    expect(render('## 概要\n\n本文', [])).not.toContain('dp-cover-sheet');
   });
 });

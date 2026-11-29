@@ -16,6 +16,8 @@ import { BUILD_MESSAGES } from './messages.js';
 
 /** Rules every page has under its theme, at no specificity so any theme rule wins. */
 export const BASE_PAGE_STYLE = [
+  // A drawing's notes, hidden all at once by the page's switch.
+  ':where(.dp-annotations-off) .dp-annotation { display: none; }',
   ':where(.dp-caption) { text-align: center; }',
   ':where(.dp-figure[data-align="left"] > .dp-caption) { text-align: left; }',
   ':where(.dp-figure[data-align="right"] > .dp-caption) { text-align: right; }',
@@ -55,6 +57,8 @@ export interface PageOptions {
    * document has a Mermaid block; without it such a block shows its source.
    */
   readonly mermaidScript?: string;
+  /** Whether the drawings' notes are drawn; yes unless said otherwise. */
+  readonly diagramNotes?: boolean;
 }
 
 export function renderPage(options: PageOptions): string {
@@ -78,6 +82,7 @@ export function renderPage(options: PageOptions): string {
 
   const rendered = renderDocument(document, resolved, {
     loader, path: options.root, ...(options.marks === undefined ? {} : { marks: options.marks }),
+    ...(options.diagramNotes === false ? { diagramNotes: false } : {}),
   });
   // What comes before the first `##` is the title page; the body starts there.
   const titled = titlePage(rendered);
@@ -108,8 +113,31 @@ ${MATH_RULES}</style>`] : []),
       // sequence that would end the element early is broken up.
       ? [`<script>${options.mermaidScript.replace(/<\/script/gi, '<\\/script')}</script>`]
       : []),
+    // A drawing with notes gets a switch for them, as in the editor. Printed,
+    // the switch is not there and the notes are as the page shows them.
+    ...(body.includes('class="dp-annotation"') ? [notesSwitch(resolved.locale)] : []),
     '</body></html>',
   ].join('\n');
+}
+
+/** The page's switch for each drawing's notes: a button on the figure, shown or hidden. */
+function notesSwitch(locale: string): string {
+  const label = locale === 'ja' ? '注釈' : 'Notes';
+  const title = locale === 'ja'
+    ? '注釈の吹き出しを表示・非表示にします（非表示でも、図形にマウスを乗せると読めます）'
+    : 'Show or hide the notes (hidden, a note still shows when the pointer rests on its shape)';
+  return `<style>.dp-notes-switch { float: right; font: 11px system-ui, sans-serif; cursor: pointer;`
+    + ` background: #fff8d6; border: 1px solid #c9a227; border-radius: 3px; padding: 2px 8px; }`
+    + ` .dp-annotations-off .dp-notes-switch { background: #fff; border-color: #c9ced6; }`
+    + ` @media print { .dp-notes-switch { display: none; } }</style>`
+    + `<script>document.querySelectorAll('.dp-figure').forEach(function (figure) {`
+    + ` if (!figure.querySelector('.dp-annotation')) return;`
+    + ` var button = document.createElement('button'); button.type = 'button'; button.className = 'dp-notes-switch';`
+    + ` button.textContent = ${JSON.stringify(label)}; button.title = ${JSON.stringify(title)};`
+    + ` button.setAttribute('aria-pressed', 'true');`
+    + ` button.addEventListener('click', function () { var off = figure.classList.toggle('dp-annotations-off');`
+    + ` button.setAttribute('aria-pressed', String(!off)); });`
+    + ` figure.insertBefore(button, figure.firstChild); });</script>`;
 }
 
 /** Whether a rendered page has a Mermaid block to draw. */

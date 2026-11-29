@@ -8,6 +8,7 @@
 import * as vscode from 'vscode';
 import { CANVAS_VIEW, CanvasEditorProvider } from './canvas-editor.js';
 import { registerDgmLanguage } from './dgm-language.js';
+import { registerIconSetLanguage } from './icon-set-language.js';
 import { activeTabUri, exportSvg, isDiagram } from './export-svg.js';
 import { exportScreen } from './export-screen.js';
 import { formatDiagramFile, registerDgmFormatter } from './format-command.js';
@@ -43,6 +44,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('docpresenterDiagram.toMermaid', (uri?: vscode.Uri) => diagramToMermaid(uri)),
     vscode.commands.registerCommand('docpresenterDiagram.fromMermaid', (uri?: vscode.Uri) => mermaidToDiagram(uri)),
     registerDgmLanguage(),
+    registerIconSetLanguage(),
     registerDgmFormatter(),
     registerItemTableFollow(),
     registerShapeRename(),

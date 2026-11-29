@@ -171,6 +171,7 @@ check('線が描かれる', (await page.$$('.dp-canvas-stage [data-edge="branch1
 // --- 種類を変える --------------------------------------------------------
 await page.click(node('branch1'), { button: 'right' });
 await page.waitForSelector('.dp-menu button');
+await page.click(item('図形の種類を変える'));
 await page.click(item('楕円'));
 await page.waitForTimeout(400);
 const reshaped = await source();

@@ -4,6 +4,7 @@
 // automatic layout that moved a shape someone had placed by hand would make
 // the pin meaningless.
 
+import { noteOf } from './note.js';
 import { arrangeContainers, containerOf, type Hole, type TableRules } from './arrange.js';
 import { fontOf } from './states.js';
 import { layoutEngine, type GraphEdge } from './engine.js';
@@ -15,6 +16,7 @@ import './layered.js';
 import { lineText, parseLabel, parseRuns, type TextLine } from './inline.js';
 import {
   DEFAULT_SIZE, type DiagramFile, type Edge, type FlowDirection, type Node, type Point,
+  SwimGrid,
 } from './model.js';
 import { isListing } from './draw/listing.js';
 import { HOP_RADIUS } from './draw/geometry.js';
@@ -111,7 +113,37 @@ export interface LaidOutDiagram {
    * says where they are, so nothing on the canvas can move them.
    */
   readonly marks: readonly ItemMark[];
+  /**
+   * The notes of the shapes, each in its balloon above and to the right of
+   * its shape. Not shapes either: a note is written in its shape's style and
+   * goes where its shape goes.
+   */
+  readonly annotations: readonly Annotation[];
+  /**
+   * A swim's table, where its cells are: each lane's column across the page
+   * and each row's stretch down it, in the drawing's own coordinates. For an
+   * editor to tell which cell a shape is dropped in, and to draw the rows.
+   */
+  readonly cells?: SwimCells;
 }
+
+/** The columns and rows of a swim's table, laid out. */
+export interface SwimCells {
+  readonly columns: readonly { readonly id: string; readonly start: number; readonly end: number }[];
+  readonly rows: readonly { readonly start: number; readonly end: number }[];
+}
+
+/** A shape's note, laid out: its words broken into lines, in a box of its own. */
+export interface Annotation {
+  /** The shape it is about. */
+  readonly id: string;
+  readonly text: string;
+  /** Where the balloon is, its lines in it, in the drawing's own coordinates. */
+  readonly box: Box;
+}
+
+/** How a note's balloon is set: its type, the room round its words, and the gap its tail crosses. */
+export const ANNOTATION = { fontSize: 12, lineHeight: 15, padding: 7, gap: 16, maxWidth: 240 } as const;
 
 /** A number or a "required" drawn on a screen from its item table. */
 export interface ItemMark {
@@ -136,7 +168,6 @@ const NODE_GAP = 36;     // between shapes in the same row
 const GROUP_PAD = 20;    // between a group's border and its contents
 const GROUP_HEADER = 18; // room for the group's own label
 const CHANNEL_GAP = 28;  // between the shapes and a detouring connection
-const CALLOUT_GAP = 18;  // between a callout and the shape it points at, for its tail
 const FONT = 14;
 const LINE_HEIGHT = 20;
 /** How far apart the lines of words of a size are: as the default is, scaled. */
@@ -154,17 +185,18 @@ const PART_ART = 44;
  *  has to know its size so the label is not left outside the canvas. */
 export const EDGE_LABEL = { fontSize: 12, padding: 8, height: 18, lineHeight: 15 } as const;
 
-export function layOutDiagram(diagram: DiagramFile, locale: Locale = DEFAULT_LOCALE): LaidOutDiagram {
+export function layOutDiagram(
+  diagram: DiagramFile, locale: Locale = DEFAULT_LOCALE,
+  /** Room to leave on the left besides the margin: an editor's, for what it draws there. */
+  room: { readonly left?: number } = {},
+): LaidOutDiagram {
   const diagnostics: Phrase[] = [];
   const byId = new Map(diagram.nodes.map(n => [n.id, n]));
-  // A callout is laid out last, beside what it points at: it takes no part
-  // in how the drawing is arranged and no line goes round it.
-  const balloons = diagram.nodes.filter(n => n.shape === 'callout');
-  const plain = diagram.nodes.filter(n => n.shape !== 'group' && n.shape !== 'callout');
+  const plain = diagram.nodes.filter(n => n.shape !== 'group');
   const groups = diagram.nodes.filter(n => n.shape === 'group');
 
   const sizes = new Map<string, { width: number; height: number; lines: readonly TextLine[]; natural?: number }>();
-  for (const node of [...plain, ...balloons]) sizes.set(node.id, measure(node, diagram));
+  for (const node of plain) sizes.set(node.id, measure(node, diagram));
 
   const auto = diagram.mode === 'flow'
     ? autoPositions(diagram, plain, sizes, diagnostics)
@@ -239,24 +271,6 @@ export function layOutDiagram(diagram: DiagramFile, locale: Locale = DEFAULT_LOC
     if (box) boxes.set(group.id, box);
   }
 
-  const routed = new Map(boxes);
-  for (const node of balloons) {
-    const target = node.target === undefined ? undefined : boxes.get(node.target);
-    const size = sizes.get(node.id)!;
-    const pin = diagram.layout.get(node.id);
-    if (!target) diagnostics.push(dgm('diagram.layout.missingEnd', { id: node.target ?? node.id }));
-    // Above and to the right of what it points at, unless it was put somewhere.
-    const at = pin ?? (target
-      ? { x: target.x + target.width * 0.6, y: target.y - size.height - CALLOUT_GAP }
-      : undefined);
-    if (!at) continue;
-    boxes.set(node.id, {
-      x: at.x, y: at.y,
-      width: pin?.width ?? size.width, height: pin?.height ?? size.height,
-      z: pin?.z ?? 1, lines: size.lines,
-    });
-  }
-
   for (const edge of diagram.edges) {
     for (const end of [edge.from, edge.to]) {
       if (!byId.has(end)) diagnostics.push(dgm('diagram.layout.missingEnd', { id: end }));
@@ -270,10 +284,41 @@ export function layOutDiagram(diagram: DiagramFile, locale: Locale = DEFAULT_LOC
 
   for (const note of diagram.itemLinks?.notes ?? []) diagnostics.push(note);
   const marks = itemMarks(diagram, boxes);
+  const annotations = annotationsOf(diagram, boxes);
 
-  const routes = route(diagram, routed, auto.courses);
+  const routes = route(diagram, boxes, auto.courses);
   const notes = diagnostics.map(one => ({ id: one.id, message: say(locale, one), span: placeOf(diagram, one) }));
-  return normalize(boxes, routes, diagram, notes, holes, marks, tables);
+  const cells: SwimCells | undefined = diagram.grid && auto.swim?.rows
+    ? {
+      columns: diagram.grid.lanes.map(lane => ({ id: lane.id, ...auto.swim!.bands.get(lane.id)! })).filter(one => one.start !== undefined),
+      rows: auto.swim.rows,
+    }
+    : undefined;
+  return normalize(boxes, routes, diagram, notes, holes, marks, tables, annotations, cells, room.left ?? 0);
+}
+
+/**
+ * Each note in its balloon: as wide as its longest line up to a limit, and
+ * above the shape, starting at three fifths of its width, so the tail runs
+ * down to the shape's top edge and the shape's words stay uncovered.
+ */
+function annotationsOf(diagram: DiagramFile, boxes: ReadonlyMap<string, Box>): Annotation[] {
+  const out: Annotation[] = [];
+  const { fontSize, lineHeight, padding, gap, maxWidth } = ANNOTATION;
+  for (const node of diagram.nodes) {
+    const text = noteOf(diagram.style.get(node.id));
+    const box = boxes.get(node.id);
+    if (text === undefined || !box) continue;
+    const lines = wrapRuns(parseLabel(text), maxWidth - padding * 2, fontSize);
+    const widest = lines.reduce((w, line) => Math.max(w, textWidth(lineText(line), fontSize)), 0);
+    const width = Math.max(40, Math.ceil(widest) + padding * 2);
+    const height = lines.length * lineHeight + padding * 2 - 2;
+    out.push({
+      id: node.id, text,
+      box: { x: box.x + box.width * 0.6, y: box.y - height - gap, width, height, z: box.z, lines },
+    });
+  }
+  return out;
 }
 
 /**
@@ -474,6 +519,26 @@ function route(
     const course = routed.get(edge)
       ?? { across, back: across ? b.x < a.x : b.y < a.y };
     const turn = course.across;
+    // A swim's line between two steps of the same row that has something in
+    // its way runs just under the row, in the gap before the next one, rather
+    // than round the whole drawing: down from one, along, up into the other.
+    if (diagram.grid && turn) {
+      const level = Math.max(from.y, to.y) + Math.min(from.height, to.height) / 2;
+      const straight = [{ x: centre(from).x, y: level }, { x: centre(to).x, y: level }];
+      if (!clear(straight)) {
+        const under = Math.max(from.y + from.height, to.y + to.height) + ROW_GAP / 3;
+        // Off the middle, towards each other: the middle of a step's bottom is
+        // where a line down to the next step leaves.
+        const toward = centre(to).x < centre(from).x ? -1 : 1;
+        const tail = { x: centre(from).x + toward * from.width / 4, y: from.y + from.height };
+        const head = { x: centre(to).x - toward * to.width / 4, y: to.y + to.height };
+        routes.push({
+          edge, points: [tail, { x: tail.x, y: under }, { x: head.x, y: under }, head],
+          labelAt: { x: (tail.x + head.x) / 2, y: under }, hops: [],
+        });
+        continue;
+      }
+    }
     // A group is met level with the other end, inside its frame, rather than
     // at its centre — where the lines to what it holds already run.
     if (byId.get(edge.from)?.shape === 'group') a = meet(from, b, turn);
@@ -1822,6 +1887,8 @@ function autoPositions(
   sizes: ReadonlyMap<string, { width: number; height: number }>,
   diagnostics: Phrase[],
 ): { positions: Map<string, { x: number; y: number }>; courses: ReadonlyMap<Edge, Course>; swim?: Swim } {
+  // A swim is placed by its table: the row is the step, the column the lane.
+  if (diagram.grid) return gridPositions(diagram, diagram.grid, id => sizes.get(id) ?? DEFAULT_SIZE, diagnostics);
   const present = new Set(plain.map(n => n.id));
   const byId = new Map(diagram.nodes.map(n => [n.id, n]));
 
@@ -1981,18 +2048,6 @@ function autoPositions(
   };
   lay(undefined);
 
-  // A swim keeps every rank where the flow put it and moves what is in it
-  // across, into the band of its lane.
-  let swim: Swim | undefined;
-  if (diagram.swim) {
-    const top = placed.get(undefined) ?? new Map<string, Point>();
-    const laid = intoLanes(diagram, top, id => unitSizes.get(id)!, chain, axisOf(diagram.direction).across, diagnostics);
-    if (laid) {
-      placed.set(undefined, laid.positions);
-      swim = laid.swim;
-    }
-  }
-
   // The offsets the frames give, the same `GROUP_PAD` and header the frame is
   // drawn round its members with — so the frame lands where the room was kept.
   const positions = new Map<string, { x: number; y: number }>();
@@ -2003,7 +2058,7 @@ function autoPositions(
     }
   };
   put(undefined, 0, 0);
-  return { positions, courses, ...(swim ? { swim } : {}) };
+  return { positions, courses };
 }
 
 /**
@@ -2019,129 +2074,109 @@ interface Swim {
   /** From where to where every lane runs along the flow, round what they hold. */
   readonly along: { readonly start: number; readonly end: number };
   readonly across: boolean;
+  /** A swim's table: where each row runs down the page. */
+  readonly rows?: readonly { readonly start: number; readonly end: number }[];
 }
 
+/** Between the rows of a swim's table, for the lines that run between steps. */
+const ROW_GAP = 40;
+/** Room above the first row for the lanes' names. */
+const LANE_HEAD = GROUP_HEADER + 8;
+
 /**
- * Lays out a swim's lanes: one band each, side by side across the flow in the
- * order the file writes them, every band as long as the drawing.
- *
- * The flow is laid out first as if there were no lanes, so how far along a
- * shape sits — which step comes after which — is what the connections say.
- * Only the other coordinate is decided here: each rank's shapes in a lane are
- * centred in that lane, in the order the flow put them, and a lane is as thick
- * as its fullest rank. A shape in no lane is put in a band after the last
- * lane, unframed, and said so.
+ * Places a swim's entries: a column per lane, as wide as its widest step, a
+ * row per step, as tall as its tallest entry; the entries of a step side by
+ * side in its middle. A group at a step holds its shapes side by side inside
+ * its frame. A shape in no lane is said so, and parked. The lines run square,
+ * each leaving the way its other end lies.
  */
-function intoLanes(
-  diagram: DiagramFile,
-  top: ReadonlyMap<string, Point>,
+function gridPositions(
+  diagram: DiagramFile, grid: SwimGrid,
   sizeOf: (id: string) => { width: number; height: number },
-  chain: (id: string) => (string | undefined)[],
-  across: boolean,
   diagnostics: Phrase[],
-): { positions: Map<string, Point>; swim: Swim } | undefined {
-  const lanes = diagram.nodes.filter(node => node.lane);
-  if (lanes.length === 0) {
-    diagnostics.push(dgm('diagram.layout.noLanes'));
-    return undefined;
-  }
+): { positions: Map<string, Point>; courses: ReadonlyMap<Edge, Course>; swim: Swim } {
   const byId = new Map(diagram.nodes.map(n => [n.id, n]));
-
-  // Which lane each shape is in. A plain group listed in a lane brings what
-  // it holds; a shape listed in two lanes stays in the first.
-  const laneOf = new Map<string, string>();
-  for (const lane of lanes) {
-    const seen = new Set<string>();
-    const take = (id: string): void => {
-      if (seen.has(id)) return;
-      seen.add(id);
-      const node = byId.get(id);
-      if (node?.shape === 'group' && node.direction === undefined && !node.lane) {
-        for (const child of node.children) take(child);
-        return;
-      }
-      const other = laneOf.get(id);
-      if (other !== undefined) {
-        if (other !== lane.id) diagnostics.push(dgm('diagram.layout.twoLanes', { id, lane: other, other: lane.id }));
-        return;
-      }
-      laneOf.set(id, lane.id);
-    };
-    for (const child of lane.children) take(child);
-  }
-
-  // What stands for each of them at the top of the flow: the shape itself, or
-  // the directed group it is laid out in. A group goes to the lane it is
-  // listed in, else to the lane of the first thing in it that is.
-  const unitLane = new Map<string, string>();
-  for (const [id, lane] of laneOf) {
-    const steps = chain(id);
-    const unit = steps[steps.length - 2];
-    if (unit !== undefined && top.has(unit) && (unit === id || !unitLane.has(unit))) unitLane.set(unit, lane);
-  }
-  const loose = [...top.keys()].filter(id => !unitLane.has(id));
-  for (const id of loose) diagnostics.push(dgm('diagram.layout.notInLane', { id }));
-
-  const alongOf = (id: string): number => (across ? top.get(id)!.x : top.get(id)!.y);
-  const crossOf = (id: string): number => (across ? top.get(id)!.y : top.get(id)!.x);
-  const alongSize = (id: string): number => (across ? sizeOf(id).width : sizeOf(id).height);
-  const crossSize = (id: string): number => (across ? sizeOf(id).height : sizeOf(id).width);
-
-  // The ranks, told apart by their middles: an engine centres a rank's shapes
-  // on one line along the flow, whatever their sizes.
-  const middles = [...top.keys()].map(id => alongOf(id) + alongSize(id) / 2).sort((a, b) => a - b);
-  const levels: number[] = [];
-  for (const m of middles) if (levels.length === 0 || m - levels[levels.length - 1]! > 1) levels.push(m);
-  const rankOf = (id: string): number => {
-    const m = alongOf(id) + alongSize(id) / 2;
-    let best = 0;
-    for (let i = 1; i < levels.length; i++) if (Math.abs(levels[i]! - m) < Math.abs(levels[best]! - m)) best = i;
-    return best;
+  const membersOf = (id: string): string[] => {
+    const node = byId.get(id);
+    return node?.shape === 'group' ? node.children.filter(child => byId.get(child)?.shape !== 'group') : [];
   };
+  // An entry's room: a shape's own size, or a group's shapes in a row with its frame round them.
+  const unit = (id: string): { width: number; height: number } => {
+    const node = byId.get(id);
+    if (node?.shape !== 'group') return sizeOf(id);
+    const inner = membersOf(id).map(sizeOf);
+    const width = inner.reduce((sum, one) => sum + one.width, 0) + NODE_GAP * Math.max(0, inner.length - 1);
+    const height = Math.max(0, ...inner.map(one => one.height));
+    return { width: width + GROUP_PAD * 2, height: height + GROUP_PAD * 2 + GROUP_HEADER };
+  };
+  const cells = grid.rows.map(row => row.cells.map(cell => cell.items.map(item => item.id)));
+  const span = (ids: readonly string[]): number =>
+    ids.reduce((sum, id) => sum + unit(id).width, 0) + NODE_GAP * Math.max(0, ids.length - 1);
+  const widths = grid.lanes.map((_, column) =>
+    Math.max(DEFAULT_SIZE.width, ...cells.map(row => span(row[column] ?? []))));
+  const heights = cells.map(row => Math.max(DEFAULT_SIZE.height, ...row.flat().map(id => unit(id).height)));
 
-  // Each band's shapes, rank by rank, in the order the flow put them across.
-  const keys: (string | undefined)[] = [...lanes.map(lane => lane.id), ...(loose.length > 0 ? [undefined] : [])];
-  const rows = new Map<string | undefined, string[][]>(keys.map(key => [key, []]));
-  for (const id of top.keys()) {
-    const list = rows.get(unitLane.get(id))!;
-    (list[rankOf(id)] ??= []).push(id);
+  const columns: { start: number; end: number }[] = [];
+  let x = 0;
+  for (const width of widths) {
+    columns.push({ start: x, end: x + width + LANE_PAD * 2 });
+    x += width + LANE_PAD * 2;
   }
-  const rowTotal = (row: readonly string[]): number =>
-    row.reduce((sum, id) => sum + crossSize(id), 0) + NODE_GAP * Math.max(0, row.length - 1);
+  const rows: { start: number; end: number }[] = [];
+  let y = LANE_HEAD + ROW_GAP / 2;
+  for (const height of heights) {
+    rows.push({ start: y - ROW_GAP / 2, end: y + height + ROW_GAP / 2 });
+    y += height + ROW_GAP;
+  }
 
   const positions = new Map<string, Point>();
-  const bands = new Map<string, { start: number; end: number }>();
-  // A lane's label is written across its top, so a lane running across the
-  // page keeps room for it beside its shapes; one running down keeps it above.
-  const lead = LANE_PAD + (across ? GROUP_HEADER : 0);
-  const least = across ? DEFAULT_SIZE.height : DEFAULT_SIZE.width;
-  let at = 0;
-  for (const key of keys) {
-    // Ranks this lane has nothing in are holes in the list; only the rest count.
-    const list = rows.get(key)!.filter(row => row !== undefined);
-    for (const row of list) row.sort((a, b) => crossOf(a) - crossOf(b));
-    const inner = Math.max(least, ...list.map(rowTotal));
-    for (const row of list) {
-      let from = at + lead + (inner - rowTotal(row)) / 2;
-      for (const id of row) {
-        const c = Math.round(from);
-        positions.set(id, across ? { x: top.get(id)!.x, y: c } : { x: c, y: top.get(id)!.y });
-        from += crossSize(id) + NODE_GAP;
+  cells.forEach((row, r) => row.forEach((ids, c) => {
+    const band = columns[c]!;
+    const middle = (rows[r]!.start + rows[r]!.end) / 2;
+    let from = (band.start + band.end - span(ids)) / 2;
+    for (const id of ids) {
+      const size = unit(id);
+      const top = middle - size.height / 2;
+      if (byId.get(id)?.shape === 'group') {
+        // Its shapes in a row inside its frame, below its name.
+        const inner = membersOf(id);
+        const tallest = Math.max(0, ...inner.map(one => sizeOf(one).height));
+        let left = from + GROUP_PAD;
+        for (const member of inner) {
+          const one = sizeOf(member);
+          positions.set(member, {
+            x: Math.round(left), y: Math.round(top + GROUP_PAD + GROUP_HEADER + (tallest - one.height) / 2),
+          });
+          left += one.width + NODE_GAP;
+        }
+      } else {
+        positions.set(id, { x: Math.round(from), y: Math.round(top) });
       }
+      from += size.width + NODE_GAP;
     }
-    const end = at + lead + inner + LANE_PAD;
-    if (key !== undefined) bands.set(key, { start: at, end });
-    at = end;
+  }));
+  for (const node of diagram.nodes) {
+    if (node.shape === 'group' || positions.has(node.id) || diagram.layout.has(node.id)) continue;
+    diagnostics.push(dgm('diagram.layout.notInCell', { id: node.id }));
   }
 
-  const ids = [...top.keys()];
-  const along = ids.length === 0
-    ? { start: 0, end: 0 }
-    : {
-      start: Math.min(...ids.map(alongOf)),
-      end: Math.max(...ids.map(id => alongOf(id) + alongSize(id))),
-    };
-  return { positions, swim: { bands, along, across } };
+  // Along the row for a step in the same row; down (or up) the page otherwise.
+  const courses = new Map<Edge, Course>();
+  const rowOf = new Map<string, number>();
+  cells.forEach((row, r) => row.flat().forEach(id => { rowOf.set(id, r); for (const one of membersOf(id)) rowOf.set(one, r); }));
+  for (const edge of diagram.edges) {
+    const a = rowOf.get(edge.from);
+    const b = rowOf.get(edge.to);
+    const pa = positions.get(edge.from);
+    const pb = positions.get(edge.to);
+    if (a === undefined || b === undefined || !pa || !pb) continue;
+    const level = a === b;
+    courses.set(edge, { across: level, back: level ? pb.x < pa.x : b < a });
+  }
+
+  const bands = new Map(grid.lanes.map((lane, column) => [lane.id, columns[column]!]));
+  const along = { start: LANE_HEAD, end: rows.length > 0 ? rows[rows.length - 1]!.end : LANE_HEAD + ROW_GAP };
+  return { positions, courses, swim: { bands, along, across: false, rows } };
 }
 
 /**
@@ -2237,19 +2272,22 @@ function normalize(
   boxes: Map<string, Box>, routes: readonly EdgeRoute[],
   diagram: DiagramFile, notes: readonly DiagramNote[], holes: readonly Hole[],
   marks: readonly ItemMark[] = [], tables: readonly TableRules[] = [],
+  annotations: readonly Annotation[] = [], cells?: SwimCells, room = 0,
 ): LaidOutDiagram {
+  // The margin on the left: the usual one, and any room an editor asked for.
+  const left = PAD + room;
   // Detouring connections and their labels run outside the shapes, so they
-  // move the origin and stretch the canvas too.
+  // move the origin and stretch the canvas too — and so do the notes.
   const labels = routes.map(edgeLabelBox).filter((b): b is Box => b !== undefined);
-  const all = [...boxes.values(), ...labels, ...marks];
+  const all = [...boxes.values(), ...labels, ...marks, ...annotations.map(one => one.box)];
   const bends = routes.flatMap(r => r.points.slice(1, -1));
   const minX = all.length ? Math.min(...all.map(b => b.x), ...bends.map(p => p.x)) : 0;
   const minY = all.length ? Math.min(...all.map(b => b.y), ...bends.map(p => p.y)) : 0;
   const shifted = new Map<string, Box>();
   for (const [id, box] of boxes) {
-    shifted.set(id, { ...box, x: box.x - minX + PAD, y: box.y - minY + PAD });
+    shifted.set(id, { ...box, x: box.x - minX + left, y: box.y - minY + PAD });
   }
-  const move = (p: Point): Point => ({ x: p.x - minX + PAD, y: p.y - minY + PAD });
+  const move = (p: Point): Point => ({ x: p.x - minX + left, y: p.y - minY + PAD });
   const shiftedRoutes = routes.map(r => ({
     edge: r.edge,
     points: r.points.map(move),
@@ -2258,8 +2296,8 @@ function normalize(
   }));
 
   const xs = [
-    ...all.map(b => b.x + b.width - minX + PAD),
-    ...bends.map(p => p.x - minX + PAD),
+    ...all.map(b => b.x + b.width - minX + left),
+    ...bends.map(p => p.x - minX + left),
   ];
   const ys = [
     ...all.map(b => b.y + b.height - minY + PAD),
@@ -2296,16 +2334,23 @@ function normalize(
     boxes: shifted, routes: shiftedRoutes,
     width: Math.ceil(width), height: Math.ceil(height), order,
     diagnostics: notes.map(note => note.message), notes,
-    origin: { x: -minX + PAD, y: -minY + PAD },
+    origin: { x: -minX + left, y: -minY + PAD },
     // The same shift the boxes took: an empty cell sits among them, so it has
     // to be measured in the same numbers.
     holes: holes.map(hole => ({
       ...hole, box: { ...hole.box, ...move({ x: hole.box.x, y: hole.box.y }) },
     })),
     marks: marks.map(mark => ({ ...mark, ...move(mark) })),
+    annotations: annotations.map(one => ({ ...one, box: { ...one.box, ...move(one.box) } })),
+    ...(cells ? {
+      cells: {
+        columns: cells.columns.map(one => ({ ...one, start: one.start - minX + left, end: one.end - minX + left })),
+        rows: cells.rows.map(one => ({ start: one.start - minY + PAD, end: one.end - minY + PAD })),
+      },
+    } : {}),
     tables: tables.map(table => ({
       ...table,
-      columns: table.columns.map(x => x - minX + PAD),
+      columns: table.columns.map(x => x - minX + left),
       rows: table.rows.map(y => y - minY + PAD),
     })),
   };

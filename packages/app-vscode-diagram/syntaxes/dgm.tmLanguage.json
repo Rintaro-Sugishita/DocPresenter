@@ -59,12 +59,10 @@
         { "include": "#rows-inline" },
         { "include": "#rows-block" },
         { "include": "#group" },
-        { "include": "#lane" },
         { "include": "#lane-block" },
         { "include": "#line-node" },
         { "include": "#connection" },
         { "include": "#part-use" },
-        { "include": "#callout" },
         { "include": "#named-shape" },
         { "include": "#shape" }
       ]
@@ -121,21 +119,8 @@
       }
     },
 
-    "lane": {
-      "comment": "`lane id \"label\" { a; b }` — a band of a swim (spec/dgm.md §3.6). A group with no direction.",
-      "match": "^\\s*(lane)\\s+([A-Za-z0-9_぀-鿿]+)\\s*(\"[^\"]*\")?\\s*(\\{)([^}]*)(\\})\\s*$",
-      "captures": {
-        "1": { "name": "keyword.other.lane.dgm" },
-        "2": { "name": "entity.name.tag.dgm" },
-        "3": { "name": "string.quoted.double.label.dgm", "patterns": [{ "include": "#inline" }] },
-        "4": { "name": "punctuation.section.braces.begin.dgm" },
-        "5": { "patterns": [{ "include": "#members" }] },
-        "6": { "name": "punctuation.section.braces.end.dgm" }
-      }
-    },
-
     "lane-block": {
-      "comment": "`lane id \"label\" {` alone on its line, its shapes inside, closed by `}` (spec/dgm.md §3.6). A region of its own, so that its closing brace does not close the swim.",
+      "comment": "`lane id \"label\" {` … `}` — a lane of a swim, one line a step (spec/dgm.md §3.6). A region of its own, so that its closing brace does not close the swim.",
       "begin": "^\\s*(lane)\\s+([A-Za-z0-9_぀-鿿]+)\\s*(\"[^\"]*\")?\\s*(\\{)\\s*$",
       "beginCaptures": {
         "1": { "name": "keyword.other.lane.dgm" },
@@ -148,13 +133,31 @@
       "name": "meta.lane.dgm",
       "patterns": [
         { "include": "#comments" },
-        { "include": "#rows-inline" },
-        { "include": "#rows-block" },
-        { "include": "#group" },
+        { "include": "#step-group" },
         { "include": "#line-node" },
-        { "include": "#connection" },
         { "include": "#part-use" },
-        { "include": "#callout" },
+        { "include": "#named-shape" },
+        { "include": "#shape" }
+      ]
+    },
+
+    "step-group": {
+      "comment": "`group prep \"出荷準備\" {` … `}` in a lane — shapes side by side at one step, framed.",
+      "begin": "^\\s*()()(group)\\s+([A-Za-z0-9_぀-鿿]+)\\s*(\"[^\"]*\")?\\s*(\\{)\\s*$",
+      "beginCaptures": {
+        "1": { "name": "constant.numeric.step.dgm" },
+        "2": { "name": "punctuation.separator.step.dgm" },
+        "3": { "name": "keyword.other.group.dgm" },
+        "4": { "name": "entity.name.tag.dgm" },
+        "5": { "name": "string.quoted.double.label.dgm", "patterns": [{ "include": "#inline" }] },
+        "6": { "name": "punctuation.section.block.begin.dgm" }
+      },
+      "end": "^\\s*(\\})\\s*$",
+      "endCaptures": { "1": { "name": "punctuation.section.block.end.dgm" } },
+      "patterns": [
+        { "include": "#comments" },
+        { "include": "#line-node" },
+        { "include": "#part-use" },
         { "include": "#named-shape" },
         { "include": "#shape" }
       ]
@@ -201,19 +204,6 @@
         "2": { "name": "support.class.part.dgm" },
         "3": { "name": "punctuation.separator.part.dgm" },
         "4": { "name": "string.quoted.double.label.dgm", "patterns": [{ "include": "#inline" }] },
-        "5": { "name": "punctuation.definition.class.dgm" },
-        "6": { "name": "entity.other.attribute-name.class.dgm" }
-      }
-    },
-
-    "callout": {
-      "comment": "`callout memo1 api \"…\"` — a balloon of words pointing at a shape (§3.7).",
-      "match": "^\\s*(callout)\\s+([A-Za-z0-9_぀-鿿]+)\\s+([A-Za-z0-9_぀-鿿]+)\\s*(\"(?:[^\"\\\\]|\\\\.)*\")?\\s*(?:(:::)([\\w-]+))?\\s*$",
-      "captures": {
-        "1": { "name": "keyword.other.callout.dgm" },
-        "2": { "name": "entity.name.tag.dgm" },
-        "3": { "name": "variable.other.dgm" },
-        "4": { "name": "string.quoted.double.label.dgm" },
         "5": { "name": "punctuation.definition.class.dgm" },
         "6": { "name": "entity.other.attribute-name.class.dgm" }
       }

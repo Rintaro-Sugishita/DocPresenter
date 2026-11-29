@@ -52,7 +52,7 @@ export const MARKDOWN_MESSAGES = defineMessages({
   'markdown.cover.status': '状態',
   'markdown.cover.author': '作成',
   'markdown.cover.updated': '更新',
-  'markdown.cover.end': 'ここまでが表紙',
+  'markdown.cover.sheet': '表紙',
 }, {
   'markdown.parse.separatorNeedsBlank': '`---` needs a blank line before it (otherwise it reads as a setext heading)',
   'markdown.parse.unclosedFrontmatter': 'The frontmatter is not closed',
@@ -94,7 +94,7 @@ export const MARKDOWN_MESSAGES = defineMessages({
   'markdown.cover.status': 'Status',
   'markdown.cover.author': 'Author',
   'markdown.cover.updated': 'Updated',
-  'markdown.cover.end': 'End of the cover',
+  'markdown.cover.sheet': 'Cover',
 });
 
 export const md = MARKDOWN_MESSAGES.phrase;

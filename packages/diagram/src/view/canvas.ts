@@ -8,7 +8,7 @@
 
 import { layOutDiagram, type Box } from '../layout.js';
 import { containerOf, dropInto, rowRoles } from '../arrange.js';
-import type { DiagramFile, Item, ShapeKind } from '../model.js';
+import type { DiagramFile, Item, Node as DiagramNode, ShapeKind } from '../model.js';
 import { drawnRoutes, renderDiagram } from '../draw/render.js';
 import { roundedPath } from '../draw/geometry.js';
 import { isIconPath, stencilArt, stencilParts } from '../draw/stencil.js';
@@ -19,10 +19,15 @@ import {
   applyEdit, attachZoom, BASE_MESSAGES, DEFAULT_LOCALE, described, describeError, enableLongPress,
   type Edit, type Locale, type Phrase,
 } from '@docpresenter/base';
+import {
+  addLane, addToCell, canInsertStepAt, cellOf, insertRow, insertStepIn, insertSteps, isBlankStep, moveToCell, removeRow,
+  removeSteps, removeStepIn, stepsEmpty, type CellAt,
+} from '../swim-edits.js';
+import { hasNotes, noteOf, noteValue } from '../note.js';
 import { DIAGRAM_MESSAGES, dgm } from '../messages.js';
 import {
-  addNode, bendEdge, canUnpin, editBetween, withLibrary, connectNodes, disconnectNodes, groupMembers, groupNodes,
-  addCallout, nextShapeId, pinNode, pinNodes, restack, setDrawingRoute, setLineRoute, setLocked, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, setStackFlow,
+  addNode, bendEdge, canUnpin, editBetween, withLibrary, connectNodes, disconnectNodes, groupMembers, groupNodes, groupsToJoin, joinGroup, leaveGroup, parentGroup,
+  nextShapeId, pinNode, pinNodes, restack, setDrawingRoute, setLineRoute, setLocked, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, setStackFlow,
   putIntoContainer, setNodePart, setNodeShape, setNodeStyle, setNodeText, unpinNode,
   setEdgeLabel, renameNode, moveToOrigin,
   DiagramEditError,
@@ -62,12 +67,17 @@ const rowPicks = new WeakMap<Document, { id: string; index: number }>();
  * so "and now type its name" has to outlive the one that made it.
  */
 const textPicks = new WeakMap<Document, string>();
+/** Whether the notes are hidden, kept per document: every edit builds the canvas again. */
+const notesHidden = new WeakMap<Document, boolean>();
 /**
  * How far the drawing is zoomed, kept per document for the same reason: every
  * edit builds the canvas again, and an edit is no reason to zoom back out.
  * A host that keeps it itself passes `zoom` and `onZoom` instead.
  */
 const zoomPicks = new WeakMap<Document, number | undefined>();
+/** The room an editor leaves left of a swim, for its steps' numbers. */
+const STEP_ROOM = 28;
+
 /** Whether a drag draws a band wherever it starts, per document: it outlives the redraw an edit makes. */
 const bandModes = new WeakMap<Document, boolean>();
 /**
@@ -193,6 +203,14 @@ export interface CanvasOptions {
    */
   readonly pickPicture?: (() => Promise<string | undefined>) | undefined;
   /**
+   * Names a picture of the repository as one of its icons (`.docpresenter/icons.yml`),
+   * asking the author which picture and what name; answers with the name.
+   * Without it the canvas offers no way to add one.
+   */
+  readonly registerIcon?: (() => Promise<string | undefined>) | undefined;
+  /** Names every picture of a folder as an icon at once, the author choosing which. */
+  readonly registerIconFolder?: (() => Promise<void>) | undefined;
+  /**
    * Which Enter is done with a label being typed; every other Enter breaks
    * its line. The same setting the document editor follows. Ctrl+Enter when
    * nobody says.
@@ -238,7 +256,9 @@ export function createCanvas(options: CanvasOptions): Canvas {
   const t = DIAGRAM_MESSAGES.in(locale);
   /** What the bar says when nothing in particular is picked. */
   const HINT = t('diagram.canvas.hint');
-  const laid = layOutDiagram(file, locale);
+  // A swim's steps are numbered down its left (paintSteps), in room the
+  // editor leaves there: the file and what is exported have none.
+  const laid = layOutDiagram(file, locale, { left: file.grid ? STEP_ROOM : 0 });
   /** The connections as they are drawn: a line to a picture meets the picture, not the box round it and its name. */
   const routes = drawnRoutes(file, laid);
   // A finger has no right button: a long press opens the same menus.
@@ -304,7 +324,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
   const stage = element('div', 'dp-canvas-stage');
   stage.tabIndex = 0;
   const pictureOf = options.picture;
-  stage.innerHTML = renderDiagram(file, pictureOf ? path => pictureOf(path) ?? path : undefined, undefined, locale, true);
+  stage.innerHTML = renderDiagram(file, pictureOf ? path => pictureOf(path) ?? path : undefined, undefined, locale, true, laid);
   const svg = stage.querySelector('svg');
   const bar = createBar();
   // The stage scrolls inside its own frame once it is zoomed past the page,
@@ -313,7 +333,22 @@ export function createCanvas(options: CanvasOptions): Canvas {
   const scroller = element('div', 'dp-canvas-scroll');
   scroller.append(stage);
   view.append(scroller);
+  // Area selection, said where the drawing is: the button alone is easy to
+  // miss once the pointer is over the shapes.
+  const bandBadge = element('div', 'dp-canvas-band-badge');
+  bandBadge.textContent = t('diagram.canvas.bandModeOn');
+  view.append(bandBadge);
   root.append(bar, view);
+  showBandMode();
+
+  /** Shows whether area selection is on: the button pressed, a badge, a crosshair. */
+  function showBandMode(): void {
+    const on = bandModes.get(owner) === true;
+    root.classList.toggle('dp-canvas-banding', on);
+    bandBadge.hidden = !on;
+    root.querySelector('.dp-canvas-band-button')?.classList.toggle('dp-canvas-on', on);
+    root.querySelector('.dp-canvas-band-button')?.setAttribute('aria-pressed', String(on));
+  }
 
   function element(tag: string, className: string): HTMLElement {
     const node = owner.createElement(tag);
@@ -349,6 +384,77 @@ export function createCanvas(options: CanvasOptions): Canvas {
     },
   });
 
+  /**
+   * The steps of a swim picked from the numbers down its left: rows `from` to
+   * `to`, and the one the pick began at, which Shift and a drag reach from.
+   */
+  let stepPick: { anchor: number; from: number; to: number } | undefined;
+  /** Whether a press on a step's number is being dragged down or up the numbers. */
+  let stepping = false;
+
+  /**
+   * A swim's steps numbered down its left, on the edge of the first lane: the
+   * editor's alone, never the file's. A number is pressed to pick its step,
+   * dragged or Shift-pressed to pick several; the steps picked are washed
+   * across the lanes.
+   */
+  function paintSteps(): void {
+    const cells = laid.cells;
+    if (!cells || cells.rows.length === 0) return;
+    const left = cells.columns[0]?.start ?? 0;
+    const right = cells.columns[cells.columns.length - 1]?.end ?? left;
+    if (stepPick) {
+      const top = cells.rows[stepPick.from]?.start;
+      const bottom = cells.rows[stepPick.to]?.end;
+      if (top !== undefined && bottom !== undefined) {
+        const wash = shape('rect', 'dp-canvas-steps-picked');
+        place(wash, { x: left, y: top, width: right - left, height: bottom - top, z: 0, lines: [] });
+        overlay.append(wash);
+      }
+    }
+    // In the room left for them, clear of anything drawn: a line round the
+    // lanes runs left of them too.
+    const x = 10;
+    cells.rows.forEach((row, r) => {
+      const on = stepPick !== undefined && r >= stepPick.from && r <= stepPick.to;
+      const tab = shape('g', on ? 'dp-canvas-step dp-canvas-step-on' : 'dp-canvas-step');
+      tab.setAttribute('data-step', String(r));
+      const height = Math.max(12, Math.min(20, row.end - row.start - 4));
+      const middle = (row.start + row.end) / 2;
+      const plate = shape('rect', 'dp-canvas-step-plate');
+      plate.setAttribute('x', String(x));
+      plate.setAttribute('y', String(middle - height / 2));
+      plate.setAttribute('width', '24');
+      plate.setAttribute('height', String(height));
+      plate.setAttribute('rx', '4');
+      const number = shape('text', 'dp-canvas-step-number');
+      number.setAttribute('x', String(x + 12));
+      number.setAttribute('y', String(middle));
+      number.setAttribute('text-anchor', 'middle');
+      number.setAttribute('dominant-baseline', 'central');
+      number.textContent = String(r + 1);
+      const title = shape('title', 'dp-canvas-step-title');
+      title.textContent = t('diagram.canvas.stepTitle', { n: r + 1 });
+      tab.append(title, plate, number);
+      overlay.append(tab);
+    });
+  }
+
+  /** The row of a swim a height on the drawing is in, the first or last for one above or below them all. */
+  function rowAtY(y: number): number | undefined {
+    const rows = laid.cells?.rows;
+    if (!rows || rows.length === 0) return undefined;
+    if (y < rows[0]!.start) return 0;
+    const found = rows.findIndex(one => y >= one.start && y < one.end);
+    return found >= 0 ? found : rows.length - 1;
+  }
+
+  /** Picks the steps from the one the pick began at to `row`. */
+  function reachStep(anchor: number, row: number): void {
+    stepPick = { anchor, from: Math.min(anchor, row), to: Math.max(anchor, row) };
+    paint();
+  }
+
   /** Screen pixels per drawing unit: the SVG may be shown smaller than it is. */
   function scale(): number {
     const width = drawing.getBoundingClientRect().width;
@@ -364,10 +470,13 @@ export function createCanvas(options: CanvasOptions): Canvas {
     readonly box: Box;
     readonly guides: readonly { readonly axis: 'x' | 'y'; readonly at: number }[];
   }
+  /** Where the last right click landed, on screen: the cell a swim's menu acts on. */
+  let menuPoint: { x: number; y: number } | undefined;
   let preview: Preview | undefined;
 
   function paint(): void {
     overlay.replaceChildren();
+    paintSteps();
 
     if (band) {
       const rect = shape('rect', 'dp-canvas-band');
@@ -440,8 +549,20 @@ export function createCanvas(options: CanvasOptions): Canvas {
       }
     }
 
+    // In a swim, the cell a dragged shape would land in.
+    if (file.grid && drag?.kind === 'move' && drag.moved && drag.id !== '' && !band) {
+      const box = laid.boxes.get(drag.id);
+      const target = box ? cellAt({ x: box.x + box.width / 2 + drag.by.x, y: box.y + box.height / 2 + drag.by.y }) : undefined;
+      const area = target ? cellBox(target) : undefined;
+      if (area) {
+        const mark = shape('rect', 'dp-canvas-cell');
+        place(mark, area);
+        overlay.append(mark);
+      }
+    }
+
     for (const id of picked) {
-      const box = id === primary() ? preview?.box ?? boxOf(id) : shifted(id);
+      const box = id === (drag?.id || primary()) ? preview?.box ?? boxOf(id) : shifted(id);
       if (!box) continue;
       // Every picked shape is washed over, not merely outlined: with several
       // picked, an outline alone is a thin line among many other thin lines.
@@ -450,13 +571,12 @@ export function createCanvas(options: CanvasOptions): Canvas {
       overlay.append(outline);
     }
 
-    const box = preview?.box ?? boxOf(primary());
-    // The handles sit on the shape pressed last. With several picked in a
-    // free drawing, pulling one pulls every unlocked one by as much; a locked
-    // shape has none.
-    const handled = primary();
-    if (box && handled !== undefined && !isLocked(handled)
-      && (picked.length === 1 || (file.mode === 'free' && resizable().includes(handled)))) {
+    // The handles sit on the shape pressed last, or on the last of the others
+    // that can take them. With several picked in a free drawing, pulling one
+    // pulls every unlocked one by as much; a locked shape has none.
+    const handled = handleOwner();
+    const box = preview?.box ?? boxOf(handled);
+    if (box && handled !== undefined) {
       // The handle is drawn at a fixed size on screen, so it stays grabbable on
       // a drawing the pane had to shrink.
       // One on every corner and every side, so a shape can grow towards
@@ -600,7 +720,9 @@ export function createCanvas(options: CanvasOptions): Canvas {
    */
   function underPointer(event: MouseEvent): { shape?: string; rule?: string; line?: string } {
     const target = event.target as Element | null;
-    const shape = target?.closest('[data-node]')?.getAttribute('data-node') ?? undefined;
+    // A note's balloon is its shape's: pressing it picks the shape.
+    const shape = (target?.closest('[data-node]') ?? target?.closest('.dp-annotation'))
+      ?.getAttribute(target?.closest('[data-node]') ? 'data-node' : 'data-annotation') ?? undefined;
     const node = shape === undefined ? undefined : file.nodes.find(one => one.id === shape);
     // Inside the box of what is picked, a press on something behind it — the
     // frame of the screen the stack sits on — is a press on what is picked.
@@ -725,9 +847,28 @@ export function createCanvas(options: CanvasOptions): Canvas {
     };
   }
 
-  /** Whether a shape's pin says `lock`: the editor leaves it where it is. */
+  /**
+   * Whether the editor leaves a shape where it is: its pin says `lock`, or it
+   * is a lane — a band the swim lays out from its lanes and its flow, whose
+   * size and place nobody sets by hand.
+   */
   function isLocked(id: string): boolean {
-    return file.layout.get(id)?.locked === true;
+    return file.layout.get(id)?.locked === true || file.nodes.some(n => n.id === id && n.lane === true);
+  }
+
+  /**
+   * The shape the resize handles sit on: the one pressed last when it can be
+   * resized, and otherwise — several picked, the last a locked one, a line or
+   * a lane — the last picked that can, so that a selection made by dragging
+   * round it, in whatever order, still has handles to pull.
+   */
+  function handleOwner(): string | undefined {
+    const last = primary();
+    if (last === undefined) return undefined;
+    if (picked.length === 1) return isLocked(last) ? undefined : last;
+    if (file.mode !== 'free') return undefined;
+    const able = resizable();
+    return able.includes(last) ? last : able[able.length - 1];
   }
 
   /** Which picked shapes a resize from the handles changes: the unlocked ones a pin places. */
@@ -849,6 +990,22 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const target = event.target as Element | null;
     // The text box and its bar sit over the drawing but are not part of it.
     if (target?.closest('.dp-canvas-text, .dp-format-bar')) return;
+    // A step's number: the step is picked, and a drag along the numbers, or
+    // Shift, picks those between. What is picked among the shapes stays: a
+    // lane picked first is how the steps are kept to that lane.
+    const onStep = target?.closest('.dp-canvas-step')?.getAttribute('data-step');
+    if (onStep !== undefined && onStep !== null) {
+      event.stopPropagation();
+      event.preventDefault();
+      stage.focus({ preventScroll: true });
+      const row = Number(onStep);
+      reachStep(event.shiftKey && stepPick ? stepPick.anchor : row, row);
+      stepping = true;
+      stage.setPointerCapture(event.pointerId);
+      return;
+    }
+    // Pressed anywhere else, the steps picked are let go.
+    if (stepPick !== undefined && !event.shiftKey) { stepPick = undefined; paint(); }
     const onHandle = target?.closest('.dp-canvas-handle') != null && picked.length >= 1;
     const onEnd = target?.closest('.dp-canvas-end')?.getAttribute('data-end');
     const onColumn = target?.closest('.dp-canvas-column') != null ? labelColumn() : undefined;
@@ -864,7 +1021,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
       return;
     }
     // A shape under the pointer wins; only then is a line looked for.
-    const under: { shape?: string | undefined; rule?: string; line?: string } = onHandle ? { shape: primary() } : underPointer(event);
+    const under: { shape?: string | undefined; rule?: string; line?: string } = onHandle ? { shape: handleOwner() } : underPointer(event);
     // Alt reaches past a shape to what holds it — a stack whose members cover
     // it has no other place to be pressed — and, pressed again, past that.
     const climbed = !onHandle && event.altKey && under.shape !== undefined ? holderOf(under.shape) : undefined;
@@ -996,9 +1153,18 @@ export function createCanvas(options: CanvasOptions): Canvas {
     if (!box) return;
     moving = whole ? new Set(whole.shapes) : movingSet();
     if (moving.size === 0) {
-      // A locked shape is picked and stays put; nothing to say but that.
+      // A locked shape is picked and stays put — a swim's lanes are all there
+      // is to press on — so a drag from it picks what it surrounds, as a drag
+      // from empty paper does. Let go without moving, the shape stays picked.
       if (picked.every(one => isLocked(one))) {
         if (hint) hint.textContent = t('diagram.canvas.locked', { id });
+        band = { from: at, to: at };
+        bandStart = id;
+        drag = {
+          kind: 'move', from: { x: event.clientX, y: event.clientY },
+          pointerId: event.pointerId, id: '', box: bandBox(), moved: false,
+          by: { x: 0, y: 0 }, size: undefined,
+        };
         return;
       }
       options.onError?.(t('diagram.edit.empty', { id }));
@@ -1174,6 +1340,12 @@ export function createCanvas(options: CanvasOptions): Canvas {
   }
 
   stage.addEventListener('pointermove', event => {
+    if (stepping && stepPick) {
+      const row = rowAtY(pointOn(event).y);
+      const end = stepPick.anchor === stepPick.from ? stepPick.to : stepPick.from;
+      if (row !== undefined && row !== end) reachStep(stepPick.anchor, row);
+      return;
+    }
     const current = drag;
     if (!current) {
       // Where a press would pick a line is shown as the pointer gets there:
@@ -1387,6 +1559,12 @@ export function createCanvas(options: CanvasOptions): Canvas {
       if (!current.moved && started !== undefined) { pick([started]); return; }
       // A field caught by the band is picked as the field, so the next step —
       // moving them, stacking them — acts on fields and not on their halves.
+      // A lane round what was caught is not caught with it.
+      if (started !== undefined && inside.length > 1) {
+        const lanes = new Set(file.nodes.filter(n => n.lane === true).map(n => n.id));
+        const shapes = inside.filter(one => !lanes.has(one));
+        if (shapes.length > 0) inside.splice(0, inside.length, ...shapes);
+      }
       if (inside.length > 0) pick(file.mode === 'free' ? wholes(inside) : inside); else paint();
       return;
     }
@@ -1444,6 +1622,21 @@ export function createCanvas(options: CanvasOptions): Canvas {
       return;
     }
 
+    // In a swim a shape let go in another cell moves there; let go in its own
+    // cell, it is pinned where it was let go, as a nudge within the cell.
+    if (file.grid && !current.copy) {
+      const box = laid.boxes.get(current.id);
+      const target = box ? cellAt({ x: box.x + box.width / 2 + current.by.x, y: box.y + box.height / 2 + current.by.y }) : undefined;
+      const from = cellOf(file, current.id);
+      if (target && (!from || from.row !== target.row || from.column !== target.column)) {
+        // A shape in a group at a step moves alone, out of it; the group moves
+        // when it is what was picked.
+        const steps = wholes(picked).filter(one => file.nodes.find(n => n.id === one)?.lane !== true);
+        options.apply(() => moveToCell(file, source, steps, target), [...picked]);
+        return;
+      }
+    }
+
     // The redraw that follows builds the canvas again, so the preview is left
     // in place: taking it off first would show the shapes jumping back.
     const by = current.by;
@@ -1463,6 +1656,14 @@ export function createCanvas(options: CanvasOptions): Canvas {
     }));
     options.apply(() => pinNodes(file, source, pins), picked);
   };
+  // Letting go of the step numbers ends picking steps, and nothing else.
+  const endStepping = (event: PointerEvent): void => {
+    if (!stepping) return;
+    stepping = false;
+    event.stopImmediatePropagation();
+  };
+  stage.addEventListener('pointerup', endStepping);
+  stage.addEventListener('pointercancel', endStepping);
   stage.addEventListener('pointerup', finish);
   stage.addEventListener('pointercancel', finish);
 
@@ -1497,6 +1698,13 @@ export function createCanvas(options: CanvasOptions): Canvas {
     if (corner !== undefined && corner !== null) {
       event.preventDefault();
       dropCorner(Number(corner));
+      return;
+    }
+    // A note double-clicked: its words.
+    const balloon = target?.closest('.dp-annotation')?.getAttribute('data-annotation');
+    if (balloon) {
+      event.preventDefault();
+      beginNote(balloon);
       return;
     }
     const under = underPointer(event);
@@ -1592,7 +1800,16 @@ export function createCanvas(options: CanvasOptions): Canvas {
   stage.addEventListener('contextmenu', event => {
     event.preventDefault();
     event.stopPropagation();
+    menuPoint = pointOn(event);
     const target = event.target as Element | null;
+    // A step's number: what is done to the steps picked, this one among them.
+    const onStepTab = target?.closest('.dp-canvas-step')?.getAttribute('data-step');
+    if (onStepTab !== undefined && onStepTab !== null) {
+      const row = Number(onStepTab);
+      if (!stepPick || row < stepPick.from || row > stepPick.to) reachStep(row, row);
+      menu.open(event.clientX, event.clientY, stepItems());
+      return;
+    }
     const corner = target?.closest('.dp-canvas-bend')?.getAttribute('data-bend');
     if (corner !== undefined && corner !== null) {
       menu.open(event.clientX, event.clientY, [
@@ -2115,10 +2332,26 @@ export function createCanvas(options: CanvasOptions): Canvas {
    */
   function projectIcons(run: (name: string) => void, current?: string): MenuItem | undefined {
     const icons = [...file.icons ?? []];
-    if (icons.length === 0) return undefined;
+    const register = options.registerIcon;
+    if (icons.length === 0 && register === undefined && options.registerIconFolder === undefined) return undefined;
+    // A picture of the repository named here, and put on the drawing at once:
+    // the drawing's text has not changed, only the list of names has.
+    const folder = options.registerIconFolder;
+    const adding: MenuItem[] = [
+      ...(register === undefined ? [] : [{
+        label: t('diagram.canvas.registerIcon'),
+        separated: icons.length > 0,
+        run: () => { void register().then(name => { if (name !== undefined) run(name); }); },
+      }]),
+      ...(folder === undefined ? [] : [{
+        label: t('diagram.canvas.registerIconFolder'),
+        separated: register === undefined && icons.length > 0,
+        run: () => { void folder(); },
+      }]),
+    ];
     return {
       label: t('diagram.canvas.projectIcons'),
-      items: icons.map(([name, path]): MenuItem => {
+      items: [...icons.map(([name, path]): MenuItem => {
         const href = options.picture?.(path);
         return {
           label: name,
@@ -2127,7 +2360,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
           disabled: name === current,
           run: () => run(name),
         };
-      }),
+      }), ...adding],
     };
   }
 
@@ -2194,12 +2427,49 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const at = file.mode === 'free' && !into
       ? (event ? pointIn(event) : besidePicked() ?? emptySpot())
       : undefined;
+    // A swim's shape goes in a cell: the one under the pointer, the one under
+    // what is picked, or a new row at the bottom of the first lane.
+    const cell = file.grid ? newCell(event) : undefined;
     // Selected as soon as it exists, so the next gesture — dragging it, or
     // typing over its text — lands on the shape just added.
     options.apply(
-      () => addNode(file, source, { shape, text, at, icon, into }),
+      () => addNode(file, source, { shape, text, at, icon, into, cell }),
       [nextShapeId(file, icon === undefined ? shape : 'part', icon)],
     );
+  }
+
+  /** The cell of a swim's table a point is in; a row past the last for a point under the table. */
+  function cellAt(point: { x: number; y: number }): CellAt | undefined {
+    const cells = laid.cells;
+    if (!cells) return undefined;
+    const column = cells.columns.findIndex(one => point.x >= one.start && point.x < one.end);
+    if (column < 0) return undefined;
+    const row = cells.rows.findIndex(one => point.y >= one.start && point.y < one.end);
+    if (row >= 0) return { row, column };
+    const last = cells.rows[cells.rows.length - 1];
+    return !last || point.y >= last.end ? { row: cells.rows.length, column } : undefined;
+  }
+
+  /** The box of a cell, on screen; a row past the last is as tall as a short one. */
+  function cellBox(at: CellAt): Box | undefined {
+    const cells = laid.cells;
+    const column = cells?.columns[at.column];
+    if (!cells || !column) return undefined;
+    const row = cells.rows[at.row];
+    const last = cells.rows[cells.rows.length - 1];
+    const top = row?.start ?? last?.end ?? 0;
+    const bottom = row?.end ?? top + 72;
+    return { x: column.start, y: top, width: column.end - column.start, height: bottom - top, z: 0, lines: [] };
+  }
+
+  /** Where a new shape goes in a swim. */
+  function newCell(event?: MouseEvent): CellAt {
+    const pointed = event ? cellAt(pointOn(event)) : undefined;
+    if (pointed) return pointed;
+    const one = primary();
+    const from = one === undefined ? undefined : cellOf(file, one);
+    if (from) return { row: from.row + 1, column: from.column };
+    return { row: file.grid?.rows.length ?? 0, column: 0 };
   }
 
   /**
@@ -2568,16 +2838,43 @@ export function createCanvas(options: CanvasOptions): Canvas {
         run: () => { connecting = id; describe(); },
         disabled: picked.length > 1,
       },
-      colourItems(id),
+    );
+    items.push(...noteItems(id, node));
+    items.push(...membershipItems());
+    // A swim is all lanes, so a right click lands on one: the table's own
+    // gestures are offered there, at the cell the click was in.
+    if (node?.lane === true && file.grid) items.push(...tableItems_(menuPoint));
+    else if (file.grid && cellOf(file, id) !== undefined) items.push(...laneStepItems(cellOf(file, id)!));
+    // What is done to the shape itself comes first: where it stands among the
+    // others, and taking it away. How it looks comes after.
+    items.push(...arrangeItems(id));
+    const going = withFields(picked);
+    items.push({
+      label: deleteLabel(going),
+      separated: true,
+      run: () => options.apply(() => removeNodes(file, source, going), []),
+    });
+    // An input goes with its label; taking the input alone is still there.
+    if (going.length !== picked.length) {
+      items.push({
+        label: t('diagram.canvas.deleteInputOnly'),
+        run: () => options.apply(() => removeNodes(file, source, [...picked]), []),
+      });
+    }
+    items.push(
+      { ...colourItems(id), separated: true },
       ...alignItems(id),
       ...iconItems(id),
       ...pictureItems(id),
     );
+    // Another shape for it, one step in: the same list as adding a shape,
+    // which at the top level read as adding one beside it.
+    const shapes: MenuItem[] = [];
     for (const shape of PALETTE) {
-      items.push({
+      shapes.push({
         label: t(`diagram.shape.${shape}`),
         icon: shapeIcon(shape),
-        separated: shape === PALETTE[0] || shape === 'parallelogram',
+        separated: shape === 'parallelogram',
         // Becoming a line means losing the words: the notation has nowhere to
         // keep them. So it is offered for a shape that has none, and a shape
         // with words is left to be emptied first — rather than quietly emptied.
@@ -2586,6 +2883,9 @@ export function createCanvas(options: CanvasOptions): Canvas {
           || (shape === 'line' && (node?.text ?? '') !== ''),
         run: () => options.apply(() => setNodeShape(file, id, shape), [id]),
       });
+    }
+    if (node?.shape !== 'group') {
+      items.push({ label: t('diagram.canvas.changeShape'), icon: shapeIcon(node?.shape ?? 'rect'), separated: true, items: shapes });
     }
     if (file.library.size > 0 && node?.shape !== 'group') {
       // A cell of a table's body is one of a column: changing it changes the
@@ -2611,27 +2911,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
           targets.length > 1 ? undefined : file.partOf.get(id)),
       });
     }
-    // Words pointing at the shape, in a balloon beside it.
-    if (node && node.shape !== 'callout' && node.shape !== 'line' && file.body) {
-      items.push({
-        label: t('diagram.canvas.addCallout'),
-        icon: shapeIcon('callout'),
-        separated: true,
-        run: () => {
-          let added: { edit: Edit; id: string };
-          try {
-            added = addCallout(file, source, id, t('diagram.new.callout'));
-          } catch (error) {
-            if (error instanceof DiagramEditError) { options.onError?.(describeEdit(error)); return; }
-            throw error;
-          }
-          textPicks.set(owner, added.id);
-          options.apply(() => added.edit, [added.id]);
-        },
-      });
-    }
     items.push(...stateItems(id));
-    items.push(...arrangeItems(id));
     items.push(...fieldItems(id));
     items.push(...flowItems(id));
     items.push(...scrollItems(id));
@@ -2645,16 +2925,191 @@ export function createCanvas(options: CanvasOptions): Canvas {
       disabled: !canUnpin(file, id),
       run: () => options.apply(() => unpinNode(file, source, id), [id]),
     });
-    const going = withFields(picked);
-    items.push({
-      label: deleteLabel(going),
-      run: () => options.apply(() => removeNodes(file, source, going), []),
-    });
-    // An input goes with its label; taking the input alone is still there.
-    if (going.length !== picked.length) {
+    return items;
+  }
+
+  /**
+   * Into a group that is already there, or out of the one that holds it: the
+   * group's line is rewritten, and nothing moves.
+   */
+  function membershipItems(): MenuItem[] {
+    const ids = wholes(picked);
+    if (ids.length === 0) return [];
+    const items: MenuItem[] = [];
+    // In a swim, the lane a step is in: moved to the same row of another.
+    const lanes = file.grid ? file.nodes.filter(n => n.lane === true) : [];
+    const steps = file.grid ? ids.filter(one => cellOf(file, one) !== undefined && file.nodes.find(n => n.id === one)?.lane !== true) : [];
+    const at = steps[0] === undefined ? undefined : cellOf(file, steps[0]);
+    if (lanes.length > 1 && steps.length > 0) {
       items.push({
-        label: t('diagram.canvas.deleteInputOnly'),
-        run: () => options.apply(() => removeNodes(file, source, [...picked]), []),
+        label: t('diagram.canvas.moveToLane'),
+        items: lanes.map((lane, column): MenuItem => ({
+          label: lane.text === lane.id ? lane.id : t('diagram.canvas.groupName', { text: lane.text, id: lane.id }),
+          disabled: steps.every(one => lane.children.includes(one)),
+          run: () => options.apply(() => moveToCell(file, source, steps, { row: at?.row ?? 0, column }), [...picked]),
+        })),
+      });
+    }
+    const groups = groupsToJoin(file, ids);
+    if (groups.length > 0) {
+      items.push({
+        label: t('diagram.canvas.joinGroup'),
+        icon: shapeIcon('group'),
+        items: groups.map((group): MenuItem => ({
+          label: group.text === '' || group.text === group.id ? group.id : t('diagram.canvas.groupName', { text: group.text, id: group.id }),
+          run: () => options.apply(() => joinGroup(file, source, group.id, ids), [...picked]),
+        })),
+      });
+    }
+    if (ids.some(one => parentGroup(file, one) !== undefined)) {
+      items.push({
+        label: t('diagram.canvas.leaveGroup'),
+        run: () => options.apply(() => leaveGroup(file, source, ids), [...picked]),
+      });
+    }
+    return items;
+  }
+
+  /**
+   * A swim's table at a cell: a shape put in it, a row inserted above or
+   * below it or taken out, a lane added.
+   */
+  function tableItems_(point: { x: number; y: number } | undefined): MenuItem[] {
+    const at = point === undefined ? undefined : cellAt(point);
+    const rows = file.grid?.rows.length ?? 0;
+    const items: MenuItem[] = [];
+    // Steps picked from their numbers, this cell's among them: what is done to them first.
+    if (at && stepPick && at.row >= stepPick.from && at.row <= stepPick.to) items.push(...stepItems());
+    if (at) {
+      items.push({
+        label: t('diagram.canvas.addInCell'),
+        icon: shapeIcon('rect'),
+        separated: true,
+        items: PALETTE.map((shape): MenuItem => ({
+          label: t(`diagram.shape.${shape}`), icon: shapeIcon(shape),
+          run: () => options.apply(
+            () => addNode(file, source, { shape, text: t('diagram.new.shape'), cell: at }),
+            [nextShapeId(file, shape)]),
+        })),
+      });
+      if (at.row < rows) {
+        items.push(...laneStepItems(at));
+        items.push(
+          { label: t('diagram.canvas.rowAbove'), run: () => options.apply(() => insertRow(file, source, at.row), [...picked]) },
+          { label: t('diagram.canvas.rowBelow'), run: () => options.apply(() => insertRow(file, source, at.row + 1), [...picked]) },
+          {
+            label: t('diagram.canvas.removeRow'),
+            disabled: file.grid!.rows[at.row]!.cells.some(cell => cell.items.length > 0),
+            run: () => options.apply(() => removeRow(file, source, at.row), [...picked]),
+          },
+        );
+      }
+    }
+    items.push({
+      label: t('diagram.canvas.addLane'),
+      separated: !at,
+      run: () => {
+        const added = addLane(file, source, t('diagram.new.lane', { n: '{n}' }));
+        options.apply(() => added.edit, [added.id]);
+      },
+    });
+    return items;
+  }
+
+  /**
+   * What is done to the steps picked from their numbers: as many inserted
+   * above or below them, or they taken out when they are empty; in every
+   * lane, and in the lanes picked only when some are.
+   */
+  function stepItems(): MenuItem[] {
+    const grid = file.grid;
+    if (!stepPick || !grid) return [];
+    const { from, to } = stepPick;
+    const count = to - from + 1;
+    const lanes = picked.map(id => grid.lanes.findIndex(lane => lane.id === id)).filter(column => column >= 0);
+    const scopes: (number[] | undefined)[] = lanes.length > 0 && lanes.length < grid.lanes.length ? [undefined, lanes] : [undefined];
+    const reaches = (row: number, scope: readonly number[] | undefined): boolean =>
+      (scope ?? grid.lanes.map((_, column) => column)).some(column => canInsertStepAt(file, { row, column }));
+    const items: MenuItem[] = [];
+    scopes.forEach((scope, index) => {
+      const where = scope ? t('diagram.canvas.stepsInLanes', { count: scope.length }) : t('diagram.canvas.stepsInAll');
+      items.push(
+        {
+          label: t('diagram.canvas.stepsAbove', { count, where }),
+          separated: index > 0,
+          disabled: !reaches(from, scope),
+          run: () => options.apply(() => insertSteps(file, source, from, count, scope), [...picked]),
+        },
+        {
+          label: t('diagram.canvas.stepsBelow', { count, where }),
+          disabled: !reaches(to + 1, scope),
+          run: () => options.apply(() => insertSteps(file, source, to + 1, count, scope), [...picked]),
+        },
+        {
+          label: t('diagram.canvas.stepsRemove', { count, where }),
+          disabled: !stepsEmpty(file, from, count, scope),
+          run: () => options.apply(() => removeSteps(file, source, from, count, scope), [...picked]),
+        },
+      );
+    });
+    return items;
+  }
+
+  /**
+   * A step inserted in some lanes only: the lane of the cell the menu is at,
+   * and those of the other shapes picked. What is there and below goes one
+   * step down in those lanes; the other lanes stay as they are.
+   */
+  function laneStepItems(at: CellAt): MenuItem[] {
+    const cells = [at];
+    for (const one of wholes(picked)) {
+      const cell = file.nodes.find(n => n.id === one)?.lane === true ? undefined : cellOf(file, one);
+      if (cell && !cells.some(c => c.column === cell.column)) cells.push(cell);
+    }
+    const several = cells.length > 1;
+    const below = cells.map(cell => ({ row: cell.row + 1, column: cell.column }));
+    // The empty step just above each, for what is there to come up one step.
+    const above = cells.map(cell => ({ row: cell.row - 1, column: cell.column })).filter(cell => isBlankStep(file, cell));
+    const blank = isBlankStep(file, at);
+    return [
+      {
+        label: several ? t('diagram.canvas.stepAboveLanes', { count: cells.length }) : t('diagram.canvas.stepAboveLane'),
+        separated: true,
+        disabled: !cells.some(cell => canInsertStepAt(file, cell)),
+        run: () => options.apply(() => insertStepIn(file, source, cells), [...picked]),
+      },
+      {
+        label: several ? t('diagram.canvas.stepBelowLanes', { count: cells.length }) : t('diagram.canvas.stepBelowLane'),
+        disabled: !below.some(cell => canInsertStepAt(file, cell)),
+        run: () => options.apply(() => insertStepIn(file, source, below), [...picked]),
+      },
+      ...(blank ? [{
+        label: t('diagram.canvas.stepRemoveLane'),
+        run: () => options.apply(() => removeStepIn(file, source, [at]), [...picked]),
+      }] : [{
+        label: above.length > 1 ? t('diagram.canvas.stepPullUpLanes', { count: above.length }) : t('diagram.canvas.stepPullUpLane'),
+        disabled: above.length === 0,
+        run: () => options.apply(() => removeStepIn(file, source, above), [...picked]),
+      }]),
+    ];
+  }
+
+  /**
+   * The shape's note: words about it in a balloon beside it, written in its
+   * style rule. Added and changed in a box over the balloon; taken away here.
+   */
+  function noteItems(id: string, node: DiagramNode | undefined): MenuItem[] {
+    if (!node || node.shape === 'line' || node.shape === 'group') return [];
+    const note = noteOf(file.style.get(id));
+    const items: MenuItem[] = [{
+      label: t(note === undefined ? 'diagram.canvas.addNote' : 'diagram.canvas.editNote'),
+      icon: shapeIcon('balloon'),
+      run: () => beginNote(id),
+    }];
+    if (note !== undefined) {
+      items.push({
+        label: t('diagram.canvas.dropNote'),
+        run: () => options.apply(() => ({ ...setNodeStyle(file, source, id, { note: undefined }), ...described(dgm('diagram.did.dropNote')) }), [id]),
       });
     }
     return items;
@@ -2941,9 +3396,10 @@ export function createCanvas(options: CanvasOptions): Canvas {
    */
   function deleteLabel(going: readonly string[] = picked): string {
     const ids = new Set(going);
-    if (picked.length === 1 && file.nodes.find(n => n.id === picked[0])?.shape === 'group') {
-      return t('diagram.canvas.ungroup');
-    }
+    const only = picked.length === 1 ? file.nodes.find(n => n.id === picked[0]) : undefined;
+    // A lane goes only when it is empty: what it holds would have no step to be at.
+    if (only?.lane) return t('diagram.canvas.deleteLane');
+    if (only?.shape === 'group') return t('diagram.canvas.ungroup');
     const lines = file.edges.filter(e => ids.has(e.from) || ids.has(e.to)).length;
     // An input and its label are one thing to whoever deletes them.
     const what = picked.length > 1
@@ -3042,6 +3498,58 @@ export function createCanvas(options: CanvasOptions): Canvas {
         event.preventDefault();
         applyMark('italic');
       }
+    });
+  }
+
+  /**
+   * Opens a box over a shape's note — over its balloon, or where the balloon
+   * will be. Enter breaks a line or commits, as the commit key says; an empty
+   * box takes the note away.
+   */
+  function beginNote(id: string): void {
+    const shapeBox = boxOf(id);
+    if (!shapeBox) return;
+    const was = noteOf(file.style.get(id)) ?? '';
+    const balloon = laid.annotations.find(one => one.id === id)?.box;
+    const at = balloon ?? { x: shapeBox.x + shapeBox.width * 0.6, y: shapeBox.y - 60, width: 180, height: 44 };
+    const rect = drawing.getBoundingClientRect();
+    const stageAt = stage.getBoundingClientRect();
+    const factor = scale();
+    const input = owner.createElement('textarea');
+    input.className = 'dp-canvas-text dp-canvas-text-lines dp-canvas-note';
+    input.value = labelToLines(was);
+    input.spellcheck = false;
+    input.placeholder = t('diagram.canvas.notePlaceholder');
+    input.style.left = `${Math.max(0, rect.left - stageAt.left + at.x * factor)}px`;
+    input.style.top = `${Math.max(0, rect.top - stageAt.top + at.y * factor)}px`;
+    input.style.width = `${Math.max(180, at.width * factor)}px`;
+    input.style.height = `${Math.max(44, at.height * factor)}px`;
+    stage.append(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (keep: boolean): void => {
+      if (done) return;
+      done = true;
+      const text = linesToLabel(input.value).trim();
+      input.remove();
+      stage.focus({ preventScroll: true });
+      if (!keep || text === was) return;
+      options.apply(() => ({
+        ...setNodeStyle(file, source, id, { note: text === '' ? undefined : noteValue(text) }),
+        ...described(dgm(text === '' ? 'diagram.did.dropNote' : 'diagram.did.note')),
+      }), [id]);
+    };
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.isComposing) return;
+      if (isCommit(event, options.commitKey ?? 'ctrl-enter')) { event.preventDefault(); finish(true); return; }
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey || event.altKey)) {
+        event.preventDefault();
+        input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
+      }
+      if (event.key === 'Escape') { event.preventDefault(); finish(false); }
     });
   }
 
@@ -3170,6 +3678,9 @@ export function createCanvas(options: CanvasOptions): Canvas {
     if (event.key === 'Escape') {
       event.preventDefault();
       if (connecting !== undefined) { connecting = undefined; describe(); return; }
+      if (stepPick !== undefined) { stepPick = undefined; paint(); return; }
+      // Area selection is left first, as the badge says.
+      if (bandMode()) { bandModes.set(owner, false); showBandMode(); return; }
       options.close();
       return;
     }
@@ -3350,6 +3861,14 @@ export function createCanvas(options: CanvasOptions): Canvas {
    */
   function drawingItems(): MenuItem[] {
     return [
+      // A swim's bands: one more, after the last, for steps to be moved into.
+      ...(file.swim ? [{
+        label: t('diagram.canvas.addLane'),
+        run: () => {
+          const added = addLane(file, source, t('diagram.new.lane', { n: '{n}' }));
+          options.apply(() => added.edit, [added.id]);
+        },
+      }] : []),
       { label: t('diagram.canvas.selectAll'), run: selectAll },
       { label: t('diagram.canvas.repeat'), disabled: !repeats.has(owner), run: repeat },
       ...(file.layout.size > 0 ? [{ label: t('diagram.canvas.toOrigin'), run: toOrigin }] : []),
@@ -3734,9 +4253,25 @@ export function createCanvas(options: CanvasOptions): Canvas {
     // Read from the map, not through bandMode(): the bar is built before that is declared.
     const banding = add(t('diagram.canvas.bandMode'), t('diagram.canvas.bandModeTitle'), () => {
       bandModes.set(owner, bandModes.get(owner) !== true);
-      banding.classList.toggle('dp-canvas-on', bandModes.get(owner) === true);
+      showBandMode();
     });
+    banding.classList.add('dp-canvas-band-button');
     banding.classList.toggle('dp-canvas-on', bandModes.get(owner) === true);
+    // The notes, shown or hidden all at once: hidden, a pointer resting on a
+    // shape still reads its note.
+    if (hasNotes(file)) {
+      const showing = add(t('diagram.canvas.notes'), t('diagram.canvas.notesTitle'), () => {
+        notesHidden.set(owner, notesHidden.get(owner) !== true);
+        showNotes();
+      });
+      const showNotes = (): void => {
+        const hidden = notesHidden.get(owner) === true;
+        showing.classList.toggle('dp-canvas-on', !hidden);
+        showing.setAttribute('aria-pressed', String(!hidden));
+        stage.classList.toggle('dp-annotations-off', hidden);
+      };
+      showNotes();
+    }
     add(t('diagram.canvas.source'), t('diagram.canvas.sourceTitle'), () => {
       const open = options.openSourceFile;
       if (!open) { options.showSource(); return; }

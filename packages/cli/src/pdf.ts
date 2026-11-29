@@ -55,6 +55,7 @@ export async function openPdfWriter(options: {
       ...(input.marks ? { marks: input.marks } : {}),
       ...(input.options.commit ? { commit: input.options.commit } : {}),
       ...(options.mermaidScript ? { mermaidScript: options.mermaidScript } : {}),
+      ...(input.options.diagramNotes === false ? { diagramNotes: false } : {}),
     });
 
     const page = await browser.newPage({ viewport: { width: 1200, height: 1600 } });

@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  SETTINGS_PATH, TEAM_THEME, TEMPLATE_DOCUMENT, TEMPLATE_REVISION, documentFiles, documentPaths, planScaffold,
+  ICONS_PATH, SETTINGS_PATH, TEAM_THEME, TEMPLATE_DOCUMENT, TEMPLATE_REVISION, documentFiles, documentPaths, planScaffold,
   type Shipped,
 } from '@docpresenter/build';
 import { nameProblem } from '@docpresenter/base';
@@ -98,7 +98,7 @@ export function initCommand(ctx: Context, args: ParsedArgs, root: string, from: 
   const candidates = [
     paths.document, paths.revision, 'docs/assets/.gitkeep', 'shared/glossary.table',
     '.docpresenter/guide.md', ...SPECS.map(spec => `.docpresenter/spec/${spec}`),
-    TEMPLATE_DOCUMENT, TEMPLATE_REVISION, TEAM_THEME, SETTINGS_PATH, 'CLAUDE.md', 'AGENTS.md', '.gitignore',
+    TEMPLATE_DOCUMENT, TEMPLATE_REVISION, TEAM_THEME, SETTINGS_PATH, ICONS_PATH, 'CLAUDE.md', 'AGENTS.md', '.gitignore',
   ];
   const existing = new Map<string, string>();
   for (const path of candidates) {
@@ -118,15 +118,17 @@ export function initCommand(ctx: Context, args: ParsedArgs, root: string, from: 
   }
   const made = files.filter(file => file.mode === 'create').map(file => file.path);
   const appended = files.filter(file => file.mode === 'append').map(file => file.path);
+  const updated = files.filter(file => file.mode === 'replace').map(file => file.path);
   const document = firstDocument && made.includes(plan.document) ? plan.document : undefined;
   if (ctx.json) {
-    console.log(JSON.stringify({ document: document ?? null, number: document ? number : null, made, appended, kept }, null, 2));
+    console.log(JSON.stringify({ document: document ?? null, number: document ? number : null, made, updated, appended, kept }, null, 2));
     return 0;
   }
   for (const path of made) ctx.progress(d('doc.init.made', { path }));
+  for (const path of updated) ctx.progress(d('doc.init.updated', { path }));
   for (const path of appended) ctx.progress(d('doc.init.appended', { path }));
   for (const path of kept) ctx.progress(d('doc.init.kept', { path }));
-  const counts = { made: made.length, appended: appended.length, kept: kept.length };
+  const counts = { made: made.length, updated: updated.length, appended: appended.length, kept: kept.length };
   ctx.say(document === undefined
     ? d('doc.init.doneNoDocument', counts)
     : d('doc.init.done', { ...counts, document, number }));

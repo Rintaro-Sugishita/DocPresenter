@@ -13,7 +13,7 @@
 import {
   DEFAULT_LIBRARY, DEFAULT_PARTS, ICON_LIBRARY, iconParts,
 } from './default-parts.js';
-import { iconSetFor } from './icon-set.js';
+import { themedIconSetFor } from './icon-set.js';
 import { withDisabled } from './states.js';
 import { DiagramParseError, notationOf, parseDiagram } from './parse.js';
 import { DIAGRAM_MESSAGES, dgm } from './messages.js';
@@ -83,9 +83,12 @@ export function partsOf(diagram: DiagramFile, read: PartReader): ReadonlyMap<str
  */
 export function withParts(diagram: DiagramFile, read: PartReader): DiagramFile {
   // The repository's own icons go with the drawing, whichever way it is read.
-  const icons = iconSetFor(read);
+  const themed = themedIconSetFor(read);
   const made = withLibraries(diagram, read);
-  return icons === undefined ? made : { ...made, icons };
+  if (themed === undefined) return made;
+  const icons = new Map([...themed].map(([name, picture]) => [name, picture.light]));
+  const dark = new Map([...themed].flatMap(([name, picture]) => (picture.dark ? [[name, picture.dark] as const] : [])));
+  return { ...made, icons, ...(dark.size > 0 ? { darkIcons: dark } : {}) };
 }
 
 function withLibraries(diagram: DiagramFile, read: PartReader): DiagramFile {

@@ -121,6 +121,8 @@ export interface DrawnShape {
   readonly behind: boolean;
   /** A part's picture, when the shape carries one. */
   readonly picture?: string;
+  /** The preset's adjustments by guide name (`adj1` …), where the default will not do: a callout's tail. */
+  readonly adjust?: readonly (readonly [string, number])[];
 }
 
 export interface DrawnConnector {

@@ -3,11 +3,14 @@
 // Worked out here, away from VS Code, so that a test can run it over a folder
 // held in a map. The command only asks the questions and writes the result.
 //
-// **Nothing the author already has is overwritten.** A file that exists is
-// left alone and named in the report; the files an agent reads its
+// **Nothing the author already has is overwritten**, with one exception: the
+// guide and the format specs under `.docpresenter/` are the extension's own
+// reference, not the team's, and are brought up to date. Any other file that
+// exists is left alone and named in the report; the files an agent reads its
 // instructions from (`CLAUDE.md`, `AGENTS.md`) and `.gitignore` are appended
 // to, once — each checks for what it would add, so running the command again
-// adds nothing.
+// adds nothing. Run again on a folder set up by an older version, it adds
+// what that version did not have.
 
 import { DEFAULT_LOCALE, type Locale } from '@docpresenter/base';
 import { TABLE_LEDGER } from './table-export.js';
@@ -80,6 +83,8 @@ export function documentPaths(folder: string | undefined, name: string): {
 export const TEMPLATE_DOCUMENT = '.docpresenter/templates/document.md';
 export const TEMPLATE_REVISION = '.docpresenter/templates/revision.md';
 export const TEAM_THEME = '.docpresenter/themes/default/theme.css';
+/** Where a repository names its own icons (the diagram package reads it). */
+export const ICONS_PATH = '.docpresenter/icons.yml';
 
 /** The two templates a new document is made from. */
 export interface DocumentTemplates {
@@ -163,9 +168,10 @@ export interface Shipped {
 
 export interface PlannedFile {
   readonly path: string;
-  /** The whole file when it is created, or what is added to its end. */
+  /** The whole file when it is created or replaced, or what is added to its end. */
   readonly text: string;
-  readonly mode: 'create' | 'append';
+  /** `replace`: the shipped guide or a spec, brought up to date. */
+  readonly mode: 'create' | 'append' | 'replace';
 }
 
 export interface ScaffoldPlan {
@@ -191,6 +197,13 @@ export function planScaffold(
     if (existing(path) === undefined) files.push({ path, text, mode: 'create' });
     else kept.push(path);
   };
+  /** The extension's own reference: created, or replaced when it is out of date. */
+  const refresh = (path: string, text: string): void => {
+    const now = existing(path);
+    if (now === undefined) files.push({ path, text, mode: 'create' });
+    else if (now.replace(/\r\n/g, '\n') === text.replace(/\r\n/g, '\n')) kept.push(path);
+    else files.push({ path, text, mode: 'replace' });
+  };
   /** Adds a block to a file, or creates the file with it. */
   const append = (path: string, block: string, already: (text: string) => boolean): void => {
     const now = existing(path);
@@ -212,9 +225,10 @@ export function planScaffold(
   create(history!.path, history!.text);
   create('docs/assets/.gitkeep', '');
   create('shared/glossary.table', glossary(words));
-  create('.docpresenter/guide.md', shipped.guide);
+  refresh('.docpresenter/guide.md', shipped.guide);
   create(SETTINGS_PATH, settingsTemplate(answers.locale ?? DEFAULT_LOCALE));
-  for (const [name, text] of Object.entries(shipped.specs)) create(`.docpresenter/spec/${name}`, text);
+  create(ICONS_PATH, iconsTemplate(answers.locale ?? DEFAULT_LOCALE));
+  for (const [name, text] of Object.entries(shipped.specs)) refresh(`.docpresenter/spec/${name}`, text);
 
   for (const path of ['CLAUDE.md', 'AGENTS.md']) {
     append(path, agentPointer(words), text => text.includes(MARKER));
@@ -412,6 +426,46 @@ function yamlText(value: string): string {
 }
 
 /** The repository's settings as `init` writes them: what the shipped behaviour is, spelled out to change. */
+/**
+ * The project's icon names, empty but for how to write them: a picture in the
+ * repository given a name once, for every drawing to use.
+ */
+export function iconsTemplate(locale: Locale): string {
+  return (locale === 'ja' ? [
+    '# このプロジェクトのアイコン。リポジトリにある画像に名前を付け、図で使う。',
+    '#',
+    '# 書き方: 1 行に 1 つ、「名前: 画像のパス」。',
+    '#   - パスはリポジトリのルートから書く（.png / .jpg / .gif / .webp / .svg）。',
+    '#   - 名前に使えるのは英数字と _ - / . 。',
+    '#',
+    '# 図（.dgm）では、style で icon: 名前 と書くと使える。例:',
+    '#   style {',
+    '#     db { icon: main-db }',
+    '#   }',
+    '# キャンバスの「＋ 部品」にも「このプロジェクトのアイコン」として並ぶ。',
+    '#',
+    '# 例（# を外すと有効になる）:',
+    '# main-db: assets/icons/db.png',
+    '# logo:    assets/logo.svg',
+  ] : [
+    "# This project's icons: pictures in the repository, each given a name for drawings to use.",
+    '#',
+    '# One a line, "name: path to the picture".',
+    "#   - The path is from the repository's root (.png / .jpg / .gif / .webp / .svg).",
+    '#   - A name is letters, digits and _ - / . only.',
+    '#',
+    '# In a drawing (.dgm), write icon: name in its style. For example:',
+    '#   style {',
+    '#     db { icon: main-db }',
+    '#   }',
+    '# They are offered on the canvas under "+ Part", as this project\'s icons.',
+    '#',
+    '# For example (take the # away to use it):',
+    '# main-db: assets/icons/db.png',
+    '# logo:    assets/logo.svg',
+  ]).join('\n') + '\n';
+}
+
 export function settingsTemplate(locale: Locale): string {
   return locale === 'ja' ? [
     '# DocPresenter のリポジトリ全体の設定。この作業場のすべての文書に効く。',

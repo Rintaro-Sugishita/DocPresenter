@@ -4,17 +4,18 @@
 // drawn as plain polygons rather than markers: a marker needs an id, and an id
 // cannot be repeated across the many diagrams of one page.
 
+import { noteOf } from '../note.js';
 import {
   EDGE_LABEL, edgeLabelBox, layOutDiagram, type Box, type EdgeRoute, type ItemMark, type LaidOutDiagram,
 } from '../layout.js';
 import { fontOf, isDisabled, isHidden } from '../states.js';
-import { lineHeightFor } from '../layout.js';
+import { ANNOTATION, lineHeightFor, type Annotation } from '../layout.js';
 import { lineText, type TextLine } from '../inline.js';
 import { textWidth } from '../text.js';
-import type { DiagramFile, Item, Node, Point, ShapeKind } from '../model.js';
+import { isFramelessGroup, type DiagramFile, type Item, type Node, type Point, type ShapeKind } from '../model.js';
 import { DEFAULT_LOCALE, escapeAttr, escapeHtml, type Locale } from '@docpresenter/base';
 import { isIconPath, stencilArt, textPlace } from './stencil.js';
-import { iconPicture } from '../icon-set.js';
+import { darkIconPicture, iconPicture } from '../icon-set.js';
 import { isListing, listingArt } from './listing.js';
 import { TABLE_PICTURE, type TableRules } from '../arrange.js';
 import { members, scrollsAcross, scrollsDown, shownPage, tabPages, SCROLL_BAR, TAB_STRIP } from '../arrange.js';
@@ -46,8 +47,10 @@ export function renderDiagram(
    * be seen to be picked. A document leaves them out.
    */
   hidden = false,
+  /** The drawing laid out already, by a caller that laid it out its own way (an editor's room on the left). */
+  laidOut?: LaidOutDiagram,
 ): string {
-  const laid = layOutDiagram(diagram, locale);
+  const laid = laidOut ?? layOutDiagram(diagram, locale);
   const byId = new Map(diagram.nodes.map(n => [n.id, n]));
   const tables = new Map(laid.tables.map(table => [table.container, table]));
 
@@ -70,11 +73,7 @@ export function renderDiagram(
     const box = laid.boxes.get(id);
     if (!node || !box) continue;
     if (unseen.has(id) && !hidden) continue;
-    const target = node.target === undefined ? undefined : laid.boxes.get(node.target);
-    // A balloon pointing at a shape nobody draws points at nothing.
-    if (node.target !== undefined && unseen.has(node.target) && !unseen.has(id)) unseen.add(id);
-    if (unseen.has(id) && !hidden) continue;
-    const drawn = renderNode(node, box, diagram, url, marks, tables.get(id), target);
+    const drawn = renderNode(node, box, diagram, url, marks, tables.get(id));
     (box.z < 0 ? behind : front).push(unseen.has(id) ? drawn.replace('class="dp-node', 'class="dp-unseen dp-node') : drawn);
   }
 
@@ -106,17 +105,55 @@ export function renderDiagram(
     text => `<!-- ${escapeHtml(text).replace(/-->/g, '')} -->`,
   );
 
+  // A swim's rows, lightly ruled across its lanes: a step is read along its
+  // row. A step is there to arrange by, not a thing of the drawing as a lane
+  // is, so its rule is the lanes' colour, faint and finely dotted.
+  const ruled = laid.cells
+    ? laid.cells.rows.slice(1).map(row => {
+      const left = laid.cells!.columns[0]?.start ?? 0;
+      const right = laid.cells!.columns[laid.cells!.columns.length - 1]?.end ?? left;
+      return `<line class="dp-swim-row" x1="${n(left)}" y1="${n(row.start)}" x2="${n(right)}" y2="${n(row.start)}"`
+        + ` style="stroke: var(--dp-row-line, #b6bcc5); stroke-opacity: 0.35; stroke-dasharray: 2 4; stroke-width: 1"/>`;
+    })
+    : [];
   return [
     `<svg class="dp-diagram" data-mode="${diagram.mode}"`
       + ` viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" height="${laid.height}"`
       + ` xmlns="http://www.w3.org/2000/svg" role="img">`,
     ...warnings,
     ...behind,
+    ...ruled,
     ...edges,
     ...front,
     ...laid.marks.map(renderMark),
+    // The notes go over everything, as a sticky note on a printout would.
+    ...laid.annotations
+      .filter(one => !unseen.has(one.id))
+      .map(one => renderAnnotation(one, laid.boxes.get(one.id))),
     '</svg>',
   ].join('\n');
+}
+
+/**
+ * A shape's note in its balloon, the tail reaching the shape. Coloured here
+ * rather than by the theme, as the item marks are: a workspace's own copy of
+ * the theme was made before notes existed. Named by the shape it is about, so
+ * a page can show or hide every note at once (`.dp-annotations-off`).
+ */
+function renderAnnotation(note: Annotation, target: Box | undefined): string {
+  const { box } = note;
+  const { lineHeight, padding, fontSize } = ANNOTATION;
+  const outline = target
+    ? `<path d="${balloonPath(box, target)}"`
+    : `<rect x="${n(box.x)}" y="${n(box.y)}" width="${n(box.width)}" height="${n(box.height)}" rx="6"`;
+  const spans = box.lines.map((line, i) =>
+    `<tspan x="${n(box.x + padding)}" y="${n(box.y + padding + lineHeight / 2 + i * lineHeight - 1)}">${runs(line)}</tspan>`).join('');
+  return `<g class="dp-annotation" data-annotation="${escapeAttr(note.id)}">`
+    // Through variables, so a dark screen can quieten them (base/view/dark.ts);
+    // anything else — a page, a PDF, an SVG file — gets the light ones.
+    + `${outline} style="fill: var(--dp-note-fill, #fff8d6); stroke: var(--dp-note-line, #c9a227); stroke-width: 1"/>`
+    + `<text class="dp-annotation-text" dominant-baseline="central"`
+    + ` style="font-size: ${fontSize}px; fill: var(--dp-note-ink, #4a3b00)">${spans}</text></g>`;
 }
 
 /**
@@ -162,7 +199,7 @@ export function diagramDiagnostics(diagram: DiagramFile, locale: Locale = DEFAUL
 
 function renderNode(
   node: Node, box: Box, diagram: DiagramFile, url?: (path: string) => string,
-  marks?: DiagramMarks, table?: TableRules, target?: Box,
+  marks?: DiagramMarks, table?: TableRules,
 ): string {
   const icon = diagram.style.get(node.id)?.get('icon');
   const classes = [
@@ -177,14 +214,20 @@ function renderNode(
   // A part is a picture, so no outline is drawn around it. Where its words go
   // is the picture's own business: under it for a thing with a name, inside it
   // for a control that holds a value, nowhere for a scrollbar.
-  const shape = icon
-    ? (table && icon === TABLE_PICTURE ? tableArt(box, table) : picture(iconPicture(diagram, icon) ?? icon, box, url, node.items))
-    : node.shape === 'callout' && target
-      ? `<path d="${balloonPath(box, target)}"/>`
-      : shapeElement(node.shape, box, lineLook(diagram.style.get(node.id)));
+  // A group an editor made to put shapes side by side at a step has no
+  // label and draws no frame: only an unseen plate, for it to be pressed.
+  const frameless = isFramelessGroup(node);
+  if (frameless) classes.push('dp-group-bare');
+  const shape = frameless
+    ? `<rect class="dp-hit" x="${n(box.x)}" y="${n(box.y)}" width="${n(box.width)}" height="${n(box.height)}"`
+      + ` style="fill: none; stroke: none" pointer-events="all"/>`
+    : icon
+    ? (table && icon === TABLE_PICTURE ? tableArt(box, table)
+      : picture(iconPicture(diagram, icon) ?? icon, box, url, node.items, darkIconPicture(diagram, icon)))
+    : shapeElement(node.shape, box, lineLook(diagram.style.get(node.id)));
   const place = textPlace(icon);
   const text = node.shape === 'group'
-    ? groupLabel(box)
+    ? (frameless ? '' : groupLabel(box))
     : place === 'none' || node.shape === 'line' || tabPages(diagram).has(node.id)
       ? ''
       : label(withoutButton(box, icon), diagram.style.get(node.id)?.get('align'), node.shape, place === 'under', fontOf(diagram.style.get(node.id)));
@@ -202,8 +245,12 @@ function renderNode(
       // would otherwise draw it.
       + ` style="fill: none; stroke: none" pointer-events="all"/>`
     : '';
+  // The note is said on the shape as well, so a pointer resting on it reads
+  // the note while the balloons are hidden.
+  const note = noteOf(diagram.style.get(node.id));
+  const tip = note === undefined ? '' : `<title>${escapeHtml(note.replace(/\\n/g, '\n'))}</title>`;
   return `<g class="${escapeAttr(classes.join(' '))}" data-node="${escapeAttr(node.id)}"${style}>`
-    + `${plate}${shape}${furniture(node, box, diagram, table)}${text}</g>`;
+    + `${tip}${plate}${shape}${furniture(node, box, diagram, table)}${text}</g>`;
 }
 
 /**
@@ -393,7 +440,7 @@ function artSize(box: Box): number {
  * pictures shipped with the tool.
  */
 function picture(
-  icon: string, box: Box, url?: (path: string) => string, items: readonly Item[] = [],
+  icon: string, box: Box, url?: (path: string) => string, items: readonly Item[] = [], dark?: string,
 ): string {
   // Three pictures are drawn from what the shape holds rather than from fixed
   // artwork: a tree with twenty rows is not the same drawing as one with four.
@@ -416,9 +463,15 @@ function picture(
   }
 
   if (isIconPath(icon)) {
-    const href = url ? url(icon) : icon;
-    return `<image class="dp-part-image" href="${escapeAttr(href)}" x="${n(x)}" y="${n(y)}"`
-      + ` width="${n(size)}" height="${n(size)}" preserveAspectRatio="xMidYMid meet"/>`;
+    const image = (path: string, classes: string, more = ''): string =>
+      `<image class="${classes}" href="${escapeAttr(url ? url(path) : path)}" x="${n(x)}" y="${n(y)}"`
+      + ` width="${n(size)}" height="${n(size)}" preserveAspectRatio="xMidYMid meet"${more}/>`;
+    if (dark === undefined) return image(icon, 'dp-part-image');
+    // Both go in; the dark one is shown only on a dark screen (base/view/dark.ts).
+    // Hidden in its own attribute, so a page or a file that knows nothing of
+    // the dark screen shows the light one alone.
+    return image(icon, 'dp-part-image dp-part-image-light')
+      + image(dark, 'dp-part-image dp-part-image-dark', ' style="display: none"');
   }
   const part = stencilArt(icon);
   if (!part) {

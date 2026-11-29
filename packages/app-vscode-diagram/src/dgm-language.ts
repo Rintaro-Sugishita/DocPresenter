@@ -6,7 +6,7 @@
 // and @docpresenter/diagram decides what fits where; this only reads files and
 // hands its answers to the editor.
 
-import { completeDiagram, ICON_SET_FILE, parseDiagram, partsOf, type Completion, type CompletionContext, type Part } from '@docpresenter/diagram';
+import { completeDiagram, ICON_SET_FILE, parseDiagram, readIconSet, partsOf, type Completion, type CompletionContext, type Part } from '@docpresenter/diagram';
 import * as vscode from 'vscode';
 import { hostLocale } from './l10n.js';
 
@@ -55,8 +55,12 @@ export async function suggest(
   // (the parts) and inside a `use` line's quotes (the libraries).
   const parts = found.some(one => one.kind === 'shape') ? await reachableParts(document.uri, text) : undefined;
   const libraries = found.some(one => one.kind === 'library') ? await librariesFor(document.uri) : undefined;
-  if (parts || libraries) {
-    const more: CompletionContext = { locale, ...(parts && { parts }), ...(libraries && { libraries }) };
+  // The project's icons, for an `icon:` value: read only when a value is asked for.
+  const icons = found.some(one => one.kind === 'value') ? await projectIcons(document.uri) : undefined;
+  if (parts || libraries || icons) {
+    const more: CompletionContext = {
+      locale, ...(parts && { parts }), ...(libraries && { libraries }), ...(icons && { icons }),
+    };
     found = completeDiagram(text, position.line, position.character, more);
   }
   return found.map(one => item(one, position));
@@ -73,6 +77,7 @@ function item(one: Completion, position: vscode.Position): vscode.CompletionItem
   made.range = new vscode.Range(new vscode.Position(position.line, one.from), position);
   if (one.sort !== undefined) made.sortText = one.sort;
   if (one.filter !== undefined) made.filterText = one.filter;
+  if (one.preselect) made.preselect = true;
   if (one.again) made.command = { title: '', command: 'editor.action.triggerSuggest' };
   return made;
 }
@@ -134,6 +139,16 @@ export async function librariesUsed(uri: vscode.Uri, text: string): Promise<Map<
     waiting.push(...usesOf(source));
   }
   return files;
+}
+
+/** The repository's icon names, each with its picture's path from the repository's root. */
+async function projectIcons(uri: vscode.Uri): Promise<ReadonlyMap<string, string> | undefined> {
+  const root = vscode.workspace.getWorkspaceFolder(uri)?.uri;
+  if (root === undefined) return undefined;
+  const text = await readText(vscode.Uri.joinPath(root, ...ICON_SET_FILE.split('/')));
+  if (text === undefined) return undefined;
+  const icons = readIconSet(text);
+  return icons.size > 0 ? icons : undefined;
 }
 
 /** The table an `items` line names, as written. */

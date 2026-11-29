@@ -222,7 +222,7 @@ describe('init と new', () => {
     // 二度目は何も書かず、そのままと言う。文書がもうあるので、題名が無くても最初の文書は作らない。
     const again = await runFrom(from, 'init');
     expect(again.code).toBe(0);
-    expect(again.said).toContain('作成 0 件、追記 0 件');
+    expect(again.said).toContain('作成 0 件、更新 0 件、追記 0 件');
     expect(again.said).toContain('最初の文書は作っていません');
 
     const made = await run('new', 'doc', join(dir, 'docs/order/design'), '--title', '注文', '--series', 'SD-ORD-');

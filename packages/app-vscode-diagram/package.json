@@ -2,7 +2,7 @@
   "name": "docpresenter-diagram",
   "displayName": "DocPresenter Diagram",
   "description": "%extension.description%",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "publisher": "rintaro-sugishita",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
@@ -17,7 +17,7 @@
     "作図", "図", "フローチャート", "構成図", "画面設計", "状態遷移図"
   ],
   "main": "./media/extension.cjs",
-  "activationEvents": ["onLanguage:dgm"],
+  "activationEvents": ["onLanguage:dgm", "workspaceContains:**/.docpresenter/icons.yml"],
   "contributes": {
     "languages": [
       {

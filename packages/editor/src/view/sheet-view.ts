@@ -185,6 +185,8 @@ export interface SheetView {
 export function mountSheetView(options: SheetViewOptions): SheetView {
   const { root, render } = options;
   let source = options.source;
+  /** The drawings whose notes are hidden, by path. */
+  const notesHidden = new Set<string>();
   let active = 1;
   let continuous = false;
   let dragging: number | undefined;
@@ -767,6 +769,38 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     const tools = element('span', 'dp-figure-tools');
     tools.append(button, remove);
     figure.prepend(tools);
+  }
+
+  /**
+   * A drawing with notes gets a switch for them: shown, or hidden with the
+   * note still read from a shape the pointer rests on. Kept per drawing
+   * while the document is open, as its zoom is.
+   */
+  function addNotesSwitch(figure: HTMLElement): void {
+    if (!figure.querySelector('.dp-annotation')) return;
+    const key = figure.dataset['path'] ?? '';
+    const button = element('button', 'dp-figure-names dp-figure-notes') as HTMLButtonElement;
+    button.type = 'button';
+    button.textContent = t('editor.figure.notes');
+    button.title = t('editor.figure.notesTitle');
+    const show = (): void => {
+      const hidden = notesHidden.has(key);
+      figure.classList.toggle('dp-annotations-off', hidden);
+      button.setAttribute('aria-pressed', String(!hidden));
+    };
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (notesHidden.has(key)) notesHidden.delete(key); else notesHidden.add(key);
+      show();
+    });
+    show();
+    let tools = figure.querySelector<HTMLElement>(':scope > .dp-figure-tools');
+    if (!tools) {
+      tools = element('span', 'dp-figure-tools');
+      figure.prepend(tools);
+    }
+    tools.prepend(button);
   }
 
   /**
@@ -1703,7 +1737,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     if (also && alsoWritten !== undefined) options.onChange?.(said.also ?? also, alsoWritten);
 
     try {
-      active = Math.max(1, Math.min(select, sheets().length));
+      active = Math.max(1, select);
       draw();
     } catch (error) {
       source = previous;
@@ -1859,6 +1893,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     for (const section of sections) addInsertTargets(section);
     for (const figure of page.querySelectorAll<HTMLElement>('.dp-figure')) addImportTarget(figure);
     for (const figure of page.querySelectorAll<HTMLElement>('.dp-figure')) addNamesButton(figure);
+    for (const figure of page.querySelectorAll<HTMLElement>('.dp-figure')) addNotesSwitch(figure);
     for (const block of page.querySelectorAll<HTMLElement>('.dp-mermaid')) addMermaidSwitch(block);
     for (const block of page.querySelectorAll<HTMLElement>('.dp-code')) addCopyButton(block);
     for (const figure of page.querySelectorAll<HTMLElement>('.dp-figure')) addZoom(figure);
@@ -1888,6 +1923,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       else picture = undefined;
     }
 
+    active = Math.min(active, sections.length || 1);
     drawTabs(sections.map((section, i) => ({
       title: section.dataset['title'] ?? t('editor.sheet.untitled', { index: i + 1 }),
       empty: section.textContent?.trim() === '',
@@ -1916,31 +1952,57 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     else pane.scrollTop = 0;
   }
 
+  /**
+   * Whether the preview shows the cover on a page of its own, apart from the
+   * rest of the first sheet: then there is one tab more than there are
+   * sheets, and both of the first two tabs are the first sheet.
+   */
+  function coverApart(): boolean {
+    return sections[1]?.dataset['afterCover'] === 'true';
+  }
+  /** The sheet a tab shows. */
+  function sheetOfTab(tab: number): number {
+    return coverApart() && tab >= 2 ? tab - 1 : tab;
+  }
+  /** The tab that shows a sheet: its first, when the cover is apart. */
+  function tabOfSheet(sheet: number): number {
+    return coverApart() && sheet >= 2 ? sheet + 1 : sheet;
+  }
+
   function drawTabs(labels: readonly { title: string; empty: boolean }[]): void {
     tabbar.replaceChildren();
     tabs = [];
 
     labels.forEach((label, i) => {
       const index = i + 1;
+      const sheet = sheetOfTab(index);
+      // The cover and the page after it are one sheet: moving or closing
+      // either would take the other with it, so neither is offered.
+      const fixed = coverApart() && sheet === 1;
       const tab = element('button', 'dp-tab') as HTMLButtonElement;
       tab.type = 'button';
       tab.setAttribute('role', 'tab');
       tab.dataset['index'] = String(index);
       if (label.empty) tab.dataset['empty'] = 'true';
-      tab.draggable = true;
+      tab.draggable = !fixed;
+      if (sections[i]?.dataset['cover'] === 'true') tab.dataset['cover'] = 'true';
       tab.append(owner.createTextNode(label.title));
 
       tab.addEventListener('click', () => select(index));
-      tab.addEventListener('dblclick', () => { if (!readOnly) beginRename(tab, index, label.title); });
+      // The page after the cover is named by its `##`, which renaming the
+      // sheet would not touch: the sheet's name is its `#`, on the cover's tab.
+      tab.addEventListener('dblclick', () => {
+        if (!readOnly && !(fixed && index === 2)) beginRename(tab, sheet, label.title);
+      });
       tab.addEventListener('dragstart', event => {
-        if (readOnly) { event.preventDefault(); return; }
-        dragging = index;
-        event.dataTransfer?.setData('text/plain', String(index));
+        if (readOnly || fixed) { event.preventDefault(); return; }
+        dragging = sheet;
+        event.dataTransfer?.setData('text/plain', String(sheet));
       });
       tab.addEventListener('dragover', event => {
         event.preventDefault();
-        if (dragging === undefined || dragging === index) return;
-        tab.classList.add(dragging < index ? 'dp-drop-after' : 'dp-drop-before');
+        if (dragging === undefined || dragging === sheet || fixed) return;
+        tab.classList.add(dragging < sheet ? 'dp-drop-after' : 'dp-drop-before');
       });
       tab.addEventListener('dragleave', () => {
         tab.classList.remove('dp-drop-before', 'dp-drop-after');
@@ -1949,11 +2011,11 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         event.preventDefault();
         const from = dragging;
         dragging = undefined;
-        if (from === undefined || from === index) return;
-        commit(() => moveSheet(parseDocument(source), source, from, index), index);
+        if (from === undefined || from === sheet || fixed) return;
+        commit(() => moveSheet(parseDocument(source), source, from, sheet), tabOfSheet(sheet));
       });
 
-      if (labels.length > 1) {
+      if (labels.length > 1 && !fixed) {
         const close = element('button', 'dp-tab-close') as HTMLButtonElement;
         close.type = 'button';
         close.textContent = '×';
@@ -1961,7 +2023,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         close.addEventListener('click', event => {
           event.stopPropagation();
           if (readOnly) return;
-          commit(() => removeSheet(parseDocument(source), source, index), Math.max(1, index - 1));
+          commit(() => removeSheet(parseDocument(source), source, sheet), tabOfSheet(Math.max(1, sheet - 1)));
         });
         tab.append(close);
       }
@@ -1975,8 +2037,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     add.title = t('editor.sheet.addTitle');
     add.addEventListener('click', () => {
       if (readOnly) return;
-      const last = labels.length;
-      commit(() => insertSheet(parseDocument(source), source, last), last + 1);
+      const last = sheets().length;
+      commit(() => insertSheet(parseDocument(source), source, last), tabOfSheet(last + 1));
     });
     tabbar.append(add, element('div', 'dp-tabbar-spacer'));
 
@@ -2064,7 +2126,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       const name = input.value.trim();
       tab.style.width = '';
       if (!accept || name === '' || name === title) { draw(); return; }
-      commit(() => renameSheet(parseDocument(source), source, index, name, path => options.readResource?.(path)), index);
+      commit(() => renameSheet(parseDocument(source), source, index, name, path => options.readResource?.(path)), tabOfSheet(index));
     };
     input.addEventListener('blur', () => finish(true));
     input.addEventListener('keydown', event => {

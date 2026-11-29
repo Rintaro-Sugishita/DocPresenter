@@ -1,5 +1,6 @@
-// A new diagram: its kind asked first — `flow`, laid out from its arrows, or
-// `free`, drawn where the shapes are put — then where it goes and its name.
+// A new diagram: its kind asked first — `flow`, laid out from its arrows,
+// `swim`, the same in lanes, or `free`, drawn where the shapes are put — then
+// where it goes and its name.
 //
 // A diagram usually belongs to one document, so the folders offered first are
 // the documents' own (`docs/auth-design/` beside `docs/auth-design.md`), then
@@ -30,6 +31,7 @@ export async function newDiagram(target?: vscode.Uri): Promise<void> {
   type KindItem = vscode.QuickPickItem & { layout: DiagramKind | 'screen' };
   const kinds: KindItem[] = [
     { label: t('vscode.newDiagram.flow'), detail: t('vscode.newDiagram.flowDetail'), layout: 'flow' },
+    { label: t('vscode.newDiagram.swim'), detail: t('vscode.newDiagram.swimDetail'), layout: 'swim' },
     { label: t('vscode.newDiagram.free'), detail: t('vscode.newDiagram.freeDetail'), layout: 'free' },
     { label: t('vscode.newDiagram.screen'), detail: t('vscode.newDiagram.screenDetail'), layout: 'screen' },
   ];

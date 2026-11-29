@@ -27,30 +27,21 @@ export const EDITOR_STYLE = `
   padding: var(--page-margin-top, 20mm) var(--page-margin-right, 18mm)
     var(--page-margin-bottom, 18mm) max(var(--page-margin-left, 18mm), 5.5em);
 }
-/* The cover, as it will be printed: the title part of the first sheet,
-   centred and given the height of a page of its own, its fields under it, and
-   where its page ends marked as a page break is. */
-.dp-sheet > :has(~ .dp-cover-end) { text-align: center; }
-.dp-sheet > :first-child:has(~ .dp-cover-end) { margin-top: 12vh; }
-.dp-page[data-paper] .dp-sheet > :first-child:has(~ .dp-cover-end) { margin-top: 55mm; }
+/* The cover, as it will be printed: from the document's # to just before its
+   first ##, a page of its own, centred, its fields under the title. */
+.dp-cover-sheet { text-align: center; }
+.dp-cover-sheet > :first-child { margin-top: 12vh; }
+.dp-page[data-paper] .dp-cover-sheet > :first-child { margin-top: 55mm; }
+.dp-editor-pane:not(.dp-continuous) > .dp-page:not([data-paper]) .dp-cover-sheet:not([hidden]) { min-height: 80vh; }
 .dp-cover-preview-fields {
   display: grid; grid-template-columns: max-content 1fr; gap: 0; width: 62%;
-  margin: 18vh 0 0 auto; font-size: 0.9em;
+  margin: 18vh 0 0 auto; font-size: 0.9em; text-align: left;
   border-top: 2px solid #3a4048;
 }
 .dp-cover-preview-fields dt, .dp-cover-preview-fields dd {
   margin: 0; padding: 0.45em 0.8em; border-bottom: 1px solid #d3d7dd;
 }
 .dp-cover-preview-fields dt { background: #f4f5f7; color: #5a6270; }
-.dp-sheet > .dp-cover-preview-fields { text-align: left; }
-.dp-cover-end {
-  border-top: 1px dashed #c3c8d0; margin: 2.5em 0; position: relative; height: 0;
-}
-.dp-cover-end::after {
-  content: attr(aria-label);
-  position: absolute; right: 0; top: -0.75em; background: #fff; padding: 0 0.5em;
-  font-size: 0.7em; color: #98a0ab; font-family: system-ui, sans-serif;
-}
 .dp-editor-pane:not(.dp-continuous) > .dp-page[data-paper] .dp-sheet:not([hidden]) {
   min-height: calc(var(--page-height) - var(--page-margin-top, 20mm) - var(--page-margin-bottom, 18mm));
 }
@@ -203,6 +194,7 @@ export const EDITOR_STYLE = `
 /* A figure's names: its file, its caption, its label. The button shows on the
    figure the pointer is over; the form is laid over the editor. */
 .dp-figure { position: relative; }
+.dp-annotations-off .dp-annotation { display: none; }
 .dp-figure-tools {
   position: absolute; top: 4px; right: 4px; z-index: 3; display: flex; gap: 4px;
   opacity: 0; transition: opacity 0.12s;
@@ -219,6 +211,7 @@ export const EDITOR_STYLE = `
   background: #fff; border: 1px solid #c9ced6; border-radius: 3px; padding: 2px 8px;
 }
 .dp-figure-names:hover { border-color: #1f5fa8; color: #1f5fa8; }
+.dp-figure-notes[aria-pressed="true"] { background: #fff8d6; border-color: #c9a227; }
 .dp-figure-delete:hover { border-color: #b3261e; color: #b3261e; }
 .dp-figure-names:focus-visible, .dp-figure-delete:focus-visible { outline: 2px solid #1f5fa8; outline-offset: 1px; }
 .dp-names-backdrop {

@@ -17,6 +17,10 @@ export const DIAGRAM_STYLE = `
    of a press either. It keeps its room (an empty row of a stack); picked from
    the source or the item table, only the selection's outline shows where. */
 .dp-canvas-stage .dp-unseen { opacity: 0; pointer-events: none; }
+/* The notes, hidden all at once; a shape's own tooltip still reads its note. */
+.dp-annotations-off .dp-annotation { display: none; }
+.dp-canvas-stage .dp-annotation { cursor: default; }
+.dp-canvas-note { background: #fff8d6 !important; border: 1px solid #c9a227 !important; font-size: 12px !important; }
 .dp-canvas-stage .dp-unseen * { pointer-events: none !important; }
 .dp-canvas-copying, .dp-canvas-copying * { cursor: copy !important; }
 .dp-canvas-bar {
@@ -58,6 +62,22 @@ export const DIAGRAM_STYLE = `
 .dp-canvas-liners .dp-canvas-icon:nth-child(5) { margin-left: 7px; }
 .dp-canvas-liners[hidden] { display: none; }
 .dp-canvas-on { background: #dce6f2; border-color: #9cb4d0; }
+.dp-canvas-view { position: relative; }
+.dp-canvas-banding .dp-canvas-stage, .dp-canvas-banding .dp-canvas-stage [data-node] { cursor: crosshair; }
+.dp-canvas-band-button.dp-canvas-on { background: #1f5fa8; border-color: #1f5fa8; color: #fff; }
+.dp-canvas-band-badge {
+  position: absolute; top: 8px; left: 8px; z-index: 5; pointer-events: none;
+  padding: 3px 10px; border-radius: 12px; font-size: 12px;
+  background: #1f5fa8; color: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.dp-canvas-band-badge[hidden] { display: none; }
+.dp-canvas-step { cursor: pointer; }
+.dp-canvas-step-plate { fill: #f0f2f5; stroke: #b6bcc5; stroke-width: 1; }
+.dp-canvas-step:hover .dp-canvas-step-plate { fill: #dce6f2; stroke: #9cb4d0; }
+.dp-canvas-step-number { fill: #5b636e; font-size: 11px; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.dp-canvas-step.dp-canvas-step-on .dp-canvas-step-plate { fill: #1f5fa8; stroke: #1f5fa8; }
+.dp-canvas-step-on .dp-canvas-step-number { fill: #fff; }
+.dp-canvas-steps-picked { fill: rgba(31, 95, 168, 0.08); stroke: #1f5fa8; stroke-opacity: 0.5; stroke-dasharray: 4 3; pointer-events: none; }
 /* 一覧の行のボタン。行が選ばれているときだけ出る。 */
 .dp-canvas-rows { display: inline-flex; gap: 1px; align-items: center; }
 /* 深さの 2 つと状態の 2 つは別のことを決めるので、間を空ける。 */
@@ -83,6 +103,10 @@ export const DIAGRAM_STYLE = `
 .dp-canvas-row-text { text-align: left; min-width: 2em; }
 .dp-canvas-stage:focus-visible { box-shadow: 0 0 0 2px #cfe0f5; }
 .dp-canvas-stage [data-node] { cursor: move; }
+.dp-canvas-cell { fill: rgba(31, 95, 168, 0.08); stroke: #1f5fa8; stroke-dasharray: 5 3; stroke-width: 1.5; pointer-events: none; }
+/* A group a swim made to put shapes side by side has no frame; pointed at, it
+   shows where it is, faintly. */
+.dp-group-bare:hover > rect.dp-hit { stroke: #b6bcc5 !important; stroke-opacity: 0.8; stroke-dasharray: 3 3 !important; }
 .dp-canvas-outline {
   fill: rgba(31, 95, 168, 0.12); stroke: #1f5fa8; stroke-width: 1.5; pointer-events: none;
 }

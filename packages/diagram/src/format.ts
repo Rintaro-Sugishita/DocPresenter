@@ -18,13 +18,13 @@
 // would change the picture is not taken — the lines keep the order they had —
 // and a text that cannot be proven the same is not written at all.
 
-import { byteLength, padToWidth, displayWidth, type Phrase } from '@docpresenter/base';
+import { byteLength, padToWidth, displayWidth, sliceBytes, type Phrase } from '@docpresenter/base';
 import { containerOf, members } from './arrange.js';
 import { layOutDiagram } from './layout.js';
 import { dgm } from './messages.js';
-import type { Bend, Callout, Container, DiagramFile, Edge, Node, Part, Placement, Sizing } from './model.js';
+import type { Bend, Callout, Container, DiagramFile, Edge, Node, Part, Placement, Sizing, SwimLane } from './model.js';
 import { parseDiagram } from './parse.js';
-import { calloutLine } from './edits.js';
+import { splitDeclarations, STYLE_RULE_LINE } from './note.js';
 import { withParts, type PartReader } from './parts.js';
 
 export interface FormattedDiagram {
@@ -76,7 +76,7 @@ const BODY = new Set(['free', 'flow', 'swim', 'overlay']);
 const DIRECTION = /^(TB|TD|BT|LR|RL)$/;
 /** Declarations in the order the spec lists them; anything else follows by name. */
 const PROPERTY_ORDER = ['fill', 'line', 'color', 'align', 'icon'];
-const STYLE_RULE = /^([A-Za-z0-9_぀-鿿]+)\s*\{([^}]*)\}\s*$/;
+const STYLE_RULE = STYLE_RULE_LINE;
 const STYLE_THEME = /^theme\s*:\s*(\S+)\s*$/;
 const ITEMS_HEAD = /^\S+\s+([A-Za-z0-9_-]+):\s*\{/;
 const PART_STYLE = /\{([^}]*)\}/;
@@ -125,7 +125,7 @@ export function formatDiagram(source: string, read?: PartReader): FormattedDiagr
     : [{ nodes: 'canonical', edges: 'canonical', order: arrows }];
 
   for (const plan of plans) {
-    const text = write(file, lines, top, pieces, plan.order, plan).join(eol) + eol;
+    const text = write(file, lines, top, pieces, plan.order, plan, source).join(eol) + eol;
     let again: DiagramFile;
     try {
       again = parseDiagram(text);
@@ -224,8 +224,8 @@ interface Pieces {
   readonly style: Piece<StyleEntry>[];
   readonly parts: Piece<Part>[];
   readonly callouts: Piece<Callout>[];
-  /** Comments just before the closing brace of a block lane, by the lane's id. */
-  readonly laneTrailing: ReadonlyMap<string, readonly string[]>;
+  /** A swim's lanes, each a block from `lane` to its `}`. */
+  readonly lanes: Piece<SwimLane>[];
   /** Comments after the last entity of each kind of section. */
   readonly trailing: ReadonlyMap<string, readonly string[]>;
 }
@@ -254,11 +254,9 @@ function collectPieces(
     const last = endAt.get(span.end);
     if (first !== undefined && last !== undefined) found.set(first, { kind, value, last });
   };
-  for (const node of file.nodes) {
-    add('node', node, node.span);
-    // A block lane's closing brace is a line of its own, but no entity.
-    if (node.close) add('laneEnd', node, node.close);
-  }
+  for (const node of file.nodes) add('node', node, node.span);
+  // A swim's lane is written as one block: what it holds is part of it.
+  for (const lane of file.grid?.lanes ?? []) add('lane', lane, lane.span);
   for (const edge of file.edges) add('edge', edge, edge.span);
   for (const [id, pin] of file.layout) add('pin', { id, pin }, pin.span);
   for (const [id, size] of file.sizes ?? []) add('size', { id, size }, size.span);
@@ -270,9 +268,8 @@ function collectPieces(
 
   const out: Pieces = {
     nodes: [], edges: [], body: [], pins: [], sizes: [], bends: [], routes: [], containers: [], style: [], parts: [], callouts: [],
-    laneTrailing: new Map(), trailing: new Map(),
+    lanes: [], trailing: new Map(),
   };
-  const laneTrailing = out.laneTrailing as Map<string, string[]>;
   const trailing = out.trailing as Map<string, string[]>;
 
   for (const section of sections) {
@@ -299,11 +296,6 @@ function collectPieces(
         if (text.startsWith('#')) { pending.push(text); continue; }
         return i;
       }
-      if (entity.kind === 'laneEnd') {
-        laneTrailing.set((entity.value as Node).id, pending);
-        pending = [];
-        continue;
-      }
       const piece = { value: entity.value as never, first: i, last: entity.last, leading: pending };
       pending = [];
       i = entity.last;
@@ -317,6 +309,7 @@ function collectPieces(
         case 'container': out.containers.push(piece); break;
         case 'part': out.parts.push(piece); break;
         case 'callout': out.callouts.push(piece); break;
+        case 'lane': out.lanes.push(piece); out.body.push(piece); break;
       }
     }
     trailing.set(group, [...(trailing.get(group) ?? []), ...pending]);
@@ -545,7 +538,7 @@ interface BodyPlan {
 /** The whole file, as lines without their line breaks. */
 function write(
   file: DiagramFile, lines: readonly Line[], top: Top, pieces: Pieces,
-  order: ReadonlyMap<string, number>, plan: BodyPlan,
+  order: ReadonlyMap<string, number>, plan: BodyPlan, source: string,
 ): string[] {
   const out: string[] = [];
   const gap = (): void => {
@@ -589,7 +582,7 @@ function write(
     section(`overlay "${file.image}"`, body.leading, [writeCallouts(pieces.callouts)],
       pieces.trailing.get('body') ?? []);
   } else if (body) {
-    section(bodyHead(file, body.header), body.leading, writeBody(file, lines, pieces, order, plan),
+    section(bodyHead(file, body.header), body.leading, writeBody(file, lines, pieces, order, plan, source),
       pieces.trailing.get('body') ?? []);
   }
   section(named('layout', headerOf('layout')), leadingOf(['layout']), writeLayout(file, lines, pieces, order),
@@ -636,21 +629,14 @@ function parseHeaderDirection(header: string): string | undefined {
 
 function writeBody(
   file: DiagramFile, lines: readonly Line[], pieces: Pieces,
-  order: ReadonlyMap<string, number>, plan: BodyPlan,
+  order: ReadonlyMap<string, number>, plan: BodyPlan, source: string,
 ): (readonly Written[])[] {
-  // What a block lane holds is written inside it, not among the rest.
-  const held = new Set(file.nodes.filter(node => node.close).flatMap(node => node.children));
-  const outside = pieces.nodes.filter(one => !held.has(one.value.id));
-  const shapes = outside.filter(one => one.value.shape !== 'group');
-  const groups = outside.filter(one => one.value.shape === 'group' && !one.value.lane);
-  // A swim's lanes come first, in the order written: that order is the order
-  // of the bands, so it is the author's to decide, not the formatter's.
-  const lanes = outside.filter(one => one.value.lane);
+  // A swim's lanes are written in their block, and a shape written in a cell
+  // in its row: neither is a line of the body of its own.
+  const shapes = pieces.nodes.filter(one => one.value.shape !== 'group' && !one.value.inCell);
+  const groups = pieces.nodes.filter(one => one.value.shape === 'group' && !one.value.lane && !one.value.inCell);
   const idWidth = widest(shapes.map(one => one.value.id));
   const groupColumns = groupColumnsOf(groups.map(one => one.value));
-  // Only one-line lanes are lined up: a block's opening line stands alone,
-  // its contents between it and the next lane.
-  const laneColumns = groupColumnsOf(lanes.filter(one => !one.value.close).map(one => one.value));
   const edgeWidths = {
     from: widest(pieces.edges.map(one => one.value.from)),
     to: widest(pieces.edges.filter(one => one.value.label !== undefined).map(one => one.value.to)),
@@ -658,74 +644,66 @@ function writeBody(
 
   const writeNode = (piece: Piece<Node>): Written => ({
     leading: piece.leading,
-    lines: piece.value.close
-      ? spaced(piece, laneBlock(piece))
-      : piece.value.lane
-      ? spaced(piece, [INDENT + groupLine(piece.value, laneColumns, order, 'lane')])
-      : piece.value.shape === 'group'
+    lines: piece.value.shape === 'group'
       ? (INDENT + groupLine(piece.value, groupColumns, order)).split('\n')
-      : piece.value.shape === 'callout'
-      ? [INDENT + calloutLine(piece.value.id, piece.value.target ?? '', piece.value.text)
-        + (piece.value.className === undefined ? '' : `:::${piece.value.className}`)]
       : shapeLines(file, piece, lines, idWidth),
   });
   const writeEdge = (piece: Piece<Edge>): Written => ({
     leading: piece.leading, lines: [INDENT + edgeLine(piece.value, edgeWidths)],
   });
 
+  // A swim's lane: its opening line, then its lines as they are, since each
+  // is a step — a blank line too, which is kept, though not after the last
+  // entry, where it is no step of anything. A comment stays above the entry
+  // it was above; a group's shapes come one level deeper than its first line.
+  const writeLane = (piece: Piece<SwimLane>): Written => {
+    const lane = piece.value;
+    const node = file.nodes.find(one => one.id === lane.id)!;
+    const label = node.text === node.id ? '' : ` "${node.text.replace(/"/g, '\\"')}"`;
+    const at = new Map(lane.entries.map(entry => [entry.span.start, entry]));
+    const out = [`${INDENT}lane ${lane.id}${label} {`];
+    const inner = INDENT + INDENT;
+    let blanks = 0;
+    for (let i = piece.first + 1; i < piece.last; i++) {
+      const line = lines[i]!;
+      if (line.text === '') { blanks += 1; continue; }
+      out.push(...Array.from({ length: blanks }, () => ''));
+      blanks = 0;
+      const entry = at.get(line.start);
+      if (!entry) { out.push(`${inner}${line.text}`); continue; }
+      const body = sliceBytes(source, entry.span.start, entry.span.end).split('\n').map(one => one.replace(/\r$/, '').trim());
+      out.push(`${inner}${body[0]}`);
+      body.slice(1).forEach((one, index, rest) => {
+        if (one === '') return;
+        out.push(`${inner}${index === rest.length - 1 ? '' : INDENT}${one}`);
+      });
+      while (i + 1 < piece.last && lines[i + 1]!.start < entry.span.end) i++;
+    }
+    out.push(`${INDENT}}`);
+    return { leading: piece.leading, lines: out };
+  };
+
   const nodeRank = (piece: Piece<Node>): number | undefined => order.get(piece.value.id);
   const sortNodes = (list: Piece<Node>[]): Piece<Node>[] =>
     (plan.nodes === 'canonical' ? byRank(list, nodeRank, piece => piece.value.id) : list);
 
-  /**
-   * A block lane: its opening line, its shapes and then its groups one level
-   * deeper, and its closing brace. The connections written inside it are
-   * written with the others; only what it holds says what the lane is.
-   */
-  function laneBlock(piece: Piece<Node>): string[] {
-    const lane = piece.value;
-    const inner = pieces.nodes.filter(one => lane.children.includes(one.value.id));
-    const innerShapes = sortNodes(inner.filter(one => one.value.shape !== 'group'));
-    const innerGroups = sortNodes(inner.filter(one => one.value.shape === 'group'));
-    const width = widest(innerShapes.map(one => one.value.id));
-    const columns = groupColumnsOf(innerGroups.map(one => one.value));
-    const deeper = (line: string): string => (line === '' ? '' : INDENT + line);
-    const out = [INDENT + laneHead(lane)];
-    const blocks = [
-      innerShapes.map(one => ({ leading: one.leading, lines: shapeLines(file, one, lines, width) })),
-      innerGroups.map(one => ({ leading: one.leading, lines: (INDENT + groupLine(one.value, columns, order)).split('\n') })),
-    ].filter(block => block.length > 0);
-    blocks.forEach((block, b) => {
-      if (b > 0) out.push('');
-      block.forEach((one, index) => {
-        if (one.leading.length > 0 && index > 0) out.push('');
-        out.push(...one.leading.map(text => INDENT + INDENT + text), ...one.lines.map(deeper));
-      });
-    });
-    const trailing = pieces.laneTrailing.get(lane.id) ?? [];
-    if (trailing.length > 0) {
-      if (blocks.length > 0) out.push('');
-      out.push(...trailing.map(text => INDENT + INDENT + text));
-    }
-    out.push(`${INDENT}}`);
-    return out;
-  }
-
-  /** A blank line before a lane that follows or is a block: blocks are told apart as sections are. */
-  const spaced = (piece: Piece<Node>, written: string[]): string[] => {
-    const at = lanes.indexOf(piece);
-    if (at <= 0 || piece.leading.length > 0) return written;
-    return piece.value.close || lanes[at - 1]!.value.close ? ['', ...written] : written;
+  const writeAny = (piece: Piece<unknown>): Written | undefined => {
+    const value = piece.value as object;
+    if ('entries' in value) return writeLane(piece as Piece<SwimLane>);
+    if ('from' in value) return writeEdge(piece as Piece<Edge>);
+    const node = value as Node;
+    if (node.lane || node.inCell) return undefined;
+    return writeNode(piece as Piece<Node>);
   };
-
   if (plan.nodes === 'verbatim') {
-    return [pieces.body
-      .filter(piece => 'from' in piece.value || !held.has((piece.value as Node).id))
-      .map(piece => ('from' in piece.value
-        ? writeEdge(piece as Piece<Edge>) : writeNode(piece as Piece<Node>)))];
+    return [pieces.body.map(piece => writeAny(piece as Piece<unknown>)).filter((one): one is Written => one !== undefined)];
   }
   const edges = plan.edges === 'canonical' ? sortEdges(pieces.edges, order) : pieces.edges;
-  return [lanes.map(writeNode), sortNodes(shapes).map(writeNode), sortNodes(groups).map(writeNode), edges.map(writeEdge)];
+  // The lanes in the order written — the order of the columns — a blank line
+  // between them, as between blocks.
+  const laneBlocks = pieces.lanes.map(writeLane).map((one, index) =>
+    (index === 0 || one.leading.length > 0 ? one : { ...one, lines: ['', ...one.lines] }));
+  return [laneBlocks, sortNodes(shapes).map(writeNode), sortNodes(groups).map(writeNode), edges.map(writeEdge)];
 }
 
 function sortEdges<T extends { value: Edge }>(edges: readonly T[], order: ReadonlyMap<string, number>): T[] {
@@ -798,7 +776,6 @@ const BRACKETS: Readonly<Record<Node['shape'], readonly [string, string]>> = {
   'loop-start': ['[/', '\\]'],
   'loop-end': ['[\\', '/]'],
   subroutine: ['[[', ']]'],
-  callout: ['"', '"'],
   // No bracket pair: Mermaid names this one.
   document: ['@{ shape: doc, label: "', '" }'],
   line: ['--', ''],
@@ -1039,7 +1016,7 @@ function styleLine(inside: string): string | undefined {
 
 function declarationsOf(inside: string): [string, string][] | undefined {
   const out: [string, string][] = [];
-  for (const one of inside.split(/[,;]/)) {
+  for (const one of splitDeclarations(inside)) {
     if (one.trim() === '') continue;
     const kv = /^\s*([\w-]+)\s*:\s*(.+?)\s*$/.exec(one);
     if (!kv) return undefined;

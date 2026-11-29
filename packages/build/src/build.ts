@@ -81,6 +81,11 @@ export interface BuildOptions {
    * and reply to. On unless turned off — a copy for delivery, say.
    */
   readonly reviewNotes?: boolean;
+  /**
+   * Whether the notes written on a drawing's shapes are drawn in what is
+   * written — the page, the PDF, the slides. On unless turned off.
+   */
+  readonly diagramNotes?: boolean;
   readonly builtAt?: string;
   /**
    * Another version to mark changes against: a folder, a commit, whatever the
@@ -487,6 +492,7 @@ function pptx(input: WriteInput): Artifact {
     ...(foot ? { foot } : {}),
     ...(input.marks === undefined ? {} : { marks: input.marks }),
     ...(input.pictures === undefined ? {} : { pictures: input.pictures }),
+    ...(input.options.diagramNotes === false ? { diagramNotes: false } : {}),
   });
   for (const message of deck.diagnostics) {
     input.diagnostics.push({ severity: 'warning', path: root.path, message });
@@ -512,6 +518,7 @@ function html(input: WriteInput): Artifact {
     ...(options.commit === undefined ? {} : { commit: options.commit }),
     ...(options.builtAt === undefined ? {} : { builtAt: options.builtAt }),
     ...(options.mermaidScript === undefined ? {} : { mermaidScript: options.mermaidScript }),
+    ...(options.diagramNotes === false ? { diagramNotes: false } : {}),
   });
   // P6: a drawing that will show as its source is said out loud.
   if (options.mermaidScript === undefined && hasMermaid(text)) {

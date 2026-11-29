@@ -126,6 +126,7 @@ export async function writeOut(options: WriteOutOptions): Promise<WriteOutResult
       locale,
       ...git,
       reviewNotes: vscode.workspace.getConfiguration('docpresenter').get<boolean>('pdfReviewNotes') !== false,
+      diagramNotes: vscode.workspace.getConfiguration('docpresenter').get<boolean>('exportDiagramNotes') !== false,
       ...(options.only === undefined ? {} : { only: options.only }),
       ...(options.formats === undefined ? {} : { formats: options.formats }),
       ...(options.changes === undefined ? {} : {
@@ -387,6 +388,7 @@ async function pdfWriter(
       root: input.root.path,
       ...(input.inlined === undefined ? {} : { inlined: input.inlined }),
       ...(input.marks === undefined ? {} : { marks: input.marks }),
+      ...(input.options.diagramNotes === false ? { diagramNotes: false } : {}),
     });
     const body = html.slice(html.indexOf('<body>') + '<body>'.length, html.lastIndexOf('</body>'));
     const raw = input.root.document.frontmatter.raw;

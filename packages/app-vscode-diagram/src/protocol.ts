@@ -27,6 +27,8 @@ export type ToCanvas =
   }
   /** The picture the author chose for a `pick-picture`, as the drawing writes its path; none when they did not. */
   | { readonly kind: 'picked'; readonly id: number; readonly path?: string; readonly url?: string }
+  /** The name a `register-icon` gave a picture; none when the author gave up. */
+  | { readonly kind: 'registered'; readonly id: number; readonly name?: string }
   /**
    * Where the text cursor is in the drawing's text, as a byte offset into the
    * text last sent: the canvas picks what that line is about.
@@ -48,6 +50,8 @@ export type FromCanvas =
   | { readonly kind: 'create'; readonly path: string; readonly text: string }
   /** Ask the author for a picture; answered with `picked` under the same id. */
   | { readonly kind: 'pick-picture'; readonly id: number }
+  /** Name a picture as one of the repository's icons; answered with `registered` under the same id. */
+  | { readonly kind: 'register-icon'; readonly id: number; readonly folder?: boolean }
   /** Show the text, beside the canvas. */
   | { readonly kind: 'source' }
   /** Open a file the drawing names (its item table) as text, beside the canvas. */

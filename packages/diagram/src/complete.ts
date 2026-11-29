@@ -44,6 +44,8 @@ export interface Completion {
   readonly sort?: string;
   /** What typing is matched against, when more than the label should find it. */
   readonly filter?: string;
+  /** The one the list starts on: what is written most often. */
+  readonly preselect?: boolean;
 }
 
 export interface CompletionContext {
@@ -51,6 +53,8 @@ export interface CompletionContext {
   readonly parts?: ReadonlyMap<string, Part>;
   /** Files a `use` line could name, written relative to this file. */
   readonly libraries?: readonly string[];
+  /** The repository's own icons (`.docpresenter/icons.yml`): each name and its picture's path. */
+  readonly icons?: ReadonlyMap<string, string>;
   readonly locale?: Locale;
 }
 
@@ -102,6 +106,7 @@ const PROPERTIES: readonly { name: string; detail: DiagramMessage }[] = [
   { name: 'enabled', detail: 'diagram.complete.enabled' },
   { name: 'visible', detail: 'diagram.complete.visible' },
   { name: 'opacity', detail: 'diagram.complete.opacity' },
+  { name: 'note', detail: 'diagram.complete.note' },
 ];
 
 /** The tokens the shipped theme gives a meaning to. Any other is passed on as written. */
@@ -230,7 +235,7 @@ function count(text: string, char: string): number {
   return n;
 }
 
-const GROUP_LINE = new RegExp(`^(?:group|lane)\\s+(${ID}+)`);
+const GROUP_LINE = new RegExp(`^group\\s+(${ID}+)`);
 const LINE_NODE = new RegExp(`^(${ID}+?)\\s*-{2,}$`);
 const EDGE_LINE = new RegExp(`^(${ID}+?)\\s*(?:<-\\.->|<-->|<->|-\\.->|-->|->|--|~~~)\\s*(${ID}+)`);
 const NODE_LINE = new RegExp(`^(${ID}+)\\s*(.*)$`);
@@ -312,7 +317,7 @@ function atTop({ before, column, known, say, context }: At): Completion[] {
   if (!drawing) {
     add({ label: 'flow', kind: 'section', insert: 'flow $1{\n\t$0\n}', detail: say('diagram.complete.flow') });
     add({
-      label: 'swim', kind: 'section', insert: 'swim ${1:LR} {\n\tlane ${2:id} "$3" {\n\t\t$0\n\t}\n}',
+      label: 'swim', kind: 'section', insert: 'swim {\n\tlane ${1:id} "$2" {\n\t\t$0\n\t}\n}',
       detail: say('diagram.complete.swim'),
     });
     add({ label: 'free', kind: 'section', insert: 'free $1{\n\t$0\n}', detail: say('diagram.complete.free') });
@@ -435,8 +440,11 @@ function directions(from: number, say: Say): Completion[] {
 }
 
 function connectors(from: number, say: Say): Completion[] {
-  return CONNECTORS.map(({ written, detail }) => ({
+  // In the order listed, `-->` first and picked: it is the one written most,
+  // and the alphabet would put `--` and `-.->` ahead of it.
+  return CONNECTORS.map(({ written, detail }, i) => ({
     label: written, kind: 'connector', insert: written, detail: say(detail), from,
+    sort: `~${i}`, ...(i === 0 ? { preselect: true } : {}),
   }));
 }
 
@@ -631,9 +639,14 @@ function declarations({ column, say, context }: At, written: string): Completion
     const typed = TYPED_WORD.exec(value[2]!)![0];
     const from = column - typed.length;
     if (property === 'icon') {
-      return stencilParts(context.locale).map(part => ({
-        label: part.name, kind: 'value', insert: part.name, detail: part.label, from,
+      // The project's own first: a team that named its pictures means to use them.
+      const own = [...(context.icons ?? [])].map(([name, path]): Completion => ({
+        label: name, kind: 'value', insert: name, detail: say('diagram.complete.projectIcon', { path }), from,
+        sort: `0${name}`,
       }));
+      return [...own, ...stencilParts(context.locale).map(part => ({
+        label: part.name, kind: 'value' as const, insert: part.name, detail: part.label, from, sort: `1${part.name}`,
+      }))];
     }
     return (TOKENS[property] ?? []).map(token => ({
       label: token, kind: 'value', insert: token, detail: say('diagram.complete.token'), from,

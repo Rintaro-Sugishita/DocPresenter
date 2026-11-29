@@ -7,7 +7,7 @@ import type { ShapeKind } from '../model.js';
 const OUTLINE = 'fill="none" stroke="currentColor" stroke-width="1.2"';
 
 /** One shape as inline SVG, at the size of a line of text. */
-export function shapeIcon(shape: ShapeKind): string {
+export function shapeIcon(shape: ShapeKind | 'balloon'): string {
   const body = ((): string => {
     switch (shape) {
       case 'rect': return `<rect x="1.5" y="2.5" width="15" height="11" ${OUTLINE}/>`;
@@ -36,7 +36,8 @@ export function shapeIcon(shape: ShapeKind): string {
         return `<polygon points="1.5,2.5 16.5,2.5 14,13.5 4,13.5" ${OUTLINE}/>`;
       case 'line':
         return `<path d="M1.5 8 L16.5 8" ${OUTLINE}/>`;
-      case 'callout':
+      // Not a shape: a note's balloon, for the menu that adds one.
+      case 'balloon':
         return `<path d="M3 2.5 L15 2.5 Q16.5 2.5 16.5 4 L16.5 9 Q16.5 10.5 15 10.5 L8 10.5 L4.5 14 L5 10.5 L3 10.5 Q1.5 10.5 1.5 9 L1.5 4 Q1.5 2.5 3 2.5 Z" ${OUTLINE}/>`;
       case 'subroutine':
         return `<rect x="1.5" y="2.5" width="15" height="11" ${OUTLINE}/>`

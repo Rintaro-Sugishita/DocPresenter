@@ -285,10 +285,6 @@ wrote; a reader MUST accept both, and both MAY mix `;` and line breaks. A
 comment line among the members is allowed, though a formatter that has nowhere
 to keep it leaves the file as written.
 
-A lane (§3.6) is not written this way: under `lane id {` the lines are the
-shapes the lane holds, so a lane's members by name stay on its own line,
-separated by `;`.
-
 A group is drawn as a container behind its members and MAY be given a pin of its
 own; DocPresenter writes `z:-1` for groups so that members stay clickable.
 Nested groups are not specified in version 0.1, beyond what §3.5 says of a group
@@ -340,118 +336,92 @@ SHOULD say so rather than ignore it.
 
 ### 3.6 Swimlanes: `swim`
 
-A `swim` is a `flow` whose shapes are kept to **lanes**. It holds every line a
-`flow` holds, read the same way, and a lane, written in one of two ways.
-
-**As a block**, the shapes written inside it:
-
-```
-lane id ["label"] {
-  shape lines, group lines, connection lines, comments
-}
-```
-
-The opening line ends in `{` and nothing follows it; the lane runs to the
-matching `}` on a line of its own, braces counted as a section's are (§1). What
-the lane holds is every shape and group written inside it. A connection written
-inside is a connection like any other, and says nothing about the lane. A lane
-MUST NOT be written inside a lane.
-
-**On one line**, listing what it holds, as a group is written (§3.3):
+A `swim` is written lane by lane, and in a lane **every line is a step**:
+the first line is step 1, the next step 2, and so on — a shape, a group of
+shapes, or a blank line for a step the lane has nothing at. The steps are
+time, top to bottom; the lanes are columns, left to right in the order
+written. Where a shape goes is said by its lane and its line, not by the
+connections: an arrow may point down, along a step, or back up, and
+`a --> b` and `b --> a` may both be written.
 
 ```
-lane id ["label"] { member; member; … }
-```
+swim 受注処理 {
+  lane cust "顧客" {
+    order [注文する]
 
-The block is the usual way: a step is written once, where it belongs, and moving
-it to another lane is moving its line. The one-line form suits a lane that holds
-shapes written elsewhere, and both MAY be mixed in one `swim`.
 
-Either way the label is optional and defaults to the id, and a lane takes no
-direction: every lane runs the way the whole drawing does. A lane is a group for every other
-purpose: its id is unique among shapes and groups, a style rule may name it,
-and a connection may end at it. A `lane` line anywhere but in a `swim` is an
-error, and a reader MUST report it.
 
-```
-swim Ordering LR {
-  lane cust "Customer" {
-    start ([Start])
-    order [Place order]
-    recv  ([Receive])
+    recv ([受取])
   }
 
-  lane shop "Shop" {
-    accept [Accept]
-    check  {In stock?}
-    ship   [Ship]
+  lane shop "店舗" {
+
+    accept [受注]
+    check {在庫?}
+    ship [発送]
   }
 
-  lane wh "Warehouse" { pick; pack }
+  lane wh "倉庫" {
 
-  pick [Pick]
-  pack [Pack]
 
-  start  --> order
+
+    group prep "出荷準備" {
+      pick [ピック]
+      pack [梱包]
+    }
+  }
+
   order  --> accept
   accept --> check
-  check  --> order "no"
-  check  --> pick  "yes"
-  ship   --> recv
+  check  --> pick  "あり"
+  check  --> order "なし"
   pick   --> pack
   pack   --> ship
+  ship   --> recv
 }
 ```
 
-A renderer lays a `swim` out in two steps:
+**A lane** is `lane id ["label"] {` on a line of its own, its steps, and `}`
+on a line of its own; the label defaults to the id. A lane is a group for every
+other purpose: its id is unique among shapes and groups, a style rule may name
+it, and a connection may end at it. A lane MUST NOT be written inside a lane.
 
-1. **Along the flow**, exactly as the same lines in a `flow`, as if there were
-   no lanes: which step comes after which is what the connections say, and a
-   lane changes none of it.
-2. **Across the flow**, each lane is a band, side by side in the order the
-   `lane` lines are written — top to bottom when the flow runs across the page
-   (`LR`, `RL`), left to right when it runs down (`TB`, `BT`). Every shape is
-   drawn inside the band of its lane. A band is as thick as the most it holds
-   at any one step, and every band is as long as the whole drawing, so the
-   lanes line up at both ends.
+**A step** is one line of the lane: a shape (any form of §3.1), a group of
+shapes, or a blank line. A comment line is not a step, and blank lines after a
+lane's last shape are no step of anything. A step MUST NOT be written as a
+number (`3: …`); a reader MUST report one.
 
-A lane's members are what it lists; a plain group listed in a lane brings what
-it holds. A shape listed in two lanes is in the first, and a reader SHOULD say
-so. A shape in no lane is still drawn — after the last lane, outside every
-band — and a reader SHOULD say so: a step nobody assigned is a gap in the
-diagram the author will want to see. A `swim` with no lanes is laid out as a
-`flow`, and a reader SHOULD say so.
+**A group at a step** — `group prep "出荷準備" {`, its shapes one a line
+inside, `}` — puts its shapes side by side in a frame with its label, all at
+the one step its first line is. A blank line inside it is not a step. It is a
+group like any other: it may be styled, and a connection may end at it. Two
+shapes share a step only in a group. A group at a step with no label
+(`group g1 "" {`) only holds its shapes together: it draws no frame. An editor
+writes the groups it makes that way, and a label given later draws the frame.
 
-A block lane is one entity like any other, and its line is its **opening line**:
-that is the range a reader carries for it (§6.1), and changing its label
-rewrites that line alone. The shapes inside carry their own lines, so adding or
-removing one is a one-line diff that leaves the lane's line untouched. An editor
-that deletes a block lane SHOULD delete its opening and closing lines and keep
-what it held, which is then in no lane.
+Connections are written outside the lanes, as in a flow. A shape written
+outside every lane is drawn under the lanes, and a reader SHOULD say so.
 
-A pin (§4.1) wins here as everywhere: a pinned shape is drawn where it is
-pinned, in its lane or not, and a pinned lane is drawn as a pinned group.
-Connections cross lanes freely; a lane is not something a line goes round.
+**Why lines, not numbers.** A step inserted is a blank line added to each lane
+it reaches; a shape moved leaves a blank line where it was and takes the place
+of one where it goes. No other line changes, so two people who insert steps or
+move shapes in different places make changes that merge. An editor MUST make
+its changes this way.
 
-The order of the `lane` lines is the order of the bands, so a writer MUST keep
-it (§6.3).
+**Placing.** A renderer gives each lane a column as wide as its widest step
+and each step a row as tall as its tallest entry, top to bottom; an entry is
+set in the middle of its cell. A lane is drawn as a frame round its column
+with its label at the top; the rows MAY be ruled across the lanes, fainter
+than the lanes' frames, since a step is there to arrange by. An editor SHOULD treat every lane as locked
+(§4.1): its size and place are the steps'. An editor MAY insert a step in
+some lanes only — a blank line in each — and MAY take a shape out of a group
+at a step on its own, the group then holding one shape fewer, or — one shape
+left — giving way to it. A pin (§4.1) wins as everywhere,
+which is how a shape is nudged within its cell.
 
-### 3.7 A callout
-
-```
-callout id target "words" [:::class]
-```
-
-A balloon of words pointing at another shape: an aside about that shape,
-drawn beside it with a tail that reaches its edge. It has an id of its own, so
-it is pinned, sized, styled and deleted like any shape; `target` is the shape
-it points at, and the words are quoted, `\"` for a quote inside them, `
-` a
-line break as in any label. A callout takes no part in arranging the drawing:
-a flow lays itself out without it, no connection goes round it, and with no
-pin it is put above and to the right of what it points at. A pin puts it
-anywhere; its tail follows. Deleting the shape it points at deletes it too.
-A callout is drawn in front of the shapes (`z` 1 unless its pin says).
+**Lines** run square, as a flow's do: down or up the page to a step in another
+row, along the row to one in the same row — under the row, in the gap before
+the next, when something stands between them.
 
 ### 3.4 Example
 
@@ -689,17 +659,16 @@ Sections are separated by one blank line and indented by two spaces. A comment
 belongs to the line below it and moves with it; a blank line is written before a
 line that has comments.
 
-**The semantics section.** In a `swim`, the lanes first, in the order they were
-written (§3.6); then shapes, then groups, then connections, each block
-separated by a blank line. A block lane holds its shapes and then its groups,
-one level deeper, ordered as the same lines outside a lane are; the
-connections written inside it are written with the others. A block lane is
-separated from the lanes beside it by a blank line.
+**The semantics section.** In a `swim`, the lanes first, in the order written
+(§3.6), a blank line between them; then shapes, then groups, then connections,
+each block separated by a blank line. In a lane every line keeps its place,
+blank lines included, since each is a step; blank lines after the last entry
+go, and a group's shapes come one level deeper than its first line.
 
 | Line | Canonical form |
 |---|---|
 | header | `flow Title LR {` — the title, then the direction (§3.5); `swim` the same |
-| lane | `lane id "label" {` for a block; `lane id "label" { a; b }` on one line, the one-line lanes' columns lined up as a group's |
+| lane | `lane id "label" {`, its steps one a line (a blank line an empty one), `}` |
 | shape | `id [label]:::class`, the ids padded to one column. The brackets as tight as reading them back allows: `[ /a/ ]` keeps its spaces, or it would read as a parallelogram |
 | part | `id part:"label"`; a part holding rows writes them two spaces deeper per level, `-` or `+`, then `*` for the picked one |
 | group | `group id "label" LR {`, then one member to a line two spaces deeper, then `}`. The label is left out when it is the id, which is what a group without one shows |
@@ -848,6 +817,18 @@ lambda { icon: ./icons/lambda.svg }
   `name: path`, or whose path is not a picture, is skipped. An editor offers
   the set's pictures as a group of their own, and keeps writing the name.
 
+  A name MAY instead have nothing after its colon and, indented under it, a
+  `light:` and a `dark:` path: the light picture is the one drawn, and an
+  interactive renderer on a dark screen MAY draw the dark one instead. What is
+  printed or exported uses the light one. A name with only a `dark:` has nothing
+  to draw on paper and is skipped.
+
+  ```
+  brand:
+    light: assets/brand.svg
+    dark:  assets/brand-dark.svg
+  ```
+
 The distinction between §3.1 and this one is deliberate and worth stating,
 because it is the answer to "where do the AWS icons go". **Shapes are a
 vocabulary**: a dozen of them, fixed, each with a meaning a reader of a flowchart
@@ -961,6 +942,28 @@ out. A shape drawn as a picture (§7.4) is faded too, unless that part gives an
 A check box or a radio button that is ticked is another picture of the same
 control (`ui/check-on`, `ui/radio-on`), so each row of a table can be ticked or
 not on its own.
+
+### 7.8 A note
+
+```
+api { note: "JWT を検証する。失敗は 401" }
+```
+
+`note` gives a shape a note: words about it, drawn in a balloon beside it with
+a tail that reaches it. A note is not a shape — it has no id, no pin and no
+line of its own, nothing connects to it and nothing is arranged round it — so
+adding one changes the style section and nothing that says what the drawing
+is. The value is quoted, `\"` for a quote inside it and `\n` a line break; a
+comma, a semicolon or a brace inside the quotes is part of the words. Every
+other value of a rule is a word, and quoting it is not needed.
+
+A renderer draws the balloon above the shape, starting three fifths of the way
+along it, in front of everything, and counts it in the drawing's size. A shape
+that is not drawn (`visible: false`) has its note left out too. An
+interactive renderer SHOULD let the reader show or hide every note at once,
+and SHOULD let a hidden note still be read from its shape, as a tooltip; a
+writer of a document MAY leave the notes out on request, the drawing then
+laid out as if it had none.
 
 ## 8. Rendering (informative)
 

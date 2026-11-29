@@ -4,8 +4,7 @@
 import { byteLength, DEFAULT_LOCALE, describeError, type ByteSpan, type Locale } from '@docpresenter/base';
 import { MARKDOWN_MESSAGES } from '../messages.js';
 import {
-  parseDiagram, renderDiagram, renderOverlay, specimenOf, withParts,
-} from '@docpresenter/diagram';
+  parseDiagram, renderDiagram, renderOverlay, specimenOf, withParts, withoutNotes } from '@docpresenter/diagram';
 import { describe } from '../numbering/resolve.js';
 import { parseTable } from '../table/parse.js';
 import { importedHeadingOf, sheetsOf } from '../document/sheets.js';
@@ -59,6 +58,11 @@ export interface RenderOptions {
    * mark where the cover's page ends. Without it the sheet is as written.
    */
   readonly coverPage?: readonly (readonly [string, string])[];
+  /**
+   * Whether the drawings' notes are drawn. Yes unless the build was told to
+   * leave them out; left out, a drawing is laid out as if it had none.
+   */
+  readonly diagramNotes?: boolean;
 }
 
 export function renderDocument(
@@ -80,35 +84,46 @@ export function renderDocument(
   const sheets = split.map(sheet => {
     const rendered = sheet.blocks
       .map(block => gone(block, piece => renderBlock(piece, elementByBlock, resolved, options)));
-    // The cover, in a preview: the title part of the first sheet, its fields,
-    // and where its page ends — as the PDF sets it on a page of its own.
-    const first = sheet.blocks[0];
-    const titled = options.coverPage !== undefined && sheet.index === 1
-      && first?.kind === 'heading' && first.level === 1;
-    const at = titled ? sheet.blocks.findIndex(block => block.kind === 'heading' && block.level === 2) : -1;
-    const cut = at < 0 ? sheet.blocks.length : at;
-    const blocks = titled
-      ? [
-        ...rendered.slice(0, cut),
-        ...(options.coverPage!.length === 0 ? [] : [
-          '<dl class="dp-cover-fields dp-cover-preview-fields">'
-            + options.coverPage!.map(([name, value]) => `<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd>`).join('')
-            + '</dl>',
-        ]),
-        `<div class="dp-cover-end" role="separator" aria-label="${escapeAttr(MARKDOWN_MESSAGES.in(options.locale ?? DEFAULT_LOCALE)('markdown.cover.end'))}"></div>`,
-        ...rendered.slice(cut),
-      ].join('\n')
-      : rendered.join('\n');
     // A sheet with no heading of its own is named by the document it takes in.
     const borrowed = importedHeadingOf(sheet.blocks, path => options.loader.read(path));
     const title = borrowed ? borrowed.heading.text : sheet.title;
-    return `<section class="dp-sheet" data-sheet="${sheet.index}"`
-      + ` data-title="${escapeAttr(title)}"`
-      + ` data-span="${sheet.span.start},${sheet.span.end}">\n${blocks}\n</section>`;
+    const section = (classes: string, name: string, span: { start: number; end: number }, body: string, more = ''): string =>
+      `<section class="${classes}" data-sheet="${sheet.index}"${more}`
+      + ` data-title="${escapeAttr(name)}"`
+      + ` data-span="${span.start},${span.end}">\n${body}\n</section>`;
+    // The cover, in a preview: the title part of the first sheet, from its `#`
+    // to just before its first `##`, on a page of its own with its fields —
+    // as the PDF prints it. What follows starts the next page.
+    const first = sheet.blocks[0];
+    const titled = options.coverPage !== undefined && sheet.index === 1
+      && first?.kind === 'heading' && first.level === 1;
+    if (!titled) return section('dp-sheet', title, sheet.span, rendered.join('\n'));
+    const at = sheet.blocks.findIndex(block => block.kind === 'heading' && block.level === 2);
+    const cut = at < 0 ? sheet.blocks.length : at;
+    const fields = options.coverPage!.length === 0 ? [] : [
+      '<dl class="dp-cover-fields dp-cover-preview-fields">'
+        + options.coverPage!.map(([name, value]) => `<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd>`).join('')
+        + '</dl>',
+    ];
+    const coverName = MARKDOWN_MESSAGES.in(options.locale ?? DEFAULT_LOCALE)('markdown.cover.sheet');
+    const coverSpan = { start: sheet.span.start, end: sheet.blocks[cut - 1]!.span.end };
+    const cover = section('dp-sheet dp-cover-sheet', coverName, coverSpan,
+      [...rendered.slice(0, cut), ...fields].join('\n'), ' data-cover="true"');
+    if (cut === sheet.blocks.length) return cover;
+    const restSpan = { start: sheet.blocks[cut]!.span.start, end: sheet.span.end };
+    const restTitle = sheet.blocks[cut]!.kind === 'heading' ? titleAfterCover(sheet.blocks[cut]!, resolved) : title;
+    return `${cover}\n${section('dp-sheet', restTitle, restSpan, rendered.slice(cut).join('\n'), ' data-after-cover="true"')}`;
   }).join('\n');
   // The legend belongs to the build, not to the document: it explains marks the
   // author never wrote and cannot remove.
   return options.marks ? `${sheets}\n${legend(options.marks, options.locale)}` : sheets;
+}
+
+/** The tab of the page after the cover: its first `##`, numbered as the reader sees it. */
+function titleAfterCover(heading: Block, resolved: ResolvedDocument): string {
+  const numbered = resolved.elements.find(element => element.block === heading);
+  const text = heading.kind === 'heading' ? heading.text : '';
+  return numbered?.number ? `${numbered.number} ${text}` : text;
 }
 
 /**
@@ -361,8 +376,9 @@ function renderKnown(
     // Parts are resolved before anything looks at the drawing, so everything
     // downstream sees ordinary shapes. The library is named relative to the
     // drawing, as the overlay's image is.
-    const diagram = withParts(parseDiagram(source),
+    const read = withParts(parseDiagram(source),
       used => options.loader.read(joinPath(path, used)));
+    const diagram = options.diagramNotes === false ? withoutNotes(read) : read;
     const marks = options.marks?.diagrams.get(path);
     // A picture a shape points at is written relative to the drawing, as the
     // library is, not to the document.

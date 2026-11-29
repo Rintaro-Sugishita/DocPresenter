@@ -13,8 +13,6 @@ export type ShapeKind =
   // A step defined elsewhere, and a document: Mermaid's subroutine and its
   // `@{ shape: doc }`.
   | 'subroutine' | 'document'
-  // A balloon of words pointing at another shape: `callout id target "…"`.
-  | 'callout'
   // A line standing on its own, as opposed to a connection between two
   // shapes. A screen is full of rules that divide it and arrows that point at
   // it, and neither of those joins one thing to another — so neither can be
@@ -50,8 +48,6 @@ export type FlowDirection = 'TB' | 'TD' | 'BT' | 'LR' | 'RL';
 export interface Node {
   readonly id: string;
   readonly text: string;
-  /** What a callout points at: the id of another shape. Only a callout has one. */
-  readonly target?: string;
   readonly shape: ShapeKind;
   /**
    * The rows of a tree, a list or a menu, when the shape is one of those.
@@ -82,11 +78,67 @@ export interface Node {
   readonly close?: ByteSpan;
   /** The shape's own line, so renaming one shape rewrites one line. */
   readonly span: ByteSpan;
+  /**
+   * An entry of a swim's lane: its line is a step, so taking it away leaves a
+   * blank line in its place rather than moving every step after it up.
+   */
+  readonly inCell?: true;
 }
 
 export interface Point {
   readonly x: number;
   readonly y: number;
+}
+
+/**
+ * A swim, as its lanes write it: each lane a block whose lines are its steps,
+ * one line a step — an entry, or a blank line for a step the lane has nothing
+ * at. The lanes are the columns, left to right as written; the steps are the
+ * rows, top to bottom.
+ */
+export interface SwimGrid {
+  readonly lanes: readonly SwimLane[];
+  /** Steps × lanes, worked out from the entries: what is at each step of each lane. */
+  readonly rows: readonly SwimRow[];
+}
+
+export interface SwimLane {
+  readonly id: string;
+  /** From `lane` to the `}` that closes it. */
+  readonly span: ByteSpan;
+  /** The start of the line that closes it: where a line after its last step goes. */
+  readonly closeAt: number;
+  /** The indent of the entries (of the lane's line, and two more, when it has none). */
+  readonly indent: string;
+  readonly entries: readonly SwimEntry[];
+  /** Every step it writes, in order: each an entry's first line, or a blank line. */
+  readonly slots: readonly SwimSlot[];
+}
+
+/** One step of a lane as it is written: a blank line, or the first line of an entry. */
+export interface SwimSlot {
+  readonly step: number;
+  /** The line (for a blank one, where it is). */
+  readonly span: ByteSpan;
+  /** The entry there, if it is not a blank line. */
+  readonly entry?: string;
+}
+
+/** A shape, or a group of shapes side by side, at one step of a lane. */
+export interface SwimEntry {
+  readonly id: string;
+  readonly step: number;
+  /** Its lines: the shape's line, or the group from `group` to its `}`. */
+  readonly span: ByteSpan;
+}
+
+export interface SwimRow {
+  /** One per lane, left to right. */
+  readonly cells: readonly SwimCell[];
+}
+
+export interface SwimCell {
+  readonly items: readonly { readonly id: string }[];
 }
 
 export type EdgeStyle = 'solid' | 'dashed' | 'invisible';
@@ -334,11 +386,14 @@ export interface DiagramFile {
   /** The way a `flow` runs, from its heading. Absent means top to bottom. */
   readonly direction: FlowDirection | undefined;
   /**
-   * Written as `swim { … }` rather than `flow { … }`: a flow whose shapes are
-   * kept to the lanes the file names. `mode` is still `flow`, because a swim
-   * is laid out, routed and edited as one; only the lanes are added.
+   * Written as `swim { … }` rather than `flow { … }`: steps placed in a table
+   * of lanes (its columns) and steps in time (its rows). `mode` is still
+   * `flow`, because its lines are routed as a flow's are; where the shapes go
+   * is the table's.
    */
   readonly swim?: true;
+  /** A swim's lanes and their steps (spec/dgm.md §3.6). */
+  readonly grid?: SwimGrid;
   readonly comments: readonly string[];
   readonly nodes: readonly Node[];
   readonly edges: readonly Edge[];
@@ -351,6 +406,8 @@ export interface DiagramFile {
    * its picture's path from the drawing. Found when the parts are applied.
    */
   readonly icons?: ReadonlyMap<string, string>;
+  /** The pictures of those icons a dark screen draws instead, where the repository gives one. */
+  readonly darkIcons?: ReadonlyMap<string, string>;
   /** `route: avoid` in the layout section: how the drawing's lines run by default. */
   readonly route?: { readonly value: LineRoute; readonly span: ByteSpan } | undefined;
   /**
@@ -414,5 +471,13 @@ export interface DiagramFile {
   /** The `parts { … }` section, for adding one. */
   readonly partsBlock: Section | undefined;
 }
+
+/**
+ * Whether a group is one an editor made to put shapes side by side at a step:
+ * a group at a step with no label. It holds them together and draws no frame;
+ * given a label, it is drawn like any other group.
+ */
+export const isFramelessGroup = (node: Node | undefined): boolean =>
+  node?.shape === 'group' && node.inCell === true && node.text === '';
 
 export const DEFAULT_SIZE = { width: 150, height: 56 } as const;

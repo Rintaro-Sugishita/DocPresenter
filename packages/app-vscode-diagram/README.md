@@ -34,20 +34,26 @@ flow {
 
 <img src="https://raw.githubusercontent.com/Rintaro-Sugishita/DocPresenter/HEAD/packages/app-vscode/images/en/dgm-flow.png" alt="The flowchart laid out from the flow above" width="440">
 
-**swim**: write a flow with its shapes inside `lane` blocks, and it becomes a swimlane diagram. The lanes are
-bands in the order written, and every shape is kept inside its own lane. Which step comes after which is still
-decided by the connections, as in a flow. A lane can also list its members on one line: `lane id "label" { a; b }`.
+**swim**: a swimlane diagram, written lane by lane, where **every line of a lane is a step**: the first line step 1,
+the next step 2, a blank line a step the lane has nothing at. Steps run top to bottom and lanes left to right, so you
+read both what each lane does in order and what happens together. Two shapes share a step in a
+`group prep "Packing" { … }`. The arrows are written outside the lanes, as in a flow, and move nothing: they may point
+down, across or back up. Inserting a step adds a blank line to each lane and moving a shape swaps lines, so no other
+line changes — work done by several people merges.
 
 ```
-swim Ordering LR {
+swim Ordering {
   lane cust "Customer" {
     order [Place order]
-    recv  ([Receive])
+
+
+    recv ([Receive])
   }
 
   lane shop "Shop" {
+
     accept [Accept]
-    ship   [Ship]
+    ship [Ship]
   }
 
   order  --> accept
@@ -78,12 +84,30 @@ Right-click a `.dgm` → **"Open in DocPresenter Diagram"**, or press **Ctrl+K V
   picture and says what is wrong.
 - A shape's words **break with Enter** (Ctrl+Enter commits, as DocPresenter's `commitKey` setting says); the file
   spells the break `\n`.
-- **Add a callout** from the right-click menu: a balloon of words pointing at the shape (`callout`).
+- **Add a note** from the right-click menu: words about a shape in a balloon beside it, written in its style
+  (`api { note: "…" }`) — not a shape of its own. **"Notes"** at the top shows or hides them all; hidden, a note is
+  still read by resting the pointer on its shape. Exports draw them unless `docpresenter.exportDiagramNotes` is off.
+- **Put into a group** that is already there, or **take out of the group**, from the right-click menu: the group's
+  line is rewritten and nothing moves.
 - In a free drawing a shape can be **locked** (`lock` at the end of its `layout` line). Also: bring to front / send to
   back, resize several shapes at once, copy by holding Ctrl when you drop (pressed or released mid-drag), **Make lines
   level or plumb**, and lines that run square round shapes with **`route: avoid`** (whole drawing or one line).
 - Name a project's own pictures in `.docpresenter/icons.yml` (`name: path`) and write `icon: name`; they are offered
-  under "+ Part" too.
+  under "+ Part" too, where **"Name a picture as an icon…"** adds one from a picture in the repository and **"Name a folder's pictures as
+  icons…"** adds a whole folder's, each named from its file (untick the ones you do not want). Writing
+  `icons.yml` by hand, the repository's pictures are suggested; writing `icon:` in a `.dgm`, the names are. Give a name
+  `light:` and `dark:` pictures under it and a dark screen draws the dark one (exports use the light one).
+- In a swim, drag a shape to another step or lane to move it there (let go where it is to nudge it); where it will
+  land is outlined while you drag, and no other line changes (onto a taken step, the two are put in a group with no
+  frame; give it a label to show one). Drag a shape inside such a group and it alone leaves the group. Right-click a
+  lane to **add a shape** at that step, **insert a step** above or below — in every lane, or **in this lane only** (or
+  the lanes of the shapes picked) — remove an empty step (in every lane, or in this lane only; on a shape, close up
+  the empty step above it), or **add a lane**. A drag that starts on a lane picks what it surrounds.
+- A swim's steps are numbered down its left (in the editor only, never in the file or an export). Press a number to
+  pick its step, drag along the numbers or Shift+click to pick several, and right-click to **insert as many steps**
+  above or below, or **remove them** when they are empty. With lanes picked first (Shift+click for several), the same
+  can be kept to those lanes. The lanes themselves cannot be
+  dragged or resized.
 - With the item table shown, drag the bar between it and the canvas to share the room. The bar over the drawing stays
   put as it scrolls.
 

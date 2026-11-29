@@ -8,7 +8,7 @@
 // it; prose on its own becomes a slide of text.
 
 import { isWorkbookPath } from '@docpresenter/xlsx';
-import { parseDiagram, parseRuns, withParts, type Run } from '@docpresenter/diagram';
+import { parseDiagram, parseRuns, withParts, type Run, withoutNotes } from '@docpresenter/diagram';
 import {
   cellAt, columnWidths, describe, displayMath, shownText, fencesOf, MATH_PICTURE, joinPath, parseTable, selectRows, sheetsOf, viewOf,
   type Block as DocBlock, type Cell, type DiffMarks, type DocumentFile,
@@ -32,6 +32,8 @@ export interface DeckOptions {
   readonly pictures?: ReadonlyMap<string, MermaidPicture>;
   /** The document's own path, which a table written in its prose is named after. */
   readonly root?: string;
+  /** Whether the drawings' notes go on the slides; yes unless said otherwise. */
+  readonly diagramNotes?: boolean;
 }
 
 export function deckOf(options: DeckOptions): Deck {
@@ -92,7 +94,7 @@ function blockOf(
       // than as a name PowerPoint has never heard of.
       const drawing = withParts(parseDiagram(source),
         used => asLf(options.workspace).read(joinPath(block.path, used)));
-      return drawingOf(drawing, {
+      return drawingOf(options.diagramNotes === false ? withoutNotes(drawing) : drawing, {
         diagnostics, locale, source: block.path, ...(marks ? { marks } : {}),
       });
     } catch (error) {

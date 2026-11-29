@@ -6,6 +6,9 @@ rem
 rem   tools\package-vscode.bat            -> out\vsix\docpresenter-<version>.vsix
 rem                                          out\vsix\docpresenter-diagram-<version>.vsix
 rem   tools\package-vscode.bat install    -> the same, then installs both into VS Code
+rem   tools\package-vscode.bat reinstall  -> the same, then takes the installed ones out and
+rem                                          installs these, even at the same version
+rem                                          (tools\reinstall-vscode.mjs)
 rem
 rem Install them elsewhere with, the diagram extension first:
 rem   code --install-extension docpresenter-diagram-<version>.vsix
@@ -73,6 +76,11 @@ if /i "%~1"=="install" (
   call code --install-extension "%VSIX%" --force
   if errorlevel 1 goto :fail
   echo Installed. Reload the VS Code window to use the new build.
+)
+
+if /i "%~1"=="reinstall" (
+  call node tools\reinstall-vscode.mjs "%DIAGRAM_VSIX%" "%VSIX%"
+  if errorlevel 1 goto :fail
 )
 
 echo.

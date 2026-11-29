@@ -15,6 +15,7 @@ import { parseDiagram, withParts } from '@docpresenter/diagram';
 import { readSettings, SETTINGS_FILE } from '@docpresenter/markdown';
 import { pictureData } from './export-svg.js';
 import { choosePicture } from './pick-picture.js';
+import { registerIcon, registerIconFolder } from './register-icon.js';
 
 export const CANVAS_VIEW = 'docpresenterDiagram.canvas';
 
@@ -45,7 +46,7 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
       let pictures: Record<string, string> = {};
       try {
         const drawing = withParts(parseDiagram(source), path => libraries[path]);
-        pictures = await pictureData(document.uri, drawing.style, drawing.icons?.values());
+        pictures = await pictureData(document.uri, drawing.style, [...drawing.icons?.values() ?? [], ...drawing.darkIcons?.values() ?? []]);
       } catch { /* 読めない図には絵も無い */ }
       post({
         kind, source, libraries, itemTable, locale: hostLocale(), pictures,
@@ -93,6 +94,20 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
         case 'pick-picture': {
           const chosen = await choosePicture(document.uri);
           post({ kind: 'picked', id: message.id, ...(chosen === undefined ? {} : chosen) });
+          return;
+        }
+        case 'register-icon': {
+          if (message.folder) {
+            // Many at once: they are offered in the menu, none put on the drawing.
+            if (await registerIconFolder(document.uri) > 0) await send('update');
+            post({ kind: 'registered', id: message.id });
+            return;
+          }
+          const name = await registerIcon(document.uri);
+          // The canvas hears of the new name before it puts the icon on the
+          // drawing, so the picture is there to draw.
+          if (name !== undefined) await send('update');
+          post({ kind: 'registered', id: message.id, ...(name === undefined ? {} : { name }) });
           return;
         }
         case 'source':
