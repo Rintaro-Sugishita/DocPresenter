@@ -1,5 +1,6 @@
-// A new diagram: its kind asked first — `flow`, laid out from its arrows, or
-// `free`, drawn where the shapes are put — then where it goes and its name.
+// A new diagram: its kind asked first — `flow`, laid out from its arrows,
+// `swim`, the same in lanes, or `free`, drawn where the shapes are put — then
+// where it goes and its name.
 //
 // A diagram usually belongs to one document, so the folders offered first are
 // the documents' own (`docs/auth-design/` beside `docs/auth-design.md`), then
@@ -8,7 +9,8 @@
 
 import * as vscode from 'vscode';
 import { starterDiagram, type DiagramKind } from '@docpresenter/editor/starter';
-import { itemTableName, newItemTable, parseDiagram, starterScreen, withParts } from '@docpresenter/diagram';
+import { itemTableName, newItemTable, parseDiagram, starterScreen, useItemSettings, withParts } from '@docpresenter/diagram';
+import { readSettings, SETTINGS_FILE } from '@docpresenter/markdown';
 import {
   folderOf, nameMessage, numbersInUse, pickFolder, withoutExtension, workspaceFiles, type FolderChoice,
 } from './document-command.js';
@@ -29,6 +31,7 @@ export async function newDiagram(target?: vscode.Uri): Promise<void> {
   type KindItem = vscode.QuickPickItem & { layout: DiagramKind | 'screen' };
   const kinds: KindItem[] = [
     { label: t('vscode.newDiagram.flow'), detail: t('vscode.newDiagram.flowDetail'), layout: 'flow' },
+    { label: t('vscode.newDiagram.swim'), detail: t('vscode.newDiagram.swimDetail'), layout: 'swim' },
     { label: t('vscode.newDiagram.free'), detail: t('vscode.newDiagram.freeDetail'), layout: 'free' },
     { label: t('vscode.newDiagram.screen'), detail: t('vscode.newDiagram.screenDetail'), layout: 'screen' },
   ];
@@ -58,6 +61,7 @@ export async function newDiagram(target?: vscode.Uri): Promise<void> {
     const source = starterScreen(table, hostLocale());
     await vscode.workspace.fs.writeFile(files.at(path), new TextEncoder().encode(source));
     if (!await files.exists(tablePath)) {
+      useItemSettings(readSettings(await files.read?.(SETTINGS_FILE)));
       const made = newItemTable(withParts(parseDiagram(source), () => undefined), hostLocale());
       await vscode.workspace.fs.writeFile(files.at(tablePath), new TextEncoder().encode(made));
     }

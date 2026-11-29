@@ -5,7 +5,7 @@ import { defineMessages } from '@docpresenter/base';
 
 export const DOC_MESSAGES = defineMessages({
   'doc.unsupported': '{path} は扱えません（.md・.dgm・.table を指定してください）',
-  'doc.table.removed': '削除 {file}（{source} が無くなった）',
+  'doc.table.removed': '削除しました: {file}（{source} が無くなったためです）',
   'doc.table.wouldRemove': '{file} は {source} が無くなったので消せます（--no-prune のため残しています）',
   'doc.table.edited': '{file} は {source} が無くなったが、書き出した後に書き換えられているので消しません',
   'doc.table.summary': '表: 書き出し {written} 件、変わらないので飛ばしたもの {skipped} 件、削除 {removed} 件、失敗 {failed} 件',
@@ -44,9 +44,10 @@ export const DOC_MESSAGES = defineMessages({
   'doc.init.noGuide': '同梱の書き方の仕様書（init/guide.md）が見つかりません。npm run build:cli を実行してください',
   'doc.init.made': '作成 {path}',
   'doc.init.appended': '追記 {path}',
+  'doc.init.updated': '更新 {path}',
   'doc.init.kept': 'そのまま {path}',
-  'doc.init.done': '作業場を用意しました（作成 {made} 件、追記 {appended} 件、そのまま {kept} 件）。最初の文書は {document}（文書番号 {number}）',
-  'doc.init.doneNoDocument': '作業場を用意しました（作成 {made} 件、追記 {appended} 件、そのまま {kept} 件）。文書はもうあるので、最初の文書は作っていません（--name で作れます）',
+  'doc.init.done': '作業場を用意しました（作成 {made} 件、更新 {updated} 件、追記 {appended} 件、そのまま {kept} 件）。最初の文書は {document}（文書番号 {number}）',
+  'doc.init.doneNoDocument': '作業場を用意しました（作成 {made} 件、更新 {updated} 件、追記 {appended} 件、そのまま {kept} 件）。文書はもうあるので、最初の文書は作っていません（--name で作れます）',
   'doc.new.what': 'new のあとに doc か diagram を指定してください',
   'doc.new.made': '{path} を作りました（文書番号 {number}）',
   'doc.help': `docpresenter — 設計書を書き出す・確かめる・整形する・取り込む
@@ -58,7 +59,7 @@ export const DOC_MESSAGES = defineMessages({
   docpresenter import <file.pptx|file.pdf>... [--write] [--into <reviews/x.review.yml>]
   docpresenter init   --title <題名> [--name <名前>] [--number <番号> | --series <接頭辞>]
   docpresenter new doc <ファイル> --title <題名> [--number <番号> | --series <接頭辞>]
-  docpresenter new diagram <ファイル> [--kind flow|free|screen]
+  docpresenter new diagram <ファイル> [--kind flow|swim|free|screen]
 
   ファイルとフォルダはいくつでも指定できます。何も指定しなければ作業場全体です。
   フォルダから拾う .md は output: を持つ文書だけです（部品の .md は書き出しません）。
@@ -76,6 +77,7 @@ export:
       --diff-from <rev|dir>   その版からの変更に印を付ける
       --show-removed none|strike  消えた行の見せ方
       --no-review-notes  PDF に指摘と回答を載せない（納品用）
+      --no-diagram-notes 図の注釈（style の note:）を書き出しに入れない
       --range <名前>     表の名前付き範囲の行だけを書き出す
       --raw              表のセルを記法を除かず、書かれたままの文字で出す
       --bundle           表の JSON を 1 つのファイル（tables.json）にまとめる
@@ -99,7 +101,7 @@ new doc:                 文書と改訂履歴をテンプレートから作る�
       --number <番号>    文書番号。使われていれば断る
       --series <接頭辞>  その系列の次の番号を採る（新しい系列なら 001）。どちらも無ければ一番多い系列の次
 new diagram:
-      --kind flow|free|screen
+      --kind flow|swim|free|screen
                          矢印から並べる図か、置いた所に描く図か、項目一覧つきの画面か（既定 flow）
 
 共通:
@@ -152,9 +154,10 @@ new diagram:
   'doc.init.noGuide': 'The shipped writing guide (init/guide.md) is missing; run npm run build:cli',
   'doc.init.made': 'Made {path}',
   'doc.init.appended': 'Added to {path}',
+  'doc.init.updated': 'Updated {path}',
   'doc.init.kept': 'Kept {path}',
-  'doc.init.done': 'The workspace is set up ({made} made, {appended} added to, {kept} kept). The first document is {document} (number {number})',
-  'doc.init.doneNoDocument': 'The workspace is set up ({made} made, {appended} added to, {kept} kept). It has documents already, so no first document was made (--name makes one)',
+  'doc.init.done': 'The workspace is set up ({made} made, {updated} updated, {appended} added to, {kept} kept). The first document is {document} (number {number})',
+  'doc.init.doneNoDocument': 'The workspace is set up ({made} made, {updated} updated, {appended} added to, {kept} kept). It has documents already, so no first document was made (--name makes one)',
   'doc.new.what': 'After new, say doc or diagram',
   'doc.new.made': 'Made {path} (number {number})',
   'doc.help': `docpresenter — export, check, format and import design documents
@@ -166,7 +169,7 @@ Usage:
   docpresenter import <file.pptx|file.pdf>... [--write] [--into <reviews/x.review.yml>]
   docpresenter init   --title <title> [--name <name>] [--number <n> | --series <prefix>]
   docpresenter new doc <file> --title <title> [--number <n> | --series <prefix>]
-  docpresenter new diagram <file> [--kind flow|free|screen]
+  docpresenter new diagram <file> [--kind flow|swim|free|screen]
 
   Name any number of files and folders. Nothing named means the whole workspace.
   From a folder, only the .md files with an output: are exported (not the parts).
@@ -185,6 +188,7 @@ export:
       --diff-from <rev|dir>   Mark what changed since that version
       --show-removed none|strike  How removed lines are shown
       --no-review-notes  Leave the review out of PDFs (a copy to deliver)
+      --no-diagram-notes Leave the notes on drawings (note: in a style) out
       --range <name>     Only the rows of a table's named range
       --raw              Tables' cells as written, notation and all
       --bundle           Every table's JSON in one file (tables.json)
@@ -208,7 +212,7 @@ new doc:                 A document and its revision history from the templates 
       --number <n>       Its number; refused when taken
       --series <prefix>  The next number of that series (001 for a new one). Without either, the next of the largest series
 new diagram:
-      --kind flow|free|screen
+      --kind flow|swim|free|screen
                          Laid out from its arrows, drawn where shapes are put, or a screen with its item table (flow when absent)
 
 Common:

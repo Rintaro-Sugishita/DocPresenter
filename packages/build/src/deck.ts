@@ -8,9 +8,9 @@
 // it; prose on its own becomes a slide of text.
 
 import { isWorkbookPath } from '@docpresenter/xlsx';
-import { parseDiagram, parseRuns, withParts, type Run } from '@docpresenter/diagram';
+import { parseDiagram, parseRuns, withParts, type Run, withoutNotes } from '@docpresenter/diagram';
 import {
-  cellAt, columnWidths, describe, shownText, fencesOf, joinPath, parseTable, selectRows, sheetsOf, viewOf,
+  cellAt, columnWidths, describe, displayMath, shownText, fencesOf, MATH_PICTURE, joinPath, parseTable, selectRows, sheetsOf, viewOf,
   type Block as DocBlock, type Cell, type DiffMarks, type DocumentFile,
   type MermaidView, type NumberedElement, type ResolvedDocument, type TableFile,
 } from '@docpresenter/markdown';
@@ -32,6 +32,8 @@ export interface DeckOptions {
   readonly pictures?: ReadonlyMap<string, MermaidPicture>;
   /** The document's own path, which a table written in its prose is named after. */
   readonly root?: string;
+  /** Whether the drawings' notes go on the slides; yes unless said otherwise. */
+  readonly diagramNotes?: boolean;
 }
 
 export function deckOf(options: DeckOptions): Deck {
@@ -92,7 +94,7 @@ function blockOf(
       // than as a name PowerPoint has never heard of.
       const drawing = withParts(parseDiagram(source),
         used => asLf(options.workspace).read(joinPath(block.path, used)));
-      return drawingOf(drawing, {
+      return drawingOf(options.diagramNotes === false ? withoutNotes(drawing) : drawing, {
         diagnostics, locale, source: block.path, ...(marks ? { marks } : {}),
       });
     } catch (error) {
@@ -168,9 +170,21 @@ function proseBlocks(text: string, options: DeckOptions, source?: string): Block
     paragraphs = [];
   };
   const prose = (line: string): readonly Run[] => parseRuns(substitute(line, options.resolved));
+  const formulas = new Map(displayMath(text).map(one => [one.from, one]));
   /** The lines from..to, as text — and as a table wherever a Markdown table stands. */
   const take = (from: number, to: number): void => {
     for (let at = from; at < to;) {
+      // A formula on lines of its own: its picture, or its TeX where none could be made.
+      const formula = formulas.get(at);
+      if (formula && formula.to < to) {
+        flush();
+        const picture = options.pictures?.get(`${MATH_PICTURE}${formula.tex}`);
+        blocks.push(picture
+          ? { kind: 'picture', data: picture.data, width: picture.width, height: picture.height }
+          : { kind: 'text', paragraphs: codeLines(`$$${formula.tex}$$`) });
+        at = formula.to + 1;
+        continue;
+      }
       const table = markdownTable(lines, at, to);
       if (table) {
         flush();

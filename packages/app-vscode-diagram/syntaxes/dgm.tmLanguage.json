@@ -45,7 +45,7 @@
     },
 
     "semantics": {
-      "begin": "^\\s*(free|flow)\\b([^{]*)(\\{)\\s*$",
+      "begin": "^\\s*(free|flow|swim)\\b([^{]*)(\\{)\\s*$",
       "beginCaptures": {
         "1": { "name": "keyword.control.section.dgm" },
         "2": { "name": "entity.name.section.dgm", "patterns": [{ "include": "#direction" }] },
@@ -59,9 +59,11 @@
         { "include": "#rows-inline" },
         { "include": "#rows-block" },
         { "include": "#group" },
+        { "include": "#lane-block" },
         { "include": "#line-node" },
         { "include": "#connection" },
         { "include": "#part-use" },
+        { "include": "#named-shape" },
         { "include": "#shape" }
       ]
     },
@@ -117,6 +119,50 @@
       }
     },
 
+    "lane-block": {
+      "comment": "`lane id \"label\" {` … `}` — a lane of a swim, one line a step (spec/dgm.md §3.6). A region of its own, so that its closing brace does not close the swim.",
+      "begin": "^\\s*(lane)\\s+([A-Za-z0-9_぀-鿿]+)\\s*(\"[^\"]*\")?\\s*(\\{)\\s*$",
+      "beginCaptures": {
+        "1": { "name": "keyword.other.lane.dgm" },
+        "2": { "name": "entity.name.tag.dgm" },
+        "3": { "name": "string.quoted.double.label.dgm", "patterns": [{ "include": "#inline" }] },
+        "4": { "name": "punctuation.section.block.begin.dgm" }
+      },
+      "end": "^\\s*(\\})\\s*$",
+      "endCaptures": { "1": { "name": "punctuation.section.block.end.dgm" } },
+      "name": "meta.lane.dgm",
+      "patterns": [
+        { "include": "#comments" },
+        { "include": "#step-group" },
+        { "include": "#line-node" },
+        { "include": "#part-use" },
+        { "include": "#named-shape" },
+        { "include": "#shape" }
+      ]
+    },
+
+    "step-group": {
+      "comment": "`group prep \"出荷準備\" {` … `}` in a lane — shapes side by side at one step, framed.",
+      "begin": "^\\s*()()(group)\\s+([A-Za-z0-9_぀-鿿]+)\\s*(\"[^\"]*\")?\\s*(\\{)\\s*$",
+      "beginCaptures": {
+        "1": { "name": "constant.numeric.step.dgm" },
+        "2": { "name": "punctuation.separator.step.dgm" },
+        "3": { "name": "keyword.other.group.dgm" },
+        "4": { "name": "entity.name.tag.dgm" },
+        "5": { "name": "string.quoted.double.label.dgm", "patterns": [{ "include": "#inline" }] },
+        "6": { "name": "punctuation.section.block.begin.dgm" }
+      },
+      "end": "^\\s*(\\})\\s*$",
+      "endCaptures": { "1": { "name": "punctuation.section.block.end.dgm" } },
+      "patterns": [
+        { "include": "#comments" },
+        { "include": "#line-node" },
+        { "include": "#part-use" },
+        { "include": "#named-shape" },
+        { "include": "#shape" }
+      ]
+    },
+
     "direction": {
       "comment": "Mermaid's words for the way a flow runs (spec/dgm.md §3.5): a word of its own in the header.",
       "match": "(?<!\\S)(TB|TD|BT|LR|RL)(?!\\S)",
@@ -163,9 +209,25 @@
       }
     },
 
+    "named-shape": {
+      "comment": "`id@{ shape: doc, label: \"…\" }` — a shape Mermaid names rather than brackets (§3.1).",
+      "match": "^\\s*([A-Za-z0-9_぀-鿿]+)\\s*(@\\{)\\s*(shape)\\s*(:)\\s*([\\w-]+)\\s*(?:(,)\\s*(label)\\s*(:)\\s*(\"(?:[^\"\\\\]|\\\\.)*\"))?\\s*(\\})\\s*(?:(:::)([\\w-]+))?\\s*$",
+      "captures": {
+        "1": { "name": "entity.name.tag.dgm" },
+        "2": { "name": "keyword.operator.shape.dgm" },
+        "3": { "name": "variable.parameter.dgm" },
+        "5": { "name": "support.constant.shape.dgm" },
+        "7": { "name": "variable.parameter.dgm" },
+        "9": { "name": "string.quoted.double.label.dgm" },
+        "10": { "name": "keyword.operator.shape.dgm" },
+        "11": { "name": "punctuation.definition.class.dgm" },
+        "12": { "name": "entity.other.attribute-name.class.dgm" }
+      }
+    },
+
     "shape": {
       "comment": "The bracket pair is the shape (§3.1). Longer pairs are tried first, as the reader does.",
-      "match": "^\\s*([A-Za-z0-9_぀-鿿]+)\\s*(\\[/|\\[\\\\|\\{\\{|\\(\\[|\\[\\(|\\(\\(|>|\\[|\\{|\\(|\")(.*?)(\\\\\\]|/\\]|\\}\\}|\\]\\)|\\)\\]|\\)\\)|\\]|\\}|\\)|\")\\s*(?:(:::)([\\w-]+))?\\s*$",
+      "match": "^\\s*([A-Za-z0-9_぀-鿿]+)\\s*(\\[\\[|\\[/|\\[\\\\|\\{\\{|\\(\\[|\\[\\(|\\(\\(|>|\\[|\\{|\\(|\")(.*?)(\\]\\]|\\\\\\]|/\\]|\\}\\}|\\]\\)|\\)\\]|\\)\\)|\\]|\\}|\\)|\")\\s*(?:(:::)([\\w-]+))?\\s*$",
       "captures": {
         "1": { "name": "entity.name.tag.dgm" },
         "2": { "name": "keyword.operator.shape.dgm" },
@@ -343,7 +405,7 @@
     },
 
     "pin": {
-      "match": "^\\s*([A-Za-z0-9_぀-鿿]+)\\s*(@)\\s*(\\(\\s*-?\\d+\\s*,\\s*-?\\d+\\s*\\))\\s*(?:(\\d+)(x)(\\d+))?\\s*(?:(z)\\s*(:)\\s*(-?\\d+))?\\s*$",
+      "match": "^\\s*([A-Za-z0-9_぀-鿿]+)\\s*(@)\\s*(\\(\\s*-?\\d+\\s*,\\s*-?\\d+\\s*\\))\\s*(?:(\\d+)(x)(\\d+))?\\s*(?:(z)\\s*(:)\\s*(-?\\d+))?\\s*(lock)?\\s*$",
       "captures": {
         "1": { "name": "variable.other.dgm" },
         "2": { "name": "keyword.operator.at.dgm" },
@@ -353,7 +415,8 @@
         "6": { "name": "constant.numeric.height.dgm" },
         "7": { "name": "support.type.property-name.dgm" },
         "8": { "name": "punctuation.separator.key-value.dgm" },
-        "9": { "name": "constant.numeric.dgm" }
+        "9": { "name": "constant.numeric.dgm" },
+        "10": { "name": "storage.modifier.lock.dgm" }
       }
     },
 

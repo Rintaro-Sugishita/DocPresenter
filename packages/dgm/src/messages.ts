@@ -44,7 +44,7 @@ export const CLI_MESSAGES = defineMessages({
   'cli.new.needsPath': '作るファイルのパスを指定してください',
   'cli.new.onePath': '一度に作れるのは 1 つです',
   'cli.new.exists': '{path} はもうあります。上書きはしません',
-  'cli.new.badKind': '--kind は flow・free・screen のどれかで指定してください: {value}',
+  'cli.new.badKind': '--kind は flow・swim・free・screen のどれかで指定してください: {value}',
   'cli.new.made': '{path} を作りました',
   'cli.name.empty': '名前が空です',
   'cli.name.characters': '「{name}」にはファイル名に使えない文字があります（\\ : * ? " < > |）',
@@ -57,7 +57,7 @@ export const CLI_MESSAGES = defineMessages({
   dgm check  [<ファイル|フォルダ>...] [--strict]
   dgm format [<ファイル|フォルダ>...] [--write] [--check]
   dgm items  [<ファイル|フォルダ>...] [--write] [--check] [--create]
-  dgm new    <ファイル> [--kind flow|free|screen]
+  dgm new    <ファイル> [--kind flow|swim|free|screen]
 
   ファイルとフォルダはいくつでも指定でき、フォルダは中の .dgm を全部扱います。
   何も指定しなければ作業場全体です。
@@ -79,7 +79,7 @@ items:                   画面の項目一覧（items "….table"）に、画�
       --check            揃っていない表があれば終了コード 1 にする（CI 向け）
       --create           項目一覧の無い画面に、横に <画面>-items.table を作って結ぶ（書き込む）
 new:                     新しい図を作る（既にあるファイルは上書きしない）
-      --kind flow|free|screen
+      --kind flow|swim|free|screen
                          矢印から並べる図か、置いた所に描く図か、項目一覧つきの画面か（既定 flow）
 
 共通:
@@ -132,7 +132,7 @@ new:                     新しい図を作る（既にあるファイルは上�
   'cli.new.needsPath': 'Name the file to make',
   'cli.new.onePath': 'Only one can be made at a time',
   'cli.new.exists': '{path} is already there; nothing is written over',
-  'cli.new.badKind': '--kind is flow, free or screen: {value}',
+  'cli.new.badKind': '--kind is flow, swim, free or screen: {value}',
   'cli.new.made': 'Made {path}',
   'cli.name.empty': 'The name is empty',
   'cli.name.characters': '“{name}” has characters no file name can (\\ : * ? " < > |)',
@@ -145,7 +145,7 @@ Usage:
   dgm check  [<file|folder>...] [--strict]
   dgm format [<file|folder>...] [--write] [--check]
   dgm items  [<file|folder>...] [--write] [--check] [--create]
-  dgm new    <file> [--kind flow|free|screen]
+  dgm new    <file> [--kind flow|swim|free|screen]
 
   Name any number of files and folders; a folder means every .dgm in it.
   Nothing named means the whole workspace.
@@ -167,7 +167,7 @@ items:                   List a screen's items in its item table (items "….tab
       --check            Exit with 1 when a table does not match (for CI)
       --create           Give a screen with no item table one beside it, <screen>-items.table (writes)
 new:                     Make a new drawing (never over a file that is there)
-      --kind flow|free|screen
+      --kind flow|swim|free|screen
                          Laid out from its arrows, drawn where shapes are put, or a screen with its item table (flow when absent)
 
 Common:

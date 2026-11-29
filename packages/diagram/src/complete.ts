@@ -42,6 +42,10 @@ export interface Completion {
   readonly again?: boolean;
   /** Ordering within the list, where the order matters more than the alphabet. */
   readonly sort?: string;
+  /** What typing is matched against, when more than the label should find it. */
+  readonly filter?: string;
+  /** The one the list starts on: what is written most often. */
+  readonly preselect?: boolean;
 }
 
 export interface CompletionContext {
@@ -49,6 +53,8 @@ export interface CompletionContext {
   readonly parts?: ReadonlyMap<string, Part>;
   /** Files a `use` line could name, written relative to this file. */
   readonly libraries?: readonly string[];
+  /** The repository's own icons (`.docpresenter/icons.yml`): each name and its picture's path. */
+  readonly icons?: ReadonlyMap<string, string>;
   readonly locale?: Locale;
 }
 
@@ -57,7 +63,7 @@ const ID = '[A-Za-z0-9_぀-鿿]';
 const ID_END = ID;
 const TYPED_WORD = /[\w./-]*$/;
 
-/** The twelve pairs, in the order a reader of flowcharts reaches for them. */
+/** The pairs (and the one shape Mermaid names), in the order a reader of flowcharts reaches for them. */
 const SHAPES: readonly { open: string; close: string; shape: ShapeKind }[] = [
   { open: '[', close: ']', shape: 'rect' },
   { open: '(', close: ')', shape: 'round-rect' },
@@ -71,6 +77,8 @@ const SHAPES: readonly { open: string; close: string; shape: ShapeKind }[] = [
   { open: '[\\', close: '/]', shape: 'loop-end' },
   { open: '>', close: ']', shape: 'note' },
   { open: '"', close: '"', shape: 'text' },
+  { open: '[[', close: ']]', shape: 'subroutine' },
+  { open: '@{ shape: doc, label: "', close: '" }', shape: 'document' },
 ];
 
 const CONNECTORS: readonly { written: string; detail: DiagramMessage }[] = [
@@ -93,6 +101,12 @@ const PROPERTIES: readonly { name: string; detail: DiagramMessage }[] = [
   { name: 'arrow', detail: 'diagram.complete.lineArrow' },
   { name: 'slope', detail: 'diagram.complete.slope' },
   { name: 'weight', detail: 'diagram.complete.weight' },
+  { name: 'font', detail: 'diagram.complete.font' },
+  { name: 'font-size', detail: 'diagram.complete.fontSize' },
+  { name: 'enabled', detail: 'diagram.complete.enabled' },
+  { name: 'visible', detail: 'diagram.complete.visible' },
+  { name: 'opacity', detail: 'diagram.complete.opacity' },
+  { name: 'note', detail: 'diagram.complete.note' },
 ];
 
 /** The tokens the shipped theme gives a meaning to. Any other is passed on as written. */
@@ -102,18 +116,23 @@ const TOKENS: Readonly<Record<string, readonly string[]>> = {
   align: ['left', 'center', 'right'],
   arrow: ['none', 'start', 'end', 'both'],
   slope: ['down', 'up'],
+  enabled: ['false'],
+  visible: ['false'],
+  item: ['no'],
 };
 const CLASSES = ['changed', 'pending', 'removed', 'disabled'];
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 
 /** Where in the file a line is. A nested block is the thing its braces belong to. */
-type Frame = 'top' | 'semantics' | 'overlay' | 'layout' | 'style' | 'parts' | 'rows' | 'container';
+type Frame = 'top' | 'semantics' | 'overlay' | 'layout' | 'style' | 'parts' | 'rows' | 'container' | 'members';
 
 /** What the file already says, gathered from every line that can be read. */
 interface Known {
   /** Shapes and groups, by id, in the order written. */
   readonly shapes: Map<string, ShapeKind>;
+  /** What each shape says — its words, or a group's label — for telling ids apart in a list. */
+  readonly texts: Map<string, string>;
   readonly edges: { from: string; to: string }[];
   readonly pinned: Set<string>;
   readonly bent: Set<string>;
@@ -159,12 +178,15 @@ export function completeDiagram(
     case 'style': return inStyle(at);
     case 'parts': return inPart(at);
     case 'rows': return [];
+    case 'members': return groupMembers(at);
   }
 }
 
-const SECTION = /^(free|flow|overlay|layout|style|parts)\b[^{]*\{$/;
+const SECTION = /^(free|flow|swim|overlay|layout|style|parts)\b[^{]*\{$/;
 const CONTAINER_OPEN = new RegExp(`^(stack|grid|tabs)\\s+(${ID}+)\\s*(?:\\([^)]*\\))?\\s*\\{(.*)$`);
 const ROWS_OPEN = new RegExp(`^${ID}+\\s+[A-Za-z0-9_-]+:\\s*\\{\\s*$`);
+/** `group g "…" {` with its members on the lines below. */
+const GROUP_OPEN = new RegExp(`^group\\s+${ID}+[^{}]*\\{[^}]*$`);
 
 /**
  * The frame each line opens in, and the names the file holds.
@@ -174,7 +196,7 @@ const ROWS_OPEN = new RegExp(`^${ID}+\\s+[A-Za-z0-9_-]+:\\s*\\{\\s*$`);
  */
 function read(lines: readonly string[], typing: number): { frames: Frame[]; known: Known } {
   const known: Known = {
-    shapes: new Map(), edges: [], pinned: new Set(), bent: new Set(), styled: new Set(),
+    shapes: new Map(), texts: new Map(), edges: [], pinned: new Set(), bent: new Set(), styled: new Set(),
     held: new Set(), classes: new Set(), sections: new Set(), callouts: 0, theme: false,
   };
   const frames: Frame[] = [];
@@ -193,7 +215,8 @@ function read(lines: readonly string[], typing: number): { frames: Frame[]; know
       if (section) known.sections.add(section[1]!);
       const opened: Frame = section ? sectionFrame(section[1]!)
         : frame === 'layout' && CONTAINER_OPEN.test(text) ? 'container'
-          : frame === 'semantics' && ROWS_OPEN.test(text) ? 'rows' : frame;
+          : frame === 'semantics' && ROWS_OPEN.test(text) ? 'rows'
+            : frame === 'semantics' && GROUP_OPEN.test(text) ? 'members' : frame;
       for (let i = 0; i < change; i++) stack.push(opened);
     } else {
       for (let i = 0; i < -change; i++) stack.pop();
@@ -203,7 +226,7 @@ function read(lines: readonly string[], typing: number): { frames: Frame[]; know
 }
 
 function sectionFrame(name: string): Frame {
-  return name === 'free' || name === 'flow' ? 'semantics' : name as Frame;
+  return name === 'free' || name === 'flow' || name === 'swim' ? 'semantics' : name as Frame;
 }
 
 function count(text: string, char: string): number {
@@ -224,7 +247,12 @@ const RULE_LINE = new RegExp(`^(${ID}+)\\s*\\{`);
 function take(frame: Frame, text: string, known: Known): void {
   if (frame === 'semantics') {
     const group = GROUP_LINE.exec(text);
-    if (group) { known.shapes.set(group[1]!, 'group'); return; }
+    if (group) {
+      known.shapes.set(group[1]!, 'group');
+      const label = /^group\s+\S+\s*"([^"]*)"/.exec(text)?.[1];
+      if (label) known.texts.set(group[1]!, label);
+      return;
+    }
     const line = LINE_NODE.exec(text);
     if (line) { known.shapes.set(line[1]!, 'line'); return; }
     const edge = EDGE_LINE.exec(text);
@@ -235,7 +263,10 @@ function take(frame: Frame, text: string, known: Known): void {
         known.classes.add(name);
         return '';
       });
-      known.shapes.set(node[1]!, SHAPES.find(one => written.startsWith(one.open))?.shape ?? 'rect');
+      const shape = SHAPES.find(one => written.trim().startsWith(one.open));
+      known.shapes.set(node[1]!, shape?.shape ?? 'rect');
+      const words = wordsIn(written.trim(), shape);
+      if (words) known.texts.set(node[1]!, words);
     }
   } else if (frame === 'layout') {
     const bend = BEND_LINE.exec(text);
@@ -271,12 +302,12 @@ function atTop({ before, column, known, say, context }: At): Completion[] {
     ].map((one, i) => ({ ...one, kind: 'library', insert: one.label, from, sort: String(i).padStart(4, '0') }));
   }
   // `flow |` — which way it runs, as Mermaid's `flowchart LR` says it.
-  const heading = /^\s*flow\s+([A-Z]*)$/.exec(before);
+  const heading = /^\s*(?:flow|swim)\s+([A-Z]*)$/.exec(before);
   if (heading) return directions(column - heading[1]!.length, say);
   if (!/^\s*[a-z]*$/.test(before)) return [];
 
   const from = column - before.trimStart().length;
-  const drawing = ['free', 'flow', 'overlay'].some(name => known.sections.has(name));
+  const drawing = ['free', 'flow', 'swim', 'overlay'].some(name => known.sections.has(name));
   const found: Completion[] = [];
   const add = (one: Omit<Completion, 'from' | 'sort'>): void => {
     if (one.kind === 'section' && known.sections.has(one.label)) return;
@@ -285,6 +316,10 @@ function atTop({ before, column, known, say, context }: At): Completion[] {
   // A file holds one drawing. Once it has one, the others are not on offer.
   if (!drawing) {
     add({ label: 'flow', kind: 'section', insert: 'flow $1{\n\t$0\n}', detail: say('diagram.complete.flow') });
+    add({
+      label: 'swim', kind: 'section', insert: 'swim {\n\tlane ${1:id} "$2" {\n\t\t$0\n\t}\n}',
+      detail: say('diagram.complete.swim'),
+    });
     add({ label: 'free', kind: 'section', insert: 'free $1{\n\t$0\n}', detail: say('diagram.complete.free') });
     add({
       label: 'overlay', kind: 'section', insert: 'overlay "${1:image.png}" {\n\t$0\n}',
@@ -298,7 +333,7 @@ function atTop({ before, column, known, say, context }: At): Completion[] {
   add({ label: 'style', kind: 'section', insert: 'style {\n\t$0\n}', detail: say('diagram.complete.style') });
   add({ label: 'use', kind: 'keyword', insert: 'use "$1"', detail: say('diagram.complete.use'), again: true });
   // A screen's item table: a screen is drawn where its shapes are put.
-  if (!known.sections.has('overlay') && !known.sections.has('flow')) {
+  if (!known.sections.has('overlay') && !known.sections.has('flow') && !known.sections.has('swim')) {
     add({ label: 'items', kind: 'keyword', insert: 'items "${1:items.table}"', detail: say('diagram.complete.items') });
   }
   add({ label: 'parts', kind: 'section', insert: 'parts {\n\t$0\n}', detail: say('diagram.complete.parts') });
@@ -312,8 +347,8 @@ function inSemantics(at: At): Completion[] {
   const way = new RegExp(`^\\s*group\\s+${ID}+\\s*(?:"[^"]*")?\\s+([A-Z]*)$`).exec(before);
   if (way) return directions(column - way[1]!.length, say);
 
-  // `group g "…" { a; b; |`
-  const members = new RegExp(`^\\s*group\\s+(${ID}+)\\s*(?:"[^"]*")?\\s*(?:(?:TB|TD|BT|LR|RL)\\s*)?\\{([^}]*?)(${ID}*)$`).exec(before);
+  // `group g "…" { a; b; |`, and a lane's members the same way.
+  const members = new RegExp(`^\\s*(?:group|lane)\\s+(${ID}+)\\s*(?:"[^"]*")?\\s*(?:(?:TB|TD|BT|LR|RL)\\s*)?\\{([^}]*?)(${ID}*)$`).exec(before);
   if (members) {
     const listed = new Set(members[2]!.split(';').map(one => one.trim()));
     return ids(known, column - members[3]!.length, say,
@@ -348,7 +383,7 @@ function inSemantics(at: At): Completion[] {
 
   // `a |` — what the shape is: a pair of brackets, a part, or a connection.
   const named = new RegExp(`^\\s*(${ID}+)\\s+([A-Za-z0-9_-]*)$`).exec(before);
-  if (named && named[1] !== 'group') {
+  if (named && named[1] !== 'group' && named[1] !== 'lane') {
     const from = column - named[2]!.length;
     return [
       ...SHAPES.map(({ open, close, shape }, i): Completion => ({
@@ -367,12 +402,33 @@ function inSemantics(at: At): Completion[] {
     return [
       ...ids(known, from, say, id => known.shapes.get(id) !== 'group'),
       {
-        label: 'group', kind: 'keyword', insert: 'group ${1:id} "$2" { $0 }',
+        label: 'group', kind: 'keyword', insert: 'group ${1:id} "$2" {\n\t$0\n}',
         detail: say('diagram.complete.group'), from, again: true,
       },
+      // A lane is only read in a swim, so it is only offered there.
+      ...(known.sections.has('swim') ? [{
+        label: 'lane', kind: 'keyword' as const, insert: 'lane ${1:id} "$2" {\n\t$0\n}',
+        detail: say('diagram.complete.lane'), from, again: true,
+      }] : []),
     ];
   }
   return [];
+}
+
+/** The words a shape's line gives it: inside its brackets, or a part's quotes. */
+function wordsIn(written: string, shape: { open: string; close: string } | undefined): string {
+  if (shape && written.endsWith(shape.close)) {
+    return written.slice(shape.open.length, written.length - shape.close.length).replace(/^"|"$/g, '').trim();
+  }
+  return /"([^"]*)"\s*$/.exec(written)?.[1]?.trim() ?? '';
+}
+
+/** A member line of a group written over several lines: one shape, not yet in it. */
+function groupMembers(at: At): Completion[] {
+  const { before, column, known, say } = at;
+  const typed = new RegExp(`^\\s*(${ID}*)$`).exec(before);
+  if (!typed) return [];
+  return ids(known, column - typed[1]!.length, say, id => known.shapes.get(id) !== 'group');
 }
 
 /** Mermaid's four words for the way a flow runs, and its second spelling of one. */
@@ -384,8 +440,11 @@ function directions(from: number, say: Say): Completion[] {
 }
 
 function connectors(from: number, say: Say): Completion[] {
-  return CONNECTORS.map(({ written, detail }) => ({
+  // In the order listed, `-->` first and picked: it is the one written most,
+  // and the alphabet would put `--` and `-.->` ahead of it.
+  return CONNECTORS.map(({ written, detail }, i) => ({
     label: written, kind: 'connector', insert: written, detail: say(detail), from,
+    sort: `~${i}`, ...(i === 0 ? { preselect: true } : {}),
   }));
 }
 
@@ -409,10 +468,17 @@ function parts({ context, say }: At, from: number): Completion[] {
 
 /** The shapes and groups in the file, narrowed by `keep`. */
 function ids(known: Known, from: number, say: Say, keep: (id: string) => boolean): Completion[] {
-  return [...known.shapes].filter(([id]) => keep(id)).map(([id, shape], i) => ({
-    label: id, kind: 'id', insert: id, from, detail: shapeName(shape, say),
-    sort: String(i).padStart(4, '0'),
-  }));
+  return [...known.shapes].filter(([id]) => keep(id)).map(([id, shape], i) => {
+    // The words beside the id, so `loginSc` reads as ログイン画面 in the
+    // list; typing either finds it.
+    const text = known.texts.get(id);
+    return {
+      label: id, kind: 'id', insert: id, from,
+      detail: text ? `${text} — ${shapeName(shape, say)}` : shapeName(shape, say),
+      ...(text ? { filter: `${id} ${text}` } : {}),
+      sort: String(i).padStart(4, '0'),
+    };
+  });
 }
 
 /** What the canvas calls the shape. A group is not one of the twelve, so it has a word of its own. */
@@ -573,9 +639,14 @@ function declarations({ column, say, context }: At, written: string): Completion
     const typed = TYPED_WORD.exec(value[2]!)![0];
     const from = column - typed.length;
     if (property === 'icon') {
-      return stencilParts(context.locale).map(part => ({
-        label: part.name, kind: 'value', insert: part.name, detail: part.label, from,
+      // The project's own first: a team that named its pictures means to use them.
+      const own = [...(context.icons ?? [])].map(([name, path]): Completion => ({
+        label: name, kind: 'value', insert: name, detail: say('diagram.complete.projectIcon', { path }), from,
+        sort: `0${name}`,
       }));
+      return [...own, ...stencilParts(context.locale).map(part => ({
+        label: part.name, kind: 'value' as const, insert: part.name, detail: part.label, from, sort: `1${part.name}`,
+      }))];
     }
     return (TOKENS[property] ?? []).map(token => ({
       label: token, kind: 'value', insert: token, detail: say('diagram.complete.token'), from,

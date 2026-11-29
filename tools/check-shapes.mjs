@@ -69,7 +69,7 @@ check('自動配置の図にピンは書かれない', !added.includes('branch1 
 await page.dblclick(node('branch1'));
 await page.waitForSelector('.dp-canvas-text');
 await page.fill('.dp-canvas-text', '判定する');
-await page.keyboard.press('Enter');
+await page.keyboard.press('Control+Enter');
 await page.waitForTimeout(400);
 check('ダブルクリックで文字を書き換えられる',
   (await page.textContent(node('branch1'))).includes('判定する'),
@@ -77,6 +77,26 @@ check('ダブルクリックで文字を書き換えられる',
 const named = await source();
 check('書き換わるのは同じ 1 行', named.includes('  branch1 {判定する}'),
   named.split('\n').find(l => l.includes('branch1')));
+
+// Enter は改行。ファイルには \n と書かれ、開き直すと行に戻る
+await page.dblclick(node('branch1'));
+await page.waitForSelector('.dp-canvas-text');
+await page.fill('.dp-canvas-text', '判定');
+await page.keyboard.press('End');
+await page.keyboard.press('Enter');
+await page.keyboard.type('する');
+check('Enter では確定せず改行する', await page.isVisible('.dp-canvas-text'));
+await page.keyboard.press('Control+Enter');
+await page.waitForTimeout(400);
+check('改行は \\n と書かれる', (await source()).includes('  branch1 {判定\\nする}'),
+  (await source()).split('\n').find(l => l.includes('branch1')));
+await page.dblclick(node('branch1'));
+await page.waitForSelector('.dp-canvas-text');
+check('開き直すと改行に戻る', (await page.inputValue('.dp-canvas-text')) === '判定\nする',
+  JSON.stringify(await page.inputValue('.dp-canvas-text')));
+await page.fill('.dp-canvas-text', '判定する');
+await page.keyboard.press('Control+Enter');
+await page.waitForTimeout(400);
 
 // 書式バーは表のセルと同じものが、図形の上に浮いて出る
 await page.dblclick(node('branch1'));
@@ -116,7 +136,7 @@ check('Escape なので文字は元のまま',
 await page.dblclick(node('branch1'));
 await page.waitForSelector('.dp-canvas-text');
 await page.fill('.dp-canvas-text', '**必須** か [任意]{color=#1f7a1f}');
-await page.keyboard.press('Enter');
+await page.keyboard.press('Control+Enter');
 await page.waitForTimeout(400);
 check('図形の文字にも md 記法が効く',
   (await page.innerHTML(node('branch1'))).includes('font-weight="600"')
@@ -130,7 +150,7 @@ check('開けばもとの記法が出る',
   (await page.inputValue('.dp-canvas-text')).includes('**必須**'),
   await page.inputValue('.dp-canvas-text'));
 await page.fill('.dp-canvas-text', '判定する');
-await page.keyboard.press('Enter');
+await page.keyboard.press('Control+Enter');
 await page.waitForTimeout(400);
 
 // --- 線を引く ------------------------------------------------------------
@@ -151,6 +171,7 @@ check('線が描かれる', (await page.$$('.dp-canvas-stage [data-edge="branch1
 // --- 種類を変える --------------------------------------------------------
 await page.click(node('branch1'), { button: 'right' });
 await page.waitForSelector('.dp-menu button');
+await page.click(item('図形の種類を変える'));
 await page.click(item('楕円'));
 await page.waitForTimeout(400);
 const reshaped = await source();

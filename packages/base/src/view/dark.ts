@@ -43,6 +43,18 @@ html.${DARK_CLASS} .dp-mermaid-diagram > svg:not(.${PRINT_CLASS} *) {
 html.${DARK_CLASS} .dp-diagram [style*="--dp-fill"]:not([style*="--dp-text"]):not(.${PRINT_CLASS} *) .dp-label {
   fill: #1c1f24;
 }
+/* A drawing's notes: on a dark screen a pale yellow balloon is the brightest
+   thing there, so they go to a dim ochre that still reads as a note. */
+html.${DARK_CLASS} .dp-annotation:not(.${PRINT_CLASS} *) {
+  --dp-note-fill: #3a3424; --dp-note-line: #8a7740; --dp-note-ink: #ddd2ab;
+}
+html.${DARK_CLASS} .dp-canvas-note {
+  background: #3a3424 !important; border-color: #8a7740 !important; color: #ddd2ab !important;
+}
+html.${DARK_CLASS} .dp-figure-notes[aria-pressed="true"] { background: #3a3424; border-color: #8a7740; color: #ddd2ab; }
+/* An icon the repository gives a dark picture for: that one on a dark screen. */
+html.${DARK_CLASS} .dp-part-image-dark:not(.${PRINT_CLASS} *) { display: inline !important; }
+html.${DARK_CLASS} .dp-part-image-light:not(.${PRINT_CLASS} *) { display: none; }
 `;
 
 // --- Colours --------------------------------------------------------------

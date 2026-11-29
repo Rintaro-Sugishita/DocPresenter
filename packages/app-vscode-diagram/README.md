@@ -12,7 +12,7 @@ It comes with [DocPresenter](https://github.com/Rintaro-Sugishita/DocPresenter/b
 the design-document extension, which takes drawings into documents and exports them to HTML, PDF and PowerPoint. It
 also works on its own.
 
-## Two kinds of drawing
+## Kinds of drawing
 
 **flow**: write the shapes and how they connect; the layout is worked out for you.
 
@@ -34,6 +34,34 @@ flow {
 
 <img src="https://raw.githubusercontent.com/Rintaro-Sugishita/DocPresenter/HEAD/packages/app-vscode/images/en/dgm-flow.png" alt="The flowchart laid out from the flow above" width="440">
 
+**swim**: a swimlane diagram, written lane by lane, where **every line of a lane is a step**: the first line step 1,
+the next step 2, a blank line a step the lane has nothing at. Steps run top to bottom and lanes left to right, so you
+read both what each lane does in order and what happens together. Two shapes share a step in a
+`group prep "Packing" { … }`. The arrows are written outside the lanes, as in a flow, and move nothing: they may point
+down, across or back up. Inserting a step adds a blank line to each lane and moving a shape swaps lines, so no other
+line changes — work done by several people merges.
+
+```
+swim Ordering {
+  lane cust "Customer" {
+    order [Place order]
+
+
+    recv ([Receive])
+  }
+
+  lane shop "Shop" {
+
+    accept [Accept]
+    ship [Ship]
+  }
+
+  order  --> accept
+  accept --> ship
+  ship   --> recv
+}
+```
+
 **free**: shapes stay where you put them. The positions are in a `layout` section of their own, so moving a shape
 changes one line there and nothing in what the drawing says.
 
@@ -54,12 +82,40 @@ Right-click a `.dgm` → **"Open in DocPresenter Diagram"**, or press **Ctrl+K V
   **Space+drag** (or a middle-button drag) moves the view.
 - **"Source"** shows the text beside the canvas. While the text cannot be read (half typed), the canvas keeps the last
   picture and says what is wrong.
+- A shape's words **break with Enter** (Ctrl+Enter commits, as DocPresenter's `commitKey` setting says); the file
+  spells the break `\n`.
+- **Add a note** from the right-click menu: words about a shape in a balloon beside it, written in its style
+  (`api { note: "…" }`) — not a shape of its own. **"Notes"** at the top shows or hides them all; hidden, a note is
+  still read by resting the pointer on its shape. Exports draw them unless `docpresenter.exportDiagramNotes` is off.
+- **Put into a group** that is already there, or **take out of the group**, from the right-click menu: the group's
+  line is rewritten and nothing moves.
+- In a free drawing a shape can be **locked** (`lock` at the end of its `layout` line). Also: bring to front / send to
+  back, resize several shapes at once, copy by holding Ctrl when you drop (pressed or released mid-drag), **Make lines
+  level or plumb**, and lines that run square round shapes with **`route: avoid`** (whole drawing or one line).
+- Name a project's own pictures in `.docpresenter/icons.yml` (`name: path`) and write `icon: name`; they are offered
+  under "+ Part" too, where **"Name a picture as an icon…"** adds one from a picture in the repository and **"Name a folder's pictures as
+  icons…"** adds a whole folder's, each named from its file (untick the ones you do not want). Writing
+  `icons.yml` by hand, the repository's pictures are suggested; writing `icon:` in a `.dgm`, the names are. Give a name
+  `light:` and `dark:` pictures under it and a dark screen draws the dark one (exports use the light one).
+- In a swim, drag a shape to another step or lane to move it there (let go where it is to nudge it); where it will
+  land is outlined while you drag, and no other line changes (onto a taken step, the two are put in a group with no
+  frame; give it a label to show one). Drag a shape inside such a group and it alone leaves the group. Right-click a
+  lane to **add a shape** at that step, **insert a step** above or below — in every lane, or **in this lane only** (or
+  the lanes of the shapes picked) — remove an empty step (in every lane, or in this lane only; on a shape, close up
+  the empty step above it), or **add a lane**. A drag that starts on a lane picks what it surrounds.
+- A swim's steps are numbered down its left (in the editor only, never in the file or an export). Press a number to
+  pick its step, drag along the numbers or Shift+click to pick several, and right-click to **insert as many steps**
+  above or below, or **remove them** when they are empty. With lanes picked first (Shift+click for several), the same
+  can be kept to those lanes. The lanes themselves cannot be
+  dragged or resized.
+- With the item table shown, drag the bar between it and the canvas to share the room. The bar over the drawing stays
+  put as it scrolls.
 
 ## Writing a `.dgm` as text
 
 Opened as text (the usual way, without "Open in DocPresenter Diagram"), a `.dgm` is coloured by layer and offers suggestions as you type:
 
-- **At the top**: the sections (`flow` / `free` / `overlay` / `layout` / `style` / `parts`) and `use "…"`. Inside the quotes
+- **At the top**: the sections (`flow` / `swim` / `free` / `overlay` / `layout` / `style` / `parts`) and `use "…"`. Inside the quotes
   of `use`: `default`, `icons`, and the workspace's files of parts, written relative to this drawing.
 - **After a shape's id**: the twelve bracket pairs (`[ ]`, `([ ])`, `[( )]` …), the parts the drawing's libraries declare
   (`textbox:` …), and the connectors. **After a connector**: the shapes not yet joined from that one.
@@ -91,6 +147,19 @@ Command Palette, or right-click a `.dgm` in the Explorer) or VS Code's own **"Fo
 `.dgm`) saves the drawing as an SVG file, offering the drawing's own folder and name. The theme's drawing rules go
 inside the file, and pictures a part points at by path are embedded, so it looks the same in a browser, an image
 viewer or an office program.
+
+## To and from Mermaid
+
+**"DocPresenter Diagram: Write This Diagram as Mermaid (flowchart)"** writes a `flow` or `free` drawing as a Mermaid
+`flowchart` and opens it, unsaved, beside the drawing. **"Convert Mermaid Flowchart to a Diagram (.dgm)"** does the
+reverse; in Markdown, select a ```` ```mermaid ```` block first to convert just that. Neither changes the file it
+reads. What the other notation has no word for — coordinates, pictures, click handlers — is left behind, and a message
+says what.
+
+## Unsaved drawings
+
+Set a new file's language mode to `dgm` and it opens on the canvas before it is saved (as do "Open to the Side", SVG
+export and formatting).
 
 ## The format
 

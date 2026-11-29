@@ -72,6 +72,20 @@ describe('.dgm の色付け', () => {
     expect(scopeOf(file, 2, 'a')).toBe('variable.other.dgm');
   });
 
+  it('swim のレーン・段のグループに色が付き、レーンの } で swim は閉じない', () => {
+    const file = 'swim 受注 {\n  lane cust "顧客" {\n    order [注文]\n    recv ([受取])\n\n    group prep "準備" {\n      pick [ピック]\n    }\n  }\n  a --> b\n}\nstyle {\n}';
+    expect(scopeOf(file, 0, 'swim')).toBe('keyword.control.section.dgm');
+    expect(scopeOf(file, 1, 'lane')).toBe('keyword.other.lane.dgm');
+    expect(scopeOf(file, 1, 'cust')).toBe('entity.name.tag.dgm');
+    expect(scopeOf(file, 2, 'order')).toBe('entity.name.tag.dgm');
+    expect(scopeOf(file, 2, '注文')).toBe('string.unquoted.label.dgm');
+    expect(scopeOf(file, 3, 'recv')).toBe('entity.name.tag.dgm');
+    expect(scopeOf(file, 5, 'group')).toBe('keyword.other.group.dgm');
+    expect(scopeOf(file, 6, 'pick')).toBe('entity.name.tag.dgm');
+    expect(scopeOf(file, 9, '-->')).toBe('keyword.operator.connector.dgm');
+    expect(scopeOf(file, 11, 'style')).toBe('keyword.control.section.dgm');
+  });
+
   it('両端の矢印も接続記号として色が付く', () => {
     const file = 'flow {\n  a [A]\n  b [B]\n  a <-.-> b "x"\n}';
     expect(scopeOf(file, 3, '<-.->')).toBe('keyword.operator.connector.dgm');
@@ -130,6 +144,16 @@ describe('.dgm の色付け', () => {
     expect(scopeOf(file, 19, 'dashed')).toBe('support.constant.dgm');
     // 最上位の読めない行は誤り（spec §1）
     expect(scopeOf(file, 21, 'oops')).toBe('invalid.illegal.unrecognized.dgm');
+  });
+
+  it('サブルーチンと名前で書く図形を色分けする', async () => {
+    const file = ['flow {', '  a [[共通]]', '  b@{ shape: doc, label: "仕様書" }:::warn', '}'].join('\n');
+    expect(await scopeOf(file, 1, '[[')).toBe('keyword.operator.shape.dgm');
+    expect(await scopeOf(file, 1, ']]')).toBe('keyword.operator.shape.dgm');
+    expect(await scopeOf(file, 2, 'b')).toBe('entity.name.tag.dgm');
+    expect(await scopeOf(file, 2, 'doc')).toBe('support.constant.shape.dgm');
+    expect(await scopeOf(file, 2, '"仕様書"')).toBe('string.quoted.double.label.dgm');
+    expect(await scopeOf(file, 2, 'warn')).toBe('entity.other.attribute-name.class.dgm');
   });
 
   it('拡張機能の宣言が文法と言語設定を指している', () => {

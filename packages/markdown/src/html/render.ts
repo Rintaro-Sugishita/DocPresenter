@@ -4,8 +4,7 @@
 import { byteLength, DEFAULT_LOCALE, describeError, type ByteSpan, type Locale } from '@docpresenter/base';
 import { MARKDOWN_MESSAGES } from '../messages.js';
 import {
-  parseDiagram, renderDiagram, renderOverlay, specimenOf, withParts,
-} from '@docpresenter/diagram';
+  parseDiagram, renderDiagram, renderOverlay, specimenOf, withParts, withoutNotes } from '@docpresenter/diagram';
 import { describe } from '../numbering/resolve.js';
 import { parseTable } from '../table/parse.js';
 import { importedHeadingOf, sheetsOf } from '../document/sheets.js';
@@ -13,6 +12,7 @@ import type { Block, DocumentFile, Import } from '../document/model.js';
 import type { NumberedElement, ResolvedDocument } from '../numbering/model.js';
 import { markdown, mermaidFigure, viewOf, type RenderEnv } from './markdown.js';
 import { joinPath } from './path.js';
+import { documentVariables, expandVariables } from '../document/variables.js';
 import { legend, markClass, markOf, type DiffMarks, type RemovedText } from './diff.js';
 import { escapeAttr, escapeHtml, renderTable, selectRows } from './table.js';
 
@@ -44,12 +44,35 @@ export interface RenderOptions {
    * around them agree.
    */
   readonly locale?: Locale;
+  /**
+   * The document's own path, for `{{FileName}}` and the like. Without it
+   * those names are left as written; the date and the front matter still fill in.
+   */
+  readonly path?: string;
+  /** What `{{name}}` stands for, when the caller has worked it out already. */
+  readonly variables?: ReadonlyMap<string, string>;
+  /**
+   * For a preview: show the cover as it will be printed, apart from the first
+   * page. What the first sheet writes before its first `##`, when it opens
+   * with a `#` heading, is followed by these rows (the cover's fields) and a
+   * mark where the cover's page ends. Without it the sheet is as written.
+   */
+  readonly coverPage?: readonly (readonly [string, string])[];
+  /**
+   * Whether the drawings' notes are drawn. Yes unless the build was told to
+   * leave them out; left out, a drawing is laid out as if it had none.
+   */
+  readonly diagramNotes?: boolean;
 }
 
 export function renderDocument(
   document: DocumentFile, resolved: ResolvedDocument, given: RenderOptions,
 ): string {
-  const options: RenderOptions = { ...given, locale: given.locale ?? resolved.locale };
+  const options: RenderOptions = {
+    ...given, locale: given.locale ?? resolved.locale,
+    variables: given.variables
+      ?? documentVariables(document.frontmatter, given.path === undefined ? {} : { path: given.path }),
+  };
   const elementByBlock = new Map<unknown, NumberedElement>(
     resolved.elements.map(e => [e.block, e]),
   );
@@ -59,19 +82,48 @@ export function renderDocument(
   const split = sheetsOf(document, resolved);
   const gone = removedPlacer(split.flatMap(sheet => sheet.blocks), options);
   const sheets = split.map(sheet => {
-    const blocks = sheet.blocks
-      .map(block => gone(block, piece => renderBlock(piece, elementByBlock, resolved, options)))
-      .join('\n');
+    const rendered = sheet.blocks
+      .map(block => gone(block, piece => renderBlock(piece, elementByBlock, resolved, options)));
     // A sheet with no heading of its own is named by the document it takes in.
     const borrowed = importedHeadingOf(sheet.blocks, path => options.loader.read(path));
     const title = borrowed ? borrowed.heading.text : sheet.title;
-    return `<section class="dp-sheet" data-sheet="${sheet.index}"`
-      + ` data-title="${escapeAttr(title)}"`
-      + ` data-span="${sheet.span.start},${sheet.span.end}">\n${blocks}\n</section>`;
+    const section = (classes: string, name: string, span: { start: number; end: number }, body: string, more = ''): string =>
+      `<section class="${classes}" data-sheet="${sheet.index}"${more}`
+      + ` data-title="${escapeAttr(name)}"`
+      + ` data-span="${span.start},${span.end}">\n${body}\n</section>`;
+    // The cover, in a preview: the title part of the first sheet, from its `#`
+    // to just before its first `##`, on a page of its own with its fields —
+    // as the PDF prints it. What follows starts the next page.
+    const first = sheet.blocks[0];
+    const titled = options.coverPage !== undefined && sheet.index === 1
+      && first?.kind === 'heading' && first.level === 1;
+    if (!titled) return section('dp-sheet', title, sheet.span, rendered.join('\n'));
+    const at = sheet.blocks.findIndex(block => block.kind === 'heading' && block.level === 2);
+    const cut = at < 0 ? sheet.blocks.length : at;
+    const fields = options.coverPage!.length === 0 ? [] : [
+      '<dl class="dp-cover-fields dp-cover-preview-fields">'
+        + options.coverPage!.map(([name, value]) => `<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd>`).join('')
+        + '</dl>',
+    ];
+    const coverName = MARKDOWN_MESSAGES.in(options.locale ?? DEFAULT_LOCALE)('markdown.cover.sheet');
+    const coverSpan = { start: sheet.span.start, end: sheet.blocks[cut - 1]!.span.end };
+    const cover = section('dp-sheet dp-cover-sheet', coverName, coverSpan,
+      [...rendered.slice(0, cut), ...fields].join('\n'), ' data-cover="true"');
+    if (cut === sheet.blocks.length) return cover;
+    const restSpan = { start: sheet.blocks[cut]!.span.start, end: sheet.span.end };
+    const restTitle = sheet.blocks[cut]!.kind === 'heading' ? titleAfterCover(sheet.blocks[cut]!, resolved) : title;
+    return `${cover}\n${section('dp-sheet', restTitle, restSpan, rendered.slice(cut).join('\n'), ' data-after-cover="true"')}`;
   }).join('\n');
   // The legend belongs to the build, not to the document: it explains marks the
   // author never wrote and cannot remove.
   return options.marks ? `${sheets}\n${legend(options.marks, options.locale)}` : sheets;
+}
+
+/** The tab of the page after the cover: its first `##`, numbered as the reader sees it. */
+function titleAfterCover(heading: Block, resolved: ResolvedDocument): string {
+  const numbered = resolved.elements.find(element => element.block === heading);
+  const text = heading.kind === 'heading' ? heading.text : '';
+  return numbered?.number ? `${numbered.number} ${text}` : text;
 }
 
 /**
@@ -153,11 +205,11 @@ function renderBlock(
       const changed = markClass(markOf(options.marks, block.doc, block.span));
       const marked = changed ? ` class="${changed.trim()}"` : '';
       return `<h${block.level}${label}${marked}${span}>`
-        + `${prefix}${inline(block.text, block.span.start, resolved)}</h${block.level}>`;
+        + `${prefix}${inline(block.text, block.span.start, resolved, options.variables)}</h${block.level}>`;
     }
     case 'prose':
       return `<div class="dp-prose${markClass(markOf(options.marks, block.doc, block.span))}"${span}>`
-        + `${markdown.render(substitute(block.text, block.span.start, resolved), proseEnv(block, resolved.locale))}</div>`;
+        + `${markdown.render(filled(substitute(block.text, block.span.start, resolved), options.variables), proseEnv(block, resolved.locale))}</div>`;
     case 'import':
       return renderImport(block, elementByBlock.get(block), options);
     case 'separator':
@@ -324,18 +376,22 @@ function renderKnown(
     // Parts are resolved before anything looks at the drawing, so everything
     // downstream sees ordinary shapes. The library is named relative to the
     // drawing, as the overlay's image is.
-    const diagram = withParts(parseDiagram(source),
+    const read = withParts(parseDiagram(source),
       used => options.loader.read(joinPath(path, used)));
+    const diagram = options.diagramNotes === false ? withoutNotes(read) : read;
     const marks = options.marks?.diagrams.get(path);
+    // A picture a shape points at is written relative to the drawing, as the
+    // library is, not to the document.
+    const picture = (target: string): string => (isAddress(target) ? url(target) : url(joinPath(path, target)));
     // A library has nothing of its own to place, so what it draws is itself.
     if (diagram.mode === 'parts') {
       return renderDiagram(
         specimenOf(diagram, used => options.loader.read(joinPath(path, used)), options.locale),
-        url, marks, options.locale);
+        picture, marks, options.locale);
     }
     const gone = options.marks?.showRemoved === 'strike' && marks?.removed
       ? goneList(options, 'markdown.diff.goneParts', [...marks.removed.nodes, ...marks.removed.edges]) : '';
-    if (diagram.mode !== 'overlay') return renderDiagram(diagram, url, marks, options.locale) + gone;
+    if (diagram.mode !== 'overlay') return renderDiagram(diagram, picture, marks, options.locale) + gone;
     // The image is written relative to the diagram, not to the document.
     const image = diagram.image === undefined ? undefined : url(joinPath(path, diagram.image));
     return renderOverlay(diagram, image, options.locale);
@@ -413,8 +469,21 @@ function proseEnv(block: Extract<Block, { kind: 'prose' }>, locale: Locale): Ren
   };
 }
 
-function inline(text: string, baseOffset: number, resolved: ResolvedDocument): string {
-  return markdown.renderInline(substitute(text, baseOffset, resolved));
+function inline(
+  text: string, baseOffset: number, resolved: ResolvedDocument, names?: ReadonlyMap<string, string>,
+): string {
+  return markdown.renderInline(filled(substitute(text, baseOffset, resolved), names));
+}
+
+/**
+ * `{{name}}` replaced by what it stands for. The value is text, not Markdown:
+ * a version written `1.0*` is shown with its star.
+ */
+function filled(text: string, names: ReadonlyMap<string, string> | undefined): string {
+  if (names === undefined || !text.includes('{{')) return text;
+  const safe = new Map([...names].map(([name, value]) => [name,
+    escapeHtml(value).replace(/[\\`*_[\]{}()#+!|~-]/g, char => `\\${char}`)]));
+  return expandVariables(text, safe);
 }
 
 /**

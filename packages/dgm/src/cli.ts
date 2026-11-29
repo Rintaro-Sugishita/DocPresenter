@@ -4,7 +4,7 @@
 //   dgm check  [<file|folder>...] [--strict]
 //   dgm format [<file|folder>...] [--write] [--check]
 //   dgm items  [<file|folder>...] [--write] [--check] [--create]
-//   dgm new    <file> [--kind flow|free|screen]
+//   dgm new    <file> [--kind flow|swim|free|screen]
 //
 // See design/build-model.md §6. Installed without the document side, it knows
 // only drawings; docpresenter runs the same commands for the .dgm files it is

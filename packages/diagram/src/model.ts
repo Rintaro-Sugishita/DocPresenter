@@ -10,6 +10,9 @@ export type ShapeKind =
   // The flowchart set. A loop needs a start and an end that are read as a
   // pair, which is what the two trapezoids are for.
   | 'parallelogram' | 'hexagon' | 'loop-start' | 'loop-end'
+  // A step defined elsewhere, and a document: Mermaid's subroutine and its
+  // `@{ shape: doc }`.
+  | 'subroutine' | 'document'
   // A line standing on its own, as opposed to a connection between two
   // shapes. A screen is full of rules that divide it and arrows that point at
   // it, and neither of those joins one thing to another — so neither can be
@@ -60,13 +63,82 @@ export interface Node {
    * way the drawing around it runs.
    */
   readonly direction?: FlowDirection;
+  /**
+   * A group written `lane` in a `swim`: a band running the length of the
+   * flow, laid side by side with the other lanes in the order they are
+   * written. Absent for every other node.
+   */
+  readonly lane?: true;
+  /**
+   * A lane written as a block, its shapes inside it, rather than as one line
+   * listing them: the line that closes it. The lane's own `span` is then its
+   * opening line — the lane is that line, and what it holds are lines of
+   * their own.
+   */
+  readonly close?: ByteSpan;
   /** The shape's own line, so renaming one shape rewrites one line. */
   readonly span: ByteSpan;
+  /**
+   * An entry of a swim's lane: its line is a step, so taking it away leaves a
+   * blank line in its place rather than moving every step after it up.
+   */
+  readonly inCell?: true;
 }
 
 export interface Point {
   readonly x: number;
   readonly y: number;
+}
+
+/**
+ * A swim, as its lanes write it: each lane a block whose lines are its steps,
+ * one line a step — an entry, or a blank line for a step the lane has nothing
+ * at. The lanes are the columns, left to right as written; the steps are the
+ * rows, top to bottom.
+ */
+export interface SwimGrid {
+  readonly lanes: readonly SwimLane[];
+  /** Steps × lanes, worked out from the entries: what is at each step of each lane. */
+  readonly rows: readonly SwimRow[];
+}
+
+export interface SwimLane {
+  readonly id: string;
+  /** From `lane` to the `}` that closes it. */
+  readonly span: ByteSpan;
+  /** The start of the line that closes it: where a line after its last step goes. */
+  readonly closeAt: number;
+  /** The indent of the entries (of the lane's line, and two more, when it has none). */
+  readonly indent: string;
+  readonly entries: readonly SwimEntry[];
+  /** Every step it writes, in order: each an entry's first line, or a blank line. */
+  readonly slots: readonly SwimSlot[];
+}
+
+/** One step of a lane as it is written: a blank line, or the first line of an entry. */
+export interface SwimSlot {
+  readonly step: number;
+  /** The line (for a blank one, where it is). */
+  readonly span: ByteSpan;
+  /** The entry there, if it is not a blank line. */
+  readonly entry?: string;
+}
+
+/** A shape, or a group of shapes side by side, at one step of a lane. */
+export interface SwimEntry {
+  readonly id: string;
+  readonly step: number;
+  /** Its lines: the shape's line, or the group from `group` to its `}`. */
+  readonly span: ByteSpan;
+}
+
+export interface SwimRow {
+  /** One per lane, left to right. */
+  readonly cells: readonly SwimCell[];
+}
+
+export interface SwimCell {
+  readonly items: readonly { readonly id: string }[];
 }
 
 export type EdgeStyle = 'solid' | 'dashed' | 'invisible';
@@ -89,12 +161,24 @@ export interface Edge {
 }
 
 /** A position pinned by hand. Absent means the layout is computed. */
+/** A size with no place, and the line that says it. */
+export interface Sizing {
+  readonly width: number;
+  readonly height: number;
+  readonly span: ByteSpan;
+}
+
 export interface Placement {
   readonly x: number;
   readonly y: number;
   readonly width: number | undefined;
   readonly height: number | undefined;
   readonly z: number | undefined;
+  /**
+   * `lock` at the end of the pin: an editor does not move or resize the shape
+   * (a frame behind the others, dragged by mistake). Not drawn.
+   */
+  readonly locked?: boolean;
   /** The pin's own line, so dragging one shape rewrites one line. */
   readonly span: ByteSpan;
 }
@@ -118,8 +202,17 @@ export interface Section {
  * the layout layer beside the pins — the semantics section says what connects
  * to what and nothing about the path it takes.
  */
+/**
+ * How a free drawing's line runs when nobody bent it: straight from shape to
+ * shape, or square, round the shapes in its way, as a flow's lines run.
+ */
+export type LineRoute = 'straight' | 'avoid';
+
 export interface Bend {
+  /** The corners the author put in. None for a line that only says how it runs. */
   readonly points: readonly Point[];
+  /** `a -> b route: avoid` — how this line runs, over the drawing's own way. */
+  readonly route?: LineRoute;
   /** The bend's own line. */
   readonly span: ByteSpan;
 }
@@ -292,6 +385,15 @@ export interface DiagramFile {
   readonly mode: DiagramMode;
   /** The way a `flow` runs, from its heading. Absent means top to bottom. */
   readonly direction: FlowDirection | undefined;
+  /**
+   * Written as `swim { … }` rather than `flow { … }`: steps placed in a table
+   * of lanes (its columns) and steps in time (its rows). `mode` is still
+   * `flow`, because its lines are routed as a flow's are; where the shapes go
+   * is the table's.
+   */
+  readonly swim?: true;
+  /** A swim's lanes and their steps (spec/dgm.md §3.6). */
+  readonly grid?: SwimGrid;
   readonly comments: readonly string[];
   readonly nodes: readonly Node[];
   readonly edges: readonly Edge[];
@@ -299,6 +401,21 @@ export interface DiagramFile {
   readonly body: Section | undefined;
   /** The layout layer: only what a human pinned. */
   readonly layout: ReadonlyMap<string, Placement>;
+  /**
+   * The repository's own icons (`.docpresenter/icons.yml`), each name with
+   * its picture's path from the drawing. Found when the parts are applied.
+   */
+  readonly icons?: ReadonlyMap<string, string>;
+  /** The pictures of those icons a dark screen draws instead, where the repository gives one. */
+  readonly darkIcons?: ReadonlyMap<string, string>;
+  /** `route: avoid` in the layout section: how the drawing's lines run by default. */
+  readonly route?: { readonly value: LineRoute; readonly span: ByteSpan } | undefined;
+  /**
+   * Sizes written without a place (`textbox2 206x39`): how big a shape is,
+   * leaving where it goes to whatever arranges it — its container. A pin
+   * would take it out of the container; this keeps it in.
+   */
+  readonly sizes?: ReadonlyMap<string, Sizing>;
   /** Corners a connection turns through, keyed `from->to`. */
   readonly bends: ReadonlyMap<string, Bend>;
   /** Absent when the file has no `layout { … }` block yet. */
@@ -354,5 +471,13 @@ export interface DiagramFile {
   /** The `parts { … }` section, for adding one. */
   readonly partsBlock: Section | undefined;
 }
+
+/**
+ * Whether a group is one an editor made to put shapes side by side at a step:
+ * a group at a step with no label. It holds them together and draws no frame;
+ * given a label, it is drawn like any other group.
+ */
+export const isFramelessGroup = (node: Node | undefined): boolean =>
+  node?.shape === 'group' && node.inCell === true && node.text === '';
 
 export const DEFAULT_SIZE = { width: 150, height: 56 } as const;

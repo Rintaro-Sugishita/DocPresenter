@@ -10,6 +10,7 @@
 // the CLI makes with its own browser.
 
 import * as vscode from 'vscode';
+import { openWithSystem } from './open-file.js';
 import {
   build, readGraph, renderPage, reviewSourceOf, themeOf, type Artifact, type FormatWriter,
 } from '@docpresenter/build';
@@ -125,6 +126,7 @@ export async function writeOut(options: WriteOutOptions): Promise<WriteOutResult
       locale,
       ...git,
       reviewNotes: vscode.workspace.getConfiguration('docpresenter').get<boolean>('pdfReviewNotes') !== false,
+      diagramNotes: vscode.workspace.getConfiguration('docpresenter').get<boolean>('exportDiagramNotes') !== false,
       ...(options.only === undefined ? {} : { only: options.only }),
       ...(options.formats === undefined ? {} : { formats: options.formats }),
       ...(options.changes === undefined ? {} : {
@@ -286,7 +288,7 @@ async function offerToOpen(path: string): Promise<void> {
   const reveal = t('vscode.export.reveal');
   const open = await vscode.window.showInformationMessage(
     `DocPresenter: ${t('vscode.export.done', { path })}`, opening, reveal);
-  if (open === opening) await vscode.env.openExternal(uri);
+  if (open === opening) await openWithSystem(uri);
   if (open === reveal) await vscode.commands.executeCommand('revealFileInOS', uri);
 }
 
@@ -386,6 +388,7 @@ async function pdfWriter(
       root: input.root.path,
       ...(input.inlined === undefined ? {} : { inlined: input.inlined }),
       ...(input.marks === undefined ? {} : { marks: input.marks }),
+      ...(input.options.diagramNotes === false ? { diagramNotes: false } : {}),
     });
     const body = html.slice(html.indexOf('<body>') + '<body>'.length, html.lastIndexOf('</body>'));
     const raw = input.root.document.frontmatter.raw;

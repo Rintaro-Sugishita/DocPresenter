@@ -4,19 +4,23 @@
 // drawn as plain polygons rather than markers: a marker needs an id, and an id
 // cannot be repeated across the many diagrams of one page.
 
+import { noteOf } from '../note.js';
 import {
-  EDGE_LABEL, edgeLabelBox, layOutDiagram, type Box, type EdgeRoute, type ItemMark,
+  EDGE_LABEL, edgeLabelBox, layOutDiagram, type Box, type EdgeRoute, type ItemMark, type LaidOutDiagram,
 } from '../layout.js';
+import { fontOf, isDisabled, isHidden } from '../states.js';
+import { ANNOTATION, lineHeightFor, type Annotation } from '../layout.js';
 import { lineText, type TextLine } from '../inline.js';
 import { textWidth } from '../text.js';
-import type { DiagramFile, Item, Node, Point, ShapeKind } from '../model.js';
+import { isFramelessGroup, type DiagramFile, type Item, type Node, type Point, type ShapeKind } from '../model.js';
 import { DEFAULT_LOCALE, escapeAttr, escapeHtml, type Locale } from '@docpresenter/base';
 import { isIconPath, stencilArt, textPlace } from './stencil.js';
+import { darkIconPicture, iconPicture } from '../icon-set.js';
 import { isListing, listingArt } from './listing.js';
 import { TABLE_PICTURE, type TableRules } from '../arrange.js';
 import { members, scrollsAcross, scrollsDown, shownPage, tabPages, SCROLL_BAR, TAB_STRIP } from '../arrange.js';
 import {
-  arrowHead as arrowCorners, border, cylinderRadius, labelLayout, n, roundedPath, shapeOutlines,
+  arrowHead as arrowCorners, balloonPath, border, cylinderRadius, labelLayout, n, roundedPath, shapeOutlines,
   LINE_HEIGHT, PLAIN_LINE, type LineLook, type Outline, type ShapePart,
 } from './geometry.js';
 
@@ -43,10 +47,24 @@ export function renderDiagram(
    * be seen to be picked. A document leaves them out.
    */
   hidden = false,
+  /** The drawing laid out already, by a caller that laid it out its own way (an editor's room on the left). */
+  laidOut?: LaidOutDiagram,
 ): string {
-  const laid = layOutDiagram(diagram, locale);
+  const laid = laidOut ?? layOutDiagram(diagram, locale);
   const byId = new Map(diagram.nodes.map(n => [n.id, n]));
   const tables = new Map(laid.tables.map(table => [table.container, table]));
+
+  // A shape written `visible: false` keeps its room and is not drawn, nor is
+  // what it holds, nor a connection to it. An editor keeps it in the picture,
+  // marked, so its outline can be shown when it is picked; it draws nothing.
+  const unseen = new Set<string>();
+  const hide = (id: string, depth = 0): void => {
+    if (unseen.has(id) || depth > 64) return;
+    unseen.add(id);
+    const container = diagram.containers.get(id);
+    for (const one of container ? container.cells.flat() : byId.get(id)?.children ?? []) hide(one, depth + 1);
+  };
+  for (const node of diagram.nodes) if (isHidden(diagram.style.get(node.id))) hide(node.id);
 
   const behind: string[] = [];
   const front: string[] = [];
@@ -54,15 +72,30 @@ export function renderDiagram(
     const node = byId.get(id);
     const box = laid.boxes.get(id);
     if (!node || !box) continue;
-    (box.z < 0 ? behind : front).push(renderNode(node, box, diagram, url, marks, tables.get(id)));
+    if (unseen.has(id) && !hidden) continue;
+    const drawn = renderNode(node, box, diagram, url, marks, tables.get(id));
+    (box.z < 0 ? behind : front).push(unseen.has(id) ? drawn.replace('class="dp-node', 'class="dp-unseen dp-node') : drawn);
   }
 
   // Connections are drawn in two passes: every line and plate first, then every
   // label, so one connection's plate can never blank out another's label.
   const rounded = diagram.mode === 'flow';
+  // A picture with its name under it is met at the picture: a line that
+  // stopped at the box round both would end well short of the icon, out in
+  // the words below it. Only where lines run straight between shapes — a
+  // flow's square corners are worked out on the whole box.
+  const ends = new Map<string, Box>();
+  if (diagram.mode !== 'flow') {
+    for (const node of diagram.nodes) {
+      const box = laid.boxes.get(node.id);
+      const art = box ? artBox(diagram, node, box) : undefined;
+      if (art) ends.set(node.id, art);
+    }
+  }
   const drawn = laid.routes
+    .filter(route => !unseen.has(route.edge.from) && !unseen.has(route.edge.to))
     .filter(route => hidden || route.edge.line !== 'invisible')
-    .map(route => renderEdge(route, byId, laid.boxes, rounded, marks));
+    .map(route => renderEdge(route, byId, laid.boxes, rounded, marks, ends));
   const edges = [
     ...drawn.map(e => e.geometry),
     ...drawn.map(e => e.label),
@@ -72,17 +105,55 @@ export function renderDiagram(
     text => `<!-- ${escapeHtml(text).replace(/-->/g, '')} -->`,
   );
 
+  // A swim's rows, lightly ruled across its lanes: a step is read along its
+  // row. A step is there to arrange by, not a thing of the drawing as a lane
+  // is, so its rule is the lanes' colour, faint and finely dotted.
+  const ruled = laid.cells
+    ? laid.cells.rows.slice(1).map(row => {
+      const left = laid.cells!.columns[0]?.start ?? 0;
+      const right = laid.cells!.columns[laid.cells!.columns.length - 1]?.end ?? left;
+      return `<line class="dp-swim-row" x1="${n(left)}" y1="${n(row.start)}" x2="${n(right)}" y2="${n(row.start)}"`
+        + ` style="stroke: var(--dp-row-line, #b6bcc5); stroke-opacity: 0.35; stroke-dasharray: 2 4; stroke-width: 1"/>`;
+    })
+    : [];
   return [
     `<svg class="dp-diagram" data-mode="${diagram.mode}"`
       + ` viewBox="0 0 ${laid.width} ${laid.height}" width="${laid.width}" height="${laid.height}"`
       + ` xmlns="http://www.w3.org/2000/svg" role="img">`,
     ...warnings,
     ...behind,
+    ...ruled,
     ...edges,
     ...front,
     ...laid.marks.map(renderMark),
+    // The notes go over everything, as a sticky note on a printout would.
+    ...laid.annotations
+      .filter(one => !unseen.has(one.id))
+      .map(one => renderAnnotation(one, laid.boxes.get(one.id))),
     '</svg>',
   ].join('\n');
+}
+
+/**
+ * A shape's note in its balloon, the tail reaching the shape. Coloured here
+ * rather than by the theme, as the item marks are: a workspace's own copy of
+ * the theme was made before notes existed. Named by the shape it is about, so
+ * a page can show or hide every note at once (`.dp-annotations-off`).
+ */
+function renderAnnotation(note: Annotation, target: Box | undefined): string {
+  const { box } = note;
+  const { lineHeight, padding, fontSize } = ANNOTATION;
+  const outline = target
+    ? `<path d="${balloonPath(box, target)}"`
+    : `<rect x="${n(box.x)}" y="${n(box.y)}" width="${n(box.width)}" height="${n(box.height)}" rx="6"`;
+  const spans = box.lines.map((line, i) =>
+    `<tspan x="${n(box.x + padding)}" y="${n(box.y + padding + lineHeight / 2 + i * lineHeight - 1)}">${runs(line)}</tspan>`).join('');
+  return `<g class="dp-annotation" data-annotation="${escapeAttr(note.id)}">`
+    // Through variables, so a dark screen can quieten them (base/view/dark.ts);
+    // anything else — a page, a PDF, an SVG file — gets the light ones.
+    + `${outline} style="fill: var(--dp-note-fill, #fff8d6); stroke: var(--dp-note-line, #c9a227); stroke-width: 1"/>`
+    + `<text class="dp-annotation-text" dominant-baseline="central"`
+    + ` style="font-size: ${fontSize}px; fill: var(--dp-note-ink, #4a3b00)">${spans}</text></g>`;
 }
 
 /**
@@ -137,20 +208,29 @@ function renderNode(
     ...(icon ? ['dp-part'] : []),
     ...(node.className ? [`dp-class-${node.className}`] : []),
     ...styleClasses(diagram, node.id),
+    ...(isDisabled(diagram.style.get(node.id)) ? ['dp-disabled'] : []),
     ...(marks?.nodes.get(node.id) ? [`dp-diff-${marks.nodes.get(node.id)!}`] : []),
   ];
   // A part is a picture, so no outline is drawn around it. Where its words go
   // is the picture's own business: under it for a thing with a name, inside it
   // for a control that holds a value, nowhere for a scrollbar.
-  const shape = icon
-    ? (table && icon === TABLE_PICTURE ? tableArt(box, table) : picture(icon, box, url, node.items))
+  // A group an editor made to put shapes side by side at a step has no
+  // label and draws no frame: only an unseen plate, for it to be pressed.
+  const frameless = isFramelessGroup(node);
+  if (frameless) classes.push('dp-group-bare');
+  const shape = frameless
+    ? `<rect class="dp-hit" x="${n(box.x)}" y="${n(box.y)}" width="${n(box.width)}" height="${n(box.height)}"`
+      + ` style="fill: none; stroke: none" pointer-events="all"/>`
+    : icon
+    ? (table && icon === TABLE_PICTURE ? tableArt(box, table)
+      : picture(iconPicture(diagram, icon) ?? icon, box, url, node.items, darkIconPicture(diagram, icon)))
     : shapeElement(node.shape, box, lineLook(diagram.style.get(node.id)));
   const place = textPlace(icon);
   const text = node.shape === 'group'
-    ? groupLabel(box)
+    ? (frameless ? '' : groupLabel(box))
     : place === 'none' || node.shape === 'line' || tabPages(diagram).has(node.id)
       ? ''
-      : label(box, diagram.style.get(node.id)?.get('align'), node.shape, place === 'under');
+      : label(withoutButton(box, icon), diagram.style.get(node.id)?.get('align'), node.shape, place === 'under', fontOf(diagram.style.get(node.id)));
   const colours = styleColours(diagram, node.id);
   const style = colours === '' ? '' : ` style="${escapeAttr(colours)}"`;
   // Words with no frame and no words — a table cell not written in yet — are
@@ -165,8 +245,12 @@ function renderNode(
       // would otherwise draw it.
       + ` style="fill: none; stroke: none" pointer-events="all"/>`
     : '';
+  // The note is said on the shape as well, so a pointer resting on it reads
+  // the note while the balloons are hidden.
+  const note = noteOf(diagram.style.get(node.id));
+  const tip = note === undefined ? '' : `<title>${escapeHtml(note.replace(/\\n/g, '\n'))}</title>`;
   return `<g class="${escapeAttr(classes.join(' '))}" data-node="${escapeAttr(node.id)}"${style}>`
-    + `${plate}${shape}${furniture(node, box, diagram, table)}${text}</g>`;
+    + `${tip}${plate}${shape}${furniture(node, box, diagram, table)}${text}</g>`;
 }
 
 /**
@@ -266,7 +350,8 @@ function styleClasses(diagram: DiagramFile, id: string): string[] {
   const rule = diagram.style.get(id);
   if (!rule) return [];
   return [...rule]
-    .filter(([property, value]) => !COLOUR.test(value) && !READ_HERE.includes(property))
+    .filter(([property, value]) => !COLOUR.test(value) && !READ_HERE.includes(property)
+      && !((property === 'fill' || property === 'line') && value === 'none'))
     .map(([property, value]) => `dp-${property}-${value}`);
 }
 
@@ -319,6 +404,31 @@ const ICON_ROOM = 44;
  * long name that has to wrap takes its room out of the picture rather than
  * running off the bottom of the box.
  */
+/**
+ * The square a part's picture is drawn in, when it is drawn as a picture over
+ * its name. A control stretched over its whole box, a list drawn from its
+ * rows and a shape with no picture are their whole box: undefined.
+ */
+function artBox(diagram: DiagramFile, node: Node, box: Box): Box | undefined {
+  const own = diagram.style.get(node.id)?.get('icon');
+  const icon = iconPicture(diagram, own) ?? own;
+  if (icon === undefined || icon === TABLE_PICTURE) return undefined;
+  if (isListing(icon) && node.items.length > 0) return undefined;
+  if (!isIconPath(icon)) {
+    const art = stencilArt(icon);
+    if (!art || art.fit) return undefined;
+  }
+  // Only a picture with words under it is smaller than its box.
+  if (box.lines.every(line => lineText(line) === '')) return undefined;
+  const size = artSize(box);
+  return {
+    ...box,
+    x: box.x + (box.width - size) / 2,
+    y: box.y + Math.max(0, (box.height - LINE_HEIGHT * box.lines.length - size) / 2),
+    width: size, height: size,
+  };
+}
+
 function artSize(box: Box): number {
   const room = Math.min(ICON_ROOM, box.height - LINE_HEIGHT * box.lines.length);
   return Math.max(16, Math.min(room, box.width));
@@ -330,7 +440,7 @@ function artSize(box: Box): number {
  * pictures shipped with the tool.
  */
 function picture(
-  icon: string, box: Box, url?: (path: string) => string, items: readonly Item[] = [],
+  icon: string, box: Box, url?: (path: string) => string, items: readonly Item[] = [], dark?: string,
 ): string {
   // Three pictures are drawn from what the shape holds rather than from fixed
   // artwork: a tree with twenty rows is not the same drawing as one with four.
@@ -353,9 +463,15 @@ function picture(
   }
 
   if (isIconPath(icon)) {
-    const href = url ? url(icon) : icon;
-    return `<image class="dp-part-image" href="${escapeAttr(href)}" x="${n(x)}" y="${n(y)}"`
-      + ` width="${n(size)}" height="${n(size)}" preserveAspectRatio="xMidYMid meet"/>`;
+    const image = (path: string, classes: string, more = ''): string =>
+      `<image class="${classes}" href="${escapeAttr(url ? url(path) : path)}" x="${n(x)}" y="${n(y)}"`
+      + ` width="${n(size)}" height="${n(size)}" preserveAspectRatio="xMidYMid meet"${more}/>`;
+    if (dark === undefined) return image(icon, 'dp-part-image');
+    // Both go in; the dark one is shown only on a dark screen (base/view/dark.ts).
+    // Hidden in its own attribute, so a page or a file that knows nothing of
+    // the dark screen shows the light one alone.
+    return image(icon, 'dp-part-image dp-part-image-light')
+      + image(dark, 'dp-part-image dp-part-image-dark', ' style="display: none"');
   }
   const part = stencilArt(icon);
   if (!part) {
@@ -383,6 +499,15 @@ function styleColours(diagram: DiagramFile, id: string): string {
       parts.push(`--dp-weight:${value}`);
       continue;
     }
+    // How see-through a shape is: what a disabled control is faded with.
+    if (property === 'opacity' && /^(0(\.\d+)?|1(\.0+)?|\.\d+)$/.test(value)) {
+      parts.push(`opacity:${value}`);
+      continue;
+    }
+    // `fill: none` lets what is behind show through — a frame round a screen.
+    if (property === 'fill' && value === 'none') { parts.push('--dp-fill:none'); continue; }
+    // `line: none`: no outline — a text box that only shows a value, say.
+    if (property === 'line' && value === 'none') { parts.push('--dp-line:none'); continue; }
     if (!COLOUR.test(value)) continue;
     if (property === 'fill') parts.push(`--dp-fill:${value}`);
     if (property === 'line') parts.push(`--dp-line:${value}`);
@@ -421,13 +546,33 @@ function element(outline: Outline, className: string): string {
   }
 }
 
+/** How much of a control's right end is its button — a drop-down's chevron, a spinner's arrows. */
+const BUTTONS: Readonly<Record<string, number>> = { 'ui/select': 24, 'ui/spinner': 20 };
+
+/**
+ * The room a control's value has: the box less the button at its right end,
+ * so a value set to the right stops before the chevron rather than under it.
+ */
+function withoutButton(box: Box, icon: string | undefined): Box {
+  const button = icon === undefined ? 0 : BUTTONS[icon] ?? 0;
+  return button === 0 ? box : { ...box, width: Math.max(0, box.width - button) };
+}
+
 function label(
   box: Box, align: string | undefined, shape: ShapeKind, underPicture = false,
+  font: { size: number | undefined; family: string | undefined } = { size: undefined, family: undefined },
 ): string {
-  const at = labelLayout(box, align, shape, underPicture ? artSize(box) : 0);
+  const at = labelLayout(box, align, shape, underPicture ? artSize(box) : 0,
+    font.size === undefined ? undefined : lineHeightFor(font.size));
   const spans = box.lines.map((line, i) =>
     `<tspan x="${n(at.x)}" y="${n(at.top + i * at.lineHeight)}">${runs(line)}</tspan>`);
-  return `<text class="dp-label" text-anchor="${at.anchor}" dominant-baseline="central">`
+  // Said in style, not attributes: the theme's size for labels would win over an attribute.
+  const type = [
+    ...(font.size === undefined ? [] : [`font-size:${font.size}px`]),
+    ...(font.family === undefined ? [] : [`font-family:'${font.family}'`]),
+  ];
+  const style = type.length === 0 ? '' : ` style="${escapeAttr(type.join(';'))}"`;
+  return `<text class="dp-label" text-anchor="${at.anchor}" dominant-baseline="central"${style}>`
     + `${spans.join('')}</text>`;
 }
 
@@ -462,19 +607,59 @@ function groupLabel(box: Box): string {
 
 interface DrawnEdge { readonly geometry: string; readonly label: string }
 
+/**
+ * Where each connection is drawn: its route, with a straight line to a
+ * picture moved to the picture's middle, as `renderEdge` draws it. An editor
+ * picks lines by these points; the route's own runs to the middle of the box
+ * round the picture and its name, below the line on screen.
+ */
+export function drawnRoutes(diagram: DiagramFile, laid: LaidOutDiagram): EdgeRoute[] {
+  if (diagram.mode === 'flow') return [...laid.routes];
+  const ends = new Map<string, Box>();
+  for (const node of diagram.nodes) {
+    const box = laid.boxes.get(node.id);
+    const art = box ? artBox(diagram, node, box) : undefined;
+    if (art) ends.set(node.id, art);
+  }
+  return laid.routes.map(route => {
+    const from = laid.boxes.get(route.edge.from);
+    const to = laid.boxes.get(route.edge.to);
+    const fromArt = ends.get(route.edge.from);
+    const toArt = ends.get(route.edge.to);
+    if (!from || !to || route.points.length !== 2 || (!fromArt && !toArt)) return route;
+    const moved = (point: Point, box: Box, art: Box | undefined): Point => (art ? {
+      x: point.x + (art.x + art.width / 2) - (box.x + box.width / 2),
+      y: point.y + (art.y + art.height / 2) - (box.y + box.height / 2),
+    } : point);
+    return { ...route, points: [moved(route.points[0]!, from, fromArt), moved(route.points[1]!, to, toArt)] };
+  });
+}
+
 function renderEdge(
   route: EdgeRoute, byId: ReadonlyMap<string, Node>, boxes: ReadonlyMap<string, Box>,
-  rounded: boolean, marks?: DiagramMarks,
+  rounded: boolean, marks?: DiagramMarks, ends: ReadonlyMap<string, Box> = new Map(),
 ): DrawnEdge {
-  const { edge, points } = route;
+  const { edge } = route;
+  let { points } = route;
   const from = boxes.get(edge.from);
   const to = boxes.get(edge.to);
   if (!from || !to || points.length < 2) return { geometry: '', label: '' };
 
+  // A straight line to a picture runs to the picture's middle, keeping any
+  // step aside it was given beside a second line between the same two.
+  const fromArt = ends.get(edge.from);
+  const toArt = ends.get(edge.to);
+  if (points.length === 2 && (fromArt || toArt)) {
+    const moved = (point: Point, box: Box, art: Box | undefined): Point => (art ? {
+      x: point.x + (art.x + art.width / 2) - (box.x + box.width / 2),
+      y: point.y + (art.y + art.height / 2) - (box.y + box.height / 2),
+    } : point);
+    points = [moved(points[0]!, from, fromArt), moved(points[1]!, to, toArt)];
+  }
   const clipped = [...points];
-  clipped[0] = border(from, byId.get(edge.from)?.shape ?? 'rect', points[1]!, points[0]);
-  clipped[clipped.length - 1] = border(
-    to, byId.get(edge.to)?.shape ?? 'rect', points[points.length - 2]!, points[points.length - 1]);
+  clipped[0] = endAt(from, fromArt, byId.get(edge.from)?.shape ?? 'rect', points[1]!, points[0]!);
+  clipped[clipped.length - 1] = endAt(
+    to, toArt, byId.get(edge.to)?.shape ?? 'rect', points[points.length - 2]!, points[points.length - 1]!);
 
   const plate = edgeLabelBox(route);
   const change = marks?.edges.get(`${edge.from}->${edge.to}`);
@@ -483,9 +668,9 @@ function renderEdge(
     + ` data-edge="${escapeAttr(`${edge.from}->${edge.to}`)}">`;
   const geometry = [
     open,
-    // A flow turns its corners on a curve; a free drawing keeps the corners
-    // its author put there.
-    rounded
+    // Corners are turned on a curve, in a free drawing as in a flow: a sharp
+    // corner on a thin line reads as a jag. A straight line is a line.
+    rounded || clipped.length > 2
       ? `<path class="dp-edge-line" d="${roundedPath(clipped, undefined, route.hops)}"/>`
       : `<polyline points="${clipped.map(p => `${n(p.x)},${n(p.y)}`).join(' ')}"/>`,
     ...(edge.arrow !== 'none'
@@ -499,6 +684,19 @@ function renderEdge(
     geometry,
     label: plate && route.labelAt ? open + labelText(plate, route.labelAt) + '</g>' : '',
   };
+}
+
+/**
+ * Where a line meets a shape. A picture with its name under it is met at the
+ * picture — unless the line leaves through the picture's bottom, where it
+ * would run on through the name: then it meets the bottom of the name.
+ */
+function endAt(box: Box, art: Box | undefined, shape: ShapeKind, toward: Point, at: Point): Point {
+  if (!art) return border(box, shape, toward, at);
+  const met = border(art, 'rect', toward, at);
+  const bottom = art.y + art.height;
+  if (Math.abs(met.y - bottom) > 0.5 || toward.y <= bottom) return met;
+  return border(box, 'rect', toward, at);
 }
 
 function arrowHead(start: Point, end: Point): string {

@@ -42,15 +42,15 @@ style {
 }
 ```
 
-There are five section names, in three layers:
+There are six section names, in three layers:
 
 | Layer | Section | Holds | Required |
 |---|---|---|:--:|
-| **L1 semantics** | `free` / `flow` / `overlay` | what is in the drawing | **exactly one** |
+| **L1 semantics** | `free` / `flow` / `swim` / `overlay` | what is in the drawing | **exactly one** |
 | **L2 layout** | `layout` | positions a person pinned, corners a line turns through | optional |
 | **L3 style** | `style` | the theme, and per-shape appearance | optional |
 
-A file **MUST** contain exactly one of `free`, `flow`, and `overlay`; a reader
+A file **MUST** contain exactly one of `free`, `flow`, `swim`, and `overlay`; a reader
 MUST report an error when there is none. It **SHOULD** contain at most one
 `layout` and one `style`; a reader that finds several MUST merge them in the
 order they appear.
@@ -70,14 +70,14 @@ free Authentication {
 
 The free text is a **title for people**. A reader MAY show it and MUST NOT
 attach meaning to it, with two exceptions: `overlay` requires it, and there it is
-a quoted path (§5); and in `flow`, a first or last word that is one of Mermaid's
-directions says which way the flow runs (§3.5). The text MUST NOT contain `{`.
+a quoted path (§5); and in `flow` and `swim`, a first or last word that is one of
+Mermaid's directions says which way the flow runs (§3.5). The text MUST NOT contain `{`.
 
 ### 1.2 Why three layers
 
 So that a diff says which kind of change it is without being read closely.
 
-- Semantics changed → only the `free` / `flow` block moved. **Review this.**
+- Semantics changed → only the `free` / `flow` / `swim` block moved. **Review this.**
 - Someone nudged a shape → only `layout` moved. **Skip this.**
 - Colours changed → only `style` moved.
 
@@ -155,10 +155,21 @@ The brackets around the label decide the shape, as in Mermaid:
 | `id [\text/]` | trapezoid, wide at the top | **end of a loop** |
 | `id >text]` | note | an aside, not part of the flow |
 | `id "text"` | text only, no outline | a caption sitting on something else |
+| `id [[text]]` | rectangle with a bar inside each end | a subroutine: a step defined elsewhere |
+| `id@{ shape: doc, label: "text" }` | sheet with a waved bottom | a document |
 
-A reader MUST try the pairs in the order given: `[/…\]` before `[/…/]` before
-`[…]`, and `{{…}}` before `{…}`. Otherwise a loop start reads as a
-parallelogram and a hexagon as a diamond.
+A reader MUST try the pairs in the order given, with `[[…]]` first: `[[…]]`
+before `[/…\]` before `[/…/]` before `[…]`, and `{{…}}` before `{…}`.
+Otherwise a loop start reads as a parallelogram and a hexagon as a diamond.
+
+**A shape by name.** Mermaid 11 names the shapes it has no bracket pair for:
+`id@{ shape: doc, label: "text" }`, the space before `@` optional. dgm reads
+this form for the document, which has no pair, and for Mermaid's names of the
+shapes above (`subproc`, `cyl`, `diam`, `hex`, `lean-r`, `trap-b`, `trap-t`,
+`rounded`, `stadium`, `circle`, `text`, …), so a flowchart copied from Mermaid
+reads as written. The label is optional and `\"` is a quote inside it. A name
+dgm does not know is an error. A formatter writes a shape that has a bracket
+pair with its pair, and the document as `@{ shape: doc, label: "…" }`.
 
 A label **MAY be empty** (`id []`). The label takes the inline notation in
 [`inline-text.md`](inline-text.md) — `**bold**`, `` `code` ``,
@@ -259,13 +270,20 @@ find the typo.
 ### 3.3 A group
 
 ```
-group id ["label"] [direction] { member; member; … }
+group id ["label"] [direction] {
+  member
+  member
+}
 ```
 
-Members are identifiers separated by `;`. The whole group is one line — this is
-the one construct that could reasonably have been nested, and is not, so that
-adding a member is a one-line diff and a group's own position in `layout` reads
-like any other shape's.
+The canonical form puts one member on a line under the group and the closing
+`}` on a line of its own: adding or removing a member is then a line of its
+own in a diff, and two branches that each add one merge without colliding on
+one long line. The members MAY also be written on the group's own line,
+separated by `;` (`group id "label" { a; b }`), which is what version 0.1
+wrote; a reader MUST accept both, and both MAY mix `;` and line breaks. A
+comment line among the members is allowed, though a formatter that has nowhere
+to keep it leaves the file as written.
 
 A group is drawn as a container behind its members and MAY be given a pin of its
 own; DocPresenter writes `z:-1` for groups so that members stay clickable.
@@ -302,8 +320,9 @@ A group with a direction is laid out **on its own**, in its own direction, and
 then takes part in the drawing around it as a single shape the size of its
 frame. Its members' connections to shapes outside are drawn as usual. This holds
 even when members connect outside — unlike Mermaid, which drops a subgraph's
-direction in that case. A group with no direction is a frame drawn round
-wherever its members were placed, as before.
+direction in that case. A group with no direction is laid out the same way, in
+the direction of whatever it sits in: its members are kept together, so no shape
+that is not a member is ever placed inside its frame.
 
 A directed group MAY list another group among its members: a directed one is
 laid out inside it as one shape, and a plain one has its own members laid out in
@@ -314,6 +333,95 @@ arranged by the container, so its direction does not apply.
 
 In `free`, nothing is computed, so a direction has nothing to act on; a reader
 SHOULD say so rather than ignore it.
+
+### 3.6 Swimlanes: `swim`
+
+A `swim` is written lane by lane, and in a lane **every line is a step**:
+the first line is step 1, the next step 2, and so on — a shape, a group of
+shapes, or a blank line for a step the lane has nothing at. The steps are
+time, top to bottom; the lanes are columns, left to right in the order
+written. Where a shape goes is said by its lane and its line, not by the
+connections: an arrow may point down, along a step, or back up, and
+`a --> b` and `b --> a` may both be written.
+
+```
+swim 受注処理 {
+  lane cust "顧客" {
+    order [注文する]
+
+
+
+    recv ([受取])
+  }
+
+  lane shop "店舗" {
+
+    accept [受注]
+    check {在庫?}
+    ship [発送]
+  }
+
+  lane wh "倉庫" {
+
+
+
+    group prep "出荷準備" {
+      pick [ピック]
+      pack [梱包]
+    }
+  }
+
+  order  --> accept
+  accept --> check
+  check  --> pick  "あり"
+  check  --> order "なし"
+  pick   --> pack
+  pack   --> ship
+  ship   --> recv
+}
+```
+
+**A lane** is `lane id ["label"] {` on a line of its own, its steps, and `}`
+on a line of its own; the label defaults to the id. A lane is a group for every
+other purpose: its id is unique among shapes and groups, a style rule may name
+it, and a connection may end at it. A lane MUST NOT be written inside a lane.
+
+**A step** is one line of the lane: a shape (any form of §3.1), a group of
+shapes, or a blank line. A comment line is not a step, and blank lines after a
+lane's last shape are no step of anything. A step MUST NOT be written as a
+number (`3: …`); a reader MUST report one.
+
+**A group at a step** — `group prep "出荷準備" {`, its shapes one a line
+inside, `}` — puts its shapes side by side in a frame with its label, all at
+the one step its first line is. A blank line inside it is not a step. It is a
+group like any other: it may be styled, and a connection may end at it. Two
+shapes share a step only in a group. A group at a step with no label
+(`group g1 "" {`) only holds its shapes together: it draws no frame. An editor
+writes the groups it makes that way, and a label given later draws the frame.
+
+Connections are written outside the lanes, as in a flow. A shape written
+outside every lane is drawn under the lanes, and a reader SHOULD say so.
+
+**Why lines, not numbers.** A step inserted is a blank line added to each lane
+it reaches; a shape moved leaves a blank line where it was and takes the place
+of one where it goes. No other line changes, so two people who insert steps or
+move shapes in different places make changes that merge. An editor MUST make
+its changes this way.
+
+**Placing.** A renderer gives each lane a column as wide as its widest step
+and each step a row as tall as its tallest entry, top to bottom; an entry is
+set in the middle of its cell. A lane is drawn as a frame round its column
+with its label at the top; the rows MAY be ruled across the lanes, fainter
+than the lanes' frames, since a step is there to arrange by. An editor SHOULD treat every lane as locked
+(§4.1): its size and place are the steps'. An editor MAY insert a step in
+some lanes only — a blank line in each — and MAY take a shape out of a group
+at a step on its own, the group then holding one shape fewer, or — one shape
+left — giving way to it. A pin (§4.1) wins as everywhere,
+which is how a shape is nudged within its cell.
+
+**Lines** run square, as a flow's do: down or up the page to a step in another
+row, along the row to one in the same row — under the row, in the gap before
+the next, when something stands between them.
 
 ### 3.4 Example
 
@@ -344,7 +452,7 @@ one for a shape nobody moved.
 ### 4.1 A pin
 
 ```
-id @ (x, y) [WxH] [z:N]
+id @ (x, y) [WxH] [z:N] [lock]
 ```
 
 - `x`, `y` — the top-left corner, integers, possibly negative. Required.
@@ -352,6 +460,11 @@ id @ (x, y) [WxH] [z:N]
   sized to fit its label.
 - `z:N` — stacking order, an integer, possibly negative. Optional, default `0`.
   Larger is in front.
+- `lock` — an editor does not move or resize the shape: a frame behind the
+  others, say, that a stray drag would otherwise pull out of place. It changes
+  nothing drawn, and a reader that ignores it still reads the pin. An editor
+  offers to lock and unlock it, and still lets the shape be picked, renamed
+  and restyled.
 
 ```
 layout {
@@ -416,6 +529,31 @@ result adds corners, and an author who wants the corner gone deletes the line
 — which must be possible **in one gesture**, because the alternative is what
 happens when a Mermaid flowchart is imported into draw.io and every edge arrives
 carrying a dozen waypoints that have to be removed one at a time.
+
+**How an unbent line runs in a free drawing.** By default straight from shape
+to shape. `route: avoid` alone on a line of the layout section makes every
+unbent line of the drawing run as a flow's lines do: square, turning on a
+curve, round the shapes in its way, along whichever way its two shapes are
+further apart. One line can say otherwise for itself, `from -> to route:
+straight` or `from -> to route: avoid`, on a line of its own where its bend
+would go; a line with corners runs through them whatever it is told. A writer
+leaves `route: straight` unsaid for the drawing, since it is the default, and
+puts `route:` first in the layout section.
+
+A size with no place is written without the `@`:
+
+```
+id WxH
+```
+
+It says how big a shape is and leaves where it goes to whatever arranges it.
+That is for a shape a container holds: a pin takes a shape out of its container
+(a pin wins), while `textarea1 320x90` makes a text box in a form taller and
+keeps it in the form. A width narrower than the room its cell gives — in a
+stack or a grid — is kept, the shape starting at the cell's left edge: one short
+field among long ones. It is never wider than the cell. A member with no size
+line fills its cell's width; the height is the shape's. A shape that also has a pin takes the pin's size, and a writer
+that pins a shape with a size line moves the size onto the pin.
 
 A container (`stack` / `grid` / `tabs`) pinned with a place and no size is as
 big as what it holds: `stack1 @ (40, 60)`. The size is the one thing a container
@@ -521,15 +659,19 @@ Sections are separated by one blank line and indented by two spaces. A comment
 belongs to the line below it and moves with it; a blank line is written before a
 line that has comments.
 
-**The semantics section.** Shapes, then groups, then connections, each block
-separated by a blank line.
+**The semantics section.** In a `swim`, the lanes first, in the order written
+(§3.6), a blank line between them; then shapes, then groups, then connections,
+each block separated by a blank line. In a lane every line keeps its place,
+blank lines included, since each is a step; blank lines after the last entry
+go, and a group's shapes come one level deeper than its first line.
 
 | Line | Canonical form |
 |---|---|
-| header | `flow Title LR {` — the title, then the direction (§3.5) |
+| header | `flow Title LR {` — the title, then the direction (§3.5); `swim` the same |
+| lane | `lane id "label" {`, its steps one a line (a blank line an empty one), `}` |
 | shape | `id [label]:::class`, the ids padded to one column. The brackets as tight as reading them back allows: `[ /a/ ]` keeps its spaces, or it would read as a parallelogram |
 | part | `id part:"label"`; a part holding rows writes them two spaces deeper per level, `-` or `+`, then `*` for the picked one |
-| group | `group id "label" LR { a; b }`, the columns lined up. The label is left out when it is the id, which is what a group without one shows |
+| group | `group id "label" LR {`, then one member to a line two spaces deeper, then `}`. The label is left out when it is the id, which is what a group without one shows |
 | connection | `from --> to "label"`, with a trailing `~` when it does not order the flow. One spelling per meaning: `-->` (also for `->`), `--`, `-.->`, `<-->` (also for `<->`), `<-.->`, `~~~` |
 
 **The order.** Taken from the drawing, never from the order the lines were typed:
@@ -572,7 +714,7 @@ for a wide (CJK) character, one otherwise.
 
 **What a formatter guarantees.** It MUST NOT change what the file means or what
 it draws. DocPresenter's reads its own result back and compares it with the
-original — the model, every comment, and for `free` and `flow` every box, every
+original — the model, every comment, and for `free`, `flow` and `swim` every box, every
 route, and which of two overlapping shapes is in front — and writes nothing it
 cannot prove the same. Two cases follow from that:
 
@@ -620,6 +762,9 @@ passes it on as a name (DocPresenter emits the class `dp-<property>-<value>`).
 This split is the whole of the style model: `fill: #e3f2fd` is one drawing's
 decision, `fill: changed` is a decision the document makes once, in its theme.
 
+`fill: none` is neither: the shape is not filled at all, and what is behind it
+shows through — a frame drawn round a screen, for one.
+
 Recognised properties in version 0.1:
 
 | Property | Colour | Token | Meaning |
@@ -629,6 +774,11 @@ Recognised properties in version 0.1:
 | `color` | yes | yes | its label |
 | `align` | no | yes | where the label sits: `left`, `center`, `right` |
 | `icon` | no | — | a picture inside the shape (§7.4) |
+| `font` | no | — | the typeface of its label, one family name (`font: "Yu Gothic"`) |
+| `font-size` | no | — | the size of its label in units (`font-size: 18`); 6 to 96. The shape is measured at it |
+| `enabled` | no | yes | `enabled: false` draws a control that cannot be used: the `disabled` part's look (§7.7) |
+| `visible` | no | yes | `visible: false` keeps the shape's room and draws nothing — not what it holds, not its connections (an empty row in a stack). An editor draws nothing either; picked from the source or a table, it shows only the selection outline |
+| `opacity` | no | — | how see-through the shape is, 0 to 1 |
 
 A property not listed here is passed through as a token. A reader MUST NOT reject
 it.
@@ -649,7 +799,35 @@ lambda { icon: ./icons/lambda.svg }
 - **a built-in part name.** Version 0.1 defines ten, all drawn on a 24×24 grid:
   `net/cloud`, `net/internet`, `net/vpn`, `net/router`, `net/switch`,
   `net/firewall`, `net/server`, `net/storage`, `net/user`, `net/mobile`.
-- **a path** ending in `.svg` or `.png`, resolved relative to the `.dgm` file.
+- **a path** ending in `.svg`, `.png`, `.jpg`, `.gif` or `.webp`, resolved relative to the `.dgm` file.
+- **a name from the repository's icon set.** `.docpresenter/icons.yml`, at the
+  repository's root, names the pictures a project uses over and over, one
+  `name: path` to a line, the path from the root:
+
+  ```
+  # name: picture, from the repository's root
+  main-db: assets/icons/db.png
+  logo:    assets/logo.svg
+  ```
+
+  A drawing then writes `icon: main-db`. The set is looked for in the
+  drawing's folder and each folder above it, the first found being the
+  repository's. A name in the set is taken before a built-in name of the same
+  spelling, so a project can draw its own router. A line that is not
+  `name: path`, or whose path is not a picture, is skipped. An editor offers
+  the set's pictures as a group of their own, and keeps writing the name.
+
+  A name MAY instead have nothing after its colon and, indented under it, a
+  `light:` and a `dark:` path: the light picture is the one drawn, and an
+  interactive renderer on a dark screen MAY draw the dark one instead. What is
+  printed or exported uses the light one. A name with only a `dark:` has nothing
+  to draw on paper and is skipped.
+
+  ```
+  brand:
+    light: assets/brand.svg
+    dark:  assets/brand-dark.svg
+  ```
 
 The distinction between §3.1 and this one is deliberate and worth stating,
 because it is the answer to "where do the AWS icons go". **Shapes are a
@@ -711,6 +889,12 @@ the same name.
 - A table picture that is not a container is drawn as before: a picture saying
   "a table goes here".
 
+**What is an item.** A shape is an item when its style says what kind it is
+(`item: 入力`, usually from its part), or when it is written as the `label` part
+and names nothing — a label that is an input's caption is that input's name. A
+shape's own `item: no` (or `none`) keeps it off the item table, whatever its part
+says.
+
 **Items.** On a screen with an item table (`items "…"`), the body of a table
 is listed **by column**, not by cell: each column is one item, whatever its
 rows hold, named `table.column` — the table's id, a dot, and the column's name,
@@ -726,7 +910,10 @@ words in the cell before it on its row, as in a form. A column and a shape in a
 heading or footer are **numbered under the table**: when the table itself is
 item 3, they are `3-1`, `3-2`, … in reading order (the columns left to right,
 then the footer). When the table has no number, they count on from the screen's
-numbers as any item does.
+numbers as any item does. The item table writes the number of each of them `#-#`
+— a number under the last `#` above it ([`table.md`](table.md) §2.4) — so that it
+numbers them the same way; a reader SHOULD report one written `#`, or a `#-#` of
+an item that is not under a numbered table.
 
 ### 7.6 An area that scrolls
 
@@ -740,6 +927,43 @@ A table that scrolls down keeps its headings at the top and its footer at the
 bottom, as a table on a real screen does: only body rows are cut off, a whole
 row at a time, and the bar down its side runs from under the headings to over
 the footer.
+
+### 7.7 A control that cannot be used
+
+`enabled: false` (or `no`, `off`) on a shape says the control is there but
+cannot be used — a button greyed out until a form is filled in. It keeps its
+part: a disabled text box is still a text box. It is drawn with the `fill`,
+`line`, `color`, `opacity`, `weight`, `font` and `font-size` of the library's
+part named `disabled`, laid over the shape's own, so a product decides once
+what disabled looks like on its screens. With no such part a renderer greys it
+out. A shape drawn as a picture (§7.4) is faded too, unless that part gives an
+`opacity`.
+
+A check box or a radio button that is ticked is another picture of the same
+control (`ui/check-on`, `ui/radio-on`), so each row of a table can be ticked or
+not on its own.
+
+### 7.8 A note
+
+```
+api { note: "JWT を検証する。失敗は 401" }
+```
+
+`note` gives a shape a note: words about it, drawn in a balloon beside it with
+a tail that reaches it. A note is not a shape — it has no id, no pin and no
+line of its own, nothing connects to it and nothing is arranged round it — so
+adding one changes the style section and nothing that says what the drawing
+is. The value is quoted, `\"` for a quote inside it and `\n` a line break; a
+comma, a semicolon or a brace inside the quotes is part of the words. Every
+other value of a rule is a word, and quoting it is not needed.
+
+A renderer draws the balloon above the shape, starting three fifths of the way
+along it, in front of everything, and counts it in the drawing's size. A shape
+that is not drawn (`visible: false`) has its note left out too. An
+interactive renderer SHOULD let the reader show or hide every note at once,
+and SHOULD let a hidden note still be read from its shape, as a tooltip; a
+writer of a document MAY leave the notes out on request, the drawing then
+laid out as if it had none.
 
 ## 8. Rendering (informative)
 
@@ -798,6 +1022,6 @@ second-guess it.
 ## 9. Not in version 0.1
 
 Stated so that an implementer knows these are absent rather than undocumented:
-ports on a shape (`web.right -> api.left`), nested groups, swimlanes, layers,
+ports on a shape (`web.right -> api.left`), nested groups, layers,
 curved connections (as opposed to the rounded corners of §8), `-.-` (dashed,
 no arrowhead), and any way to set a font.

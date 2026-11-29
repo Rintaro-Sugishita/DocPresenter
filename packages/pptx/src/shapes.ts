@@ -189,10 +189,16 @@ function shapeXml(
 
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(shape.id)}"/>`
     + `<p:cNvSpPr/><p:nvPr/></p:nvSpPr>`
-    + `<p:spPr>${xfrm(frame)}<a:prstGeom prst="${shape.preset}"><a:avLst/></a:prstGeom>`
+    + `<p:spPr>${xfrm(frame)}<a:prstGeom prst="${shape.preset}">${guides(shape.adjust)}</a:prstGeom>`
     + `${fill}${line}</p:spPr>`
     + `<p:txBody><a:bodyPr anchor="ctr" wrap="square"><a:normAutofit/></a:bodyPr>`
     + `<a:lstStyle/>${body}</p:txBody></p:sp>`;
+}
+
+/** A preset's adjustments, as its guide list: none means the preset's own. */
+function guides(adjust: DrawnShape['adjust']): string {
+  if (!adjust || adjust.length === 0) return '<a:avLst/>';
+  return `<a:avLst>${adjust.map(([name, value]) => `<a:gd name="${name}" fmla="val ${Math.round(value)}"/>`).join('')}</a:avLst>`;
 }
 
 /**

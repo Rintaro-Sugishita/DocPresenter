@@ -9,8 +9,9 @@ import {
   type ByteSpan, type Edit, type Phrase,
 } from '@docpresenter/base';
 import { dgm } from './messages.js';
+import { cellChanges, groupHead, isSwimGroup, laneRemoval } from './swim-edits.js';
 import { containerOf, members, EMPTY_CELL } from './arrange.js';
-import type { Container, DiagramFile, Item, Node, ShapeKind } from './model.js';
+import type { Container, DiagramFile, Item, LineRoute, Node, ShapeKind } from './model.js';
 
 export class DiagramEditError extends LocalizedError {
   constructor(message: Phrase) {
@@ -26,6 +27,8 @@ export interface Pin {
   readonly width?: number | undefined;
   readonly height?: number | undefined;
   readonly z?: number | undefined;
+  /** `lock`: an editor leaves the shape where it is. */
+  readonly locked?: boolean | undefined;
 }
 
 /**
@@ -50,11 +53,20 @@ export function pinNodes(
   const added: string[] = [];
   let anyNew = false;
 
-  for (const [id, pin] of pins) {
+  for (let [id, pin] of pins) {
     if (!file.nodes.some(node => node.id === id)) {
       throw new DiagramEditError(dgm('diagram.edit.missingShape', { id }));
     }
+    // A size written on its own goes onto the pin: one line says it, not two.
+    const sized = file.sizes?.get(id);
+    if (sized && pin.width === undefined) pin = { ...pin, width: sized.width, height: sized.height };
     const existing = file.layout.get(id);
+    if (sized && !existing) {
+      // The size line becomes the pin, where it stands.
+      changes.push({ span: sized.span, text: formatPlacement(id, pin, undefined, idWidth(file)) });
+      continue;
+    }
+    if (sized) changes.push(whole(source, sized.span, ''));
     if (existing) {
       const like = sliceBytes(source, existing.span.start, existing.span.end);
       // Moving a shape moves it. A size or a depth the author set stays set.
@@ -63,6 +75,7 @@ export function pinNodes(
         width: pin.width ?? existing.width,
         height: pin.height ?? existing.height,
         z: pin.z ?? existing.z,
+        locked: pin.locked ?? existing.locked,
       };
       changes.push({ span: existing.span, text: formatPlacement(id, merged, like) });
       continue;
@@ -88,6 +101,73 @@ export function pinNodes(
     }
   }
   return splice(source, changes, anyNew ? dgm('diagram.did.pin') : dgm('diagram.did.move'));
+}
+
+/**
+ * Locks shapes where they are, or lets them go: `lock` at the end of each
+ * one's pin. Only a pinned shape has a place to keep; the others are refused.
+ */
+export function setLocked(
+  file: DiagramFile, source: string, ids: readonly string[], locked: boolean,
+): Edit {
+  const changes: Change[] = [];
+  for (const id of ids) {
+    const pin = file.layout.get(id);
+    if (!pin) throw new DiagramEditError(dgm('diagram.edit.lockNeedsPin', { id }));
+    if ((pin.locked ?? false) === locked) continue;
+    const like = sliceBytes(source, pin.span.start, pin.span.end);
+    changes.push({ span: pin.span, text: formatPlacement(id, { ...pin, locked }, like) });
+  }
+  if (changes.length === 0) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  return splice(source, changes, dgm(locked ? 'diagram.did.lock' : 'diagram.did.unlock'));
+}
+
+/**
+ * Brings shapes in front of everything else, or puts them behind it: a
+ * depth one past the frontmost or the backmost shape of the drawing, kept on
+ * each one's pin. Their order among themselves stays as it was.
+ */
+export function restack(
+  file: DiagramFile, source: string, ids: readonly string[], to: 'front' | 'back',
+  depths: ReadonlyMap<string, number>,
+): Edit {
+  const others = [...depths].filter(([id]) => !ids.includes(id)).map(([, z]) => z);
+  if (others.length === 0) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  const mine = [...ids].sort((a, b) => (depths.get(a) ?? 0) - (depths.get(b) ?? 0));
+  const start = to === 'front' ? Math.max(...others) + 1 : Math.min(...others) - mine.length;
+  const pins = new Map<string, Pin>();
+  mine.forEach((id, index) => {
+    const pin = file.layout.get(id);
+    if (!pin) throw new DiagramEditError(dgm('diagram.edit.lockNeedsPin', { id }));
+    pins.set(id, { x: pin.x, y: pin.y, z: start + index });
+  });
+  return { ...pinNodes(file, source, pins), ...described(dgm(to === 'front' ? 'diagram.did.front' : 'diagram.did.back')) };
+}
+
+/**
+ * Sets how big a shape is and nothing about where it goes: `id WxH`. For a
+ * shape a container holds — a pin would take it out of the container, and a
+ * text box made taller in a form should stay in the form. A shape that is
+ * pinned already has its size written on its pin, so that is where it goes.
+ */
+export function sizeNode(
+  file: DiagramFile, source: string, id: string, size: { width: number; height: number },
+): Edit {
+  if (!file.nodes.some(node => node.id === id)) {
+    throw new DiagramEditError(dgm('diagram.edit.missingShape', { id }));
+  }
+  const pin = file.layout.get(id);
+  if (pin) return pinNode(file, source, id, { x: pin.x, y: pin.y, width: size.width, height: size.height });
+  const text = `${padTo(id, idWidth(file))}${round(size.width)}x${round(size.height)}`;
+  const existing = file.sizes?.get(id);
+  if (existing) return splice(source, [{ span: existing.span, text }], dgm('diagram.did.resize'));
+  if (file.layoutBlock) {
+    const { insertAt, indent } = file.layoutBlock;
+    return splice(source, [{ span: { start: insertAt, end: insertAt }, text: `\n${indent}${text}` }], dgm('diagram.did.resize'));
+  }
+  const end = byteLength(source.replace(/\s+$/, ''));
+  return splice(source, [{ span: { start: end, end: byteLength(source) }, text: `\n\nlayout {\n  ${text}\n}\n` }],
+    dgm('diagram.did.resize'));
 }
 
 /**
@@ -127,6 +207,49 @@ export function bendEdge(
     text: `\n\nlayout {\n  ${line}\n}\n`,
     ...described(dgm('diagram.did.bend')),
   };
+}
+
+/**
+ * How one line of a free drawing runs: straight, round the shapes in its way,
+ * or (undefined) as the drawing says. Corners put in by hand go, since a line
+ * with corners runs through them whatever it is told.
+ */
+export function setLineRoute(
+  file: DiagramFile, source: string, from: string, to: string, route: LineRoute | undefined,
+): Edit {
+  if (!file.edges.some(e => e.from === from && e.to === to)) {
+    throw new DiagramEditError(dgm('diagram.edit.missingLine', { from, to }));
+  }
+  const existing = file.bends.get(`${from}->${to}`);
+  if (existing?.points.length === 0 && existing.route === route) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  const phrase = dgm('diagram.did.route');
+  if (route === undefined) {
+    if (!existing) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+    return splice(source, [whole(source, existing.span, '')], phrase);
+  }
+  const line = `${from} -> ${to} route: ${route}`;
+  if (existing) return { span: existing.span, text: line, ...described(phrase) };
+  return { ...intoLayout(file, source, line), ...described(phrase) };
+}
+
+/** How the lines of a free drawing run unless one says otherwise: `route: avoid` in its layout. */
+export function setDrawingRoute(file: DiagramFile, source: string, route: LineRoute): Edit {
+  const phrase = dgm('diagram.did.route');
+  if ((file.route?.value ?? 'straight') === route) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  // Straight is what a drawing does when it says nothing, so saying it is a line too many.
+  if (route === 'straight') return splice(source, [whole(source, file.route!.span, '')], phrase);
+  if (file.route) return { span: file.route.span, text: `route: ${route}`, ...described(phrase) };
+  return { ...intoLayout(file, source, `route: ${route}`), ...described(phrase) };
+}
+
+/** A line added at the end of the layout section, or the section made for it. */
+function intoLayout(file: DiagramFile, source: string, line: string): Omit<Edit, 'description'> {
+  if (file.layoutBlock) {
+    const { insertAt, indent } = file.layoutBlock;
+    return { span: { start: insertAt, end: insertAt }, text: `\n${indent}${line}` };
+  }
+  const end = byteLength(source.replace(/\s+$/, ''));
+  return { span: { start: end, end: byteLength(source) }, text: `\n\nlayout {\n  ${line}\n}\n` };
 }
 
 /** Everything a group holds, including what the groups inside it hold. */
@@ -215,7 +338,8 @@ export function formatPlacement(
   const size = pin.width !== undefined && pin.height !== undefined
     ? ` ${round(pin.width)}x${round(pin.height)}` : '';
   const z = pin.z !== undefined ? `  z:${pin.z}` : '';
-  const text = `${padTo(id, idWidth ?? id.length + 1)}@ (${round(pin.x)}, ${round(pin.y)})${size}${z}`;
+  const lock = pin.locked ? '  lock' : '';
+  const text = `${padTo(id, idWidth ?? id.length + 1)}@ (${round(pin.x)}, ${round(pin.y)})${size}${z}${lock}`;
   return like === undefined ? text : keepColumns(text, like);
 }
 
@@ -301,6 +425,9 @@ const BRACKETS: Readonly<Record<ShapeKind, readonly [string, string]>> = {
   hexagon: ['{{', '}}'],
   'loop-start': ['[/', '\\]'],
   'loop-end': ['[\\', '/]'],
+  subroutine: ['[[', ']]'],
+  // No bracket pair: Mermaid names this one.
+  document: ['@{ shape: doc, label: "', '" }'],
   // A line is written as the connector it is drawn like, and has nothing to
   // put between a pair: the text it would hold is never drawn.
   line: ['--', ''],
@@ -311,11 +438,31 @@ const BASE: Readonly<Record<ShapeKind, string>> = {
   rect: 'box', 'round-rect': 'box', stadium: 'pill', cylinder: 'store',
   ellipse: 'oval', diamond: 'branch', note: 'note', text: 'label', group: 'group',
   parallelogram: 'io', hexagon: 'prep', 'loop-start': 'loop', 'loop-end': 'loopEnd',
+  subroutine: 'sub', document: 'doc',
   line: 'rule',
 };
 
-/** Parts are named for what they are, not for the shape that carries them. */
+/**
+ * Parts are named for what they are, not for the shape that carries them: a
+ * check box put on a screen is `checkbox1`, a router `router1`. `part` is left
+ * for a name with nothing in it to go by.
+ */
 const PART_BASE = 'part';
+
+/**
+ * What a shape written as a part or a picture is called before anyone renames
+ * it: the part's name, or the picture's own name without its folder and
+ * extension, written in the characters of an id — `ui/check-on` is `checkOn`.
+ */
+export function partIdBase(name: string | undefined): string {
+  if (name === undefined) return PART_BASE;
+  const last = name.split('/').filter(Boolean).pop() ?? '';
+  const bare = last.replace(/\.(svg|png|jpe?g|gif|webp)$/i, '')
+    .replace(/[-\s.]+([A-Za-z0-9])/g, (_, next: string) => next.toUpperCase())
+    .replace(/[^A-Za-z0-9_぀-鿿]/g, '')
+    .replace(/\d+$/, '');
+  return bare === '' || /^\d/.test(bare) ? PART_BASE : bare;
+}
 
 export interface NewShape {
   readonly shape: ShapeKind;
@@ -339,6 +486,8 @@ export interface NewShape {
    * where it goes, the way it decides for everything else already in there.
    */
   readonly into?: { readonly container: string; readonly after?: string | undefined } | undefined;
+  /** In a swim, the cell of its table it is written in (`row` one past the last adds a row). */
+  readonly cell?: { readonly row: number; readonly column: number } | undefined;
 }
 
 /**
@@ -347,10 +496,45 @@ export interface NewShape {
  * decide where it goes. Both land in the same edit, so one gesture is one
  * change however many lines it took.
  */
+/** The name a new zone gets: `zone1`, `zone2`, … */
+export function nextZoneId(file: DiagramFile): string {
+  const taken = new Set(file.nodes.map(node => node.id));
+  for (let n = 1; ; n++) if (!taken.has(`zone${n}`)) return `zone${n}`;
+}
+
+/**
+ * A zone: a named frame round part of a network — a LAN, a DMZ, a cloud's
+ * network. It is a group that holds nothing yet, pinned where it is put and
+ * drawn behind what is placed on it, its name in its corner. What goes inside
+ * is put there by hand, as everything is in a free drawing.
+ */
+export function addZone(
+  file: DiagramFile, source: string, at: { x: number; y: number }, label: string,
+  size: { width: number; height: number } = { width: 320, height: 200 },
+): Edit {
+  if (!file.body) throw new DiagramEditError(dgm('diagram.edit.noBody'));
+  const id = nextZoneId(file);
+  const changes: Change[] = [{
+    span: { start: file.body.insertAt, end: file.body.insertAt },
+    text: `\n${file.body.indent}group ${id} "${label.replace(/"/g, '')}" {\n${file.body.indent}}`,
+  }];
+  const line = formatPlacement(id, { ...at, ...size }, undefined, idWidth(file));
+  if (file.layoutBlock) {
+    changes.push({
+      span: { start: file.layoutBlock.insertAt, end: file.layoutBlock.insertAt },
+      text: `\n${file.layoutBlock.indent}${line}`,
+    });
+  } else {
+    const end = byteLength(source.replace(/\s+$/, ''));
+    changes.push({ span: { start: end, end: byteLength(source) }, text: `\n\nlayout {\n  ${line}\n}\n` });
+  }
+  return splice(source, changes, dgm('diagram.did.addZone'));
+}
+
 export function addNode(file: DiagramFile, source: string, shape: NewShape): Edit {
   if (!file.body) throw new DiagramEditError(dgm('diagram.edit.noBody'));
   const named = shape.part !== undefined;
-  const id = nextShapeId(file, shape.icon === undefined && !named ? shape.shape : 'part');
+  const id = nextShapeId(file, shape.icon === undefined && !named ? shape.shape : 'part', shape.part ?? shape.icon);
   const [open, close] = BRACKETS[shape.shape];
   // A line has nowhere to keep words, so it is written with none — whatever
   // placeholder the caller hands every other shape.
@@ -358,10 +542,13 @@ export function addNode(file: DiagramFile, source: string, shape: NewShape): Edi
   const written = named
     ? `${shape.part}:${text === '' ? '' : `"${text}"`}`
     : `${open}${text}${close}`;
-  const changes: Change[] = [{
-    span: { start: file.body.insertAt, end: file.body.insertAt },
-    text: `\n${file.body.indent}${id} ${written}`,
-  }];
+  // In a swim it is written in its cell; anywhere else on a line of its own.
+  const changes: Change[] = shape.cell && file.grid
+    ? cellChanges(file, source, shape.cell, `${id} ${written}`)
+    : [{
+      span: { start: file.body.insertAt, end: file.body.insertAt },
+      text: `\n${file.body.indent}${id} ${written}`,
+    }];
   // Sections the file does not have yet are written once, after everything
   // else: two separate appends would both claim the end of the file.
   const tail: string[] = [];
@@ -435,8 +622,85 @@ export function groupNodes(
   const id = nextShapeId(file, 'group');
   return splice(source, [{
     span: { start: file.body.insertAt, end: file.body.insertAt },
-    text: `\n${file.body.indent}group ${id} "${text}" { ${ids.join('; ')} }`,
+    text: `\n${file.body.indent}${groupText({ id, text, shape: 'group', className: undefined, children: [], items: [], span: { start: 0, end: 0 } }, ids, file.body.indent)}`,
   }], dgm('diagram.did.group'));
+}
+
+/**
+ * The group that names this shape among what it holds, if any. A lane is not
+ * counted: which lane a shape is in is a different question, and a block lane
+ * holds its shapes by where their lines are, not by naming them.
+ */
+export function parentGroup(file: DiagramFile, id: string): Node | undefined {
+  return file.nodes.find(n => n.shape === 'group' && !isSwimGroup(n) && n.children.includes(id));
+}
+
+/**
+ * The groups these shapes could be put into: every group that is not one of
+ * them, nor inside one of them (a group cannot hold itself), and that does
+ * not already hold all of them.
+ */
+export function groupsToJoin(file: DiagramFile, ids: readonly string[]): Node[] {
+  const inside = new Set(ids);
+  for (const id of ids) for (const member of groupMembers(file, id)) inside.add(member);
+  return file.nodes.filter(n => n.shape === 'group' && !isSwimGroup(n) && !inside.has(n.id)
+    && !ids.every(id => n.children.includes(id)));
+}
+
+/**
+ * Puts shapes into a group that is already there. The group's line gains
+ * their names, and whichever group named them before loses them: a shape is
+ * held by one group, and a group inside the one it leaves still keeps it
+ * inside that one. Nothing moves — a pin stays a pin.
+ */
+export function joinGroup(file: DiagramFile, source: string, group: string, ids: readonly string[]): Edit {
+  const target = find(file, group);
+  if (target.shape !== 'group' || target.lane !== undefined) {
+    throw new DiagramEditError(dgm('diagram.edit.notGroup', { id: group }));
+  }
+  for (const id of ids) find(file, id);
+  if (!groupsToJoin(file, ids).some(n => n.id === group)) {
+    const id = ids.find(one => one === group || groupMembers(file, one).includes(group)) ?? ids[0] ?? group;
+    throw new DiagramEditError(dgm(id === group || groupMembers(file, id).includes(group)
+      ? 'diagram.edit.groupInItself' : 'diagram.edit.alreadyIn', { id, name: group }));
+  }
+  const moving = ids.filter(id => !target.children.includes(id));
+  const children = new Map<string, string[]>();
+  for (const id of moving) {
+    const from = parentGroup(file, id);
+    if (from) children.set(from.id, (children.get(from.id) ?? [...from.children]).filter(one => one !== id));
+  }
+  children.set(group, [...(children.get(group) ?? target.children), ...moving]);
+  return splice(source, regrouped(file, source, children), dgm('diagram.did.joinGroup', { name: group }));
+}
+
+/**
+ * Takes shapes out of the group that holds them, one step out: into the group
+ * around that one, if there is one, and otherwise out of every group.
+ */
+export function leaveGroup(file: DiagramFile, source: string, ids: readonly string[]): Edit {
+  const children = new Map<string, string[]>();
+  const current = (node: Node): string[] => children.get(node.id) ?? [...node.children];
+  let any = false;
+  for (const id of ids) {
+    find(file, id);
+    const from = parentGroup(file, id);
+    if (!from) continue;
+    any = true;
+    children.set(from.id, current(from).filter(one => one !== id));
+    const outer = parentGroup(file, from.id);
+    if (outer) children.set(outer.id, [...current(outer), id]);
+  }
+  if (!any) throw new DiagramEditError(dgm('diagram.edit.inNoGroup', { id: ids[0] ?? '' }));
+  return splice(source, regrouped(file, source, children), dgm('diagram.did.leaveGroup'));
+}
+
+/** Each group's line rewritten to hold what the map says it now holds. */
+function regrouped(file: DiagramFile, source: string, children: ReadonlyMap<string, readonly string[]>): Change[] {
+  return [...children].map(([id, held]) => {
+    const node = find(file, id);
+    return { span: node.span, text: groupText(node, held, indentBefore(file, source, node.span.start)) };
+  });
 }
 
 /**
@@ -460,18 +724,23 @@ function removalOf(file: DiagramFile, source: string, ids: readonly string[]): C
     going.add(id);
   }
 
-  const changes: Change[] = [];
+  // A swim's lanes that lose an entry are written again without it.
+  const lanes = laneRemoval(file, source, going);
+  const changes: Change[] = lanes.changes;
   for (const node of file.nodes) {
     if (going.has(node.id)) {
-      changes.push(whole(source, node.span, ''));
+      if (!lanes.handled.has(node.id)) changes.push(whole(source, node.span, ''));
       const pin = file.layout.get(node.id);
       if (pin) changes.push(whole(source, pin.span, ''));
+      const sized = file.sizes?.get(node.id);
+      if (sized) changes.push(whole(source, sized.span, ''));
       continue;
     }
-    if (node.shape !== 'group' || !node.children.some(child => going.has(child))) continue;
+    // A swim's lanes and step groups were written again with their lanes.
+    if (node.shape !== 'group' || isSwimGroup(node) || !node.children.some(child => going.has(child))) continue;
     changes.push({
       span: node.span,
-      text: groupLine(node, node.children.filter(child => !going.has(child))),
+      text: groupText(node, node.children.filter(child => !going.has(child)), indentBefore(file, source, node.span.start)),
     });
   }
   for (const edge of file.edges) {
@@ -652,8 +921,12 @@ export function setNodeText(
   // A shape written as a part stays that part: `idLabel label:"…"` is renamed
   // in its words, not turned into a box of the same words.
   const part = file.partOf.get(id);
+  if (node.shape === 'group' && node.inCell && source !== undefined) {
+    const head = groupHead(source, node);
+    return { span: head, text: `group ${node.id} "${text.replace(/"/g, '\\"')}" {`, ...described(dgm('diagram.did.text')) };
+  }
   const line = node.shape === 'group'
-    ? groupLine({ ...node, text }, node.children)
+    ? groupText({ ...node, text }, node.children, indentBefore(file, source, node.span.start))
     : part !== undefined
       ? `${node.id}${gapOf(node, source)}${part}:${text === '' ? '' : `"${text}"`}`
       : nodeLine(node, node.shape, text, gapOf(node, source));
@@ -873,7 +1146,9 @@ export function reconnect(
   if (bend) {
     changes.push({
       span: bend.span,
-      text: `${from} -> ${to} @ ` + bend.points.map(p => `(${p.x}, ${p.y})`).join('; '),
+      text: bend.points.length === 0 && bend.route !== undefined
+        ? `${from} -> ${to} route: ${bend.route}`
+        : `${from} -> ${to} @ ` + bend.points.map(p => `(${p.x}, ${p.y})`).join('; '),
     });
   }
   return splice(source, changes, dgm('diagram.did.reconnect'));
@@ -905,9 +1180,28 @@ function nodeLine(node: Node, shape: ShapeKind, text: string, gap = ' '): string
   return `${node.id}${gap}${open}${text}${close}${name}`;
 }
 
-function groupLine(group: Node, children: readonly string[]): string {
+/**
+ * A group as it is written: its members one to a line under it and the
+ * closing brace on its own, at `indent` — the indent of the group's own
+ * line, which the span it replaces starts after. A lane is written as it was:
+ * a block lane's span is only its opening line, what it holds being below it,
+ * and a one-line lane stays on one line, since a block of bare ids under
+ * `lane x {` would read as the shapes it holds.
+ */
+export function groupText(group: Node, children: readonly string[], indent: string): string {
+  // A swim's lane is its opening line; what it holds is written inside it.
+  if (group.lane) return `lane ${group.id} "${group.text.replace(/"/g, '\\"')}" {`;
   const way = group.direction === undefined ? '' : ` ${group.direction}`;
-  return `group ${group.id} "${group.text}"${way} { ${children.join('; ')} }`;
+  const head = `group ${group.id} "${group.text}"${way}`;
+  if (children.length === 0) return `${head} {}`;
+  return `${head} {\n${children.map(child => `${indent}  ${child}`).join('\n')}\n${indent}}`;
+}
+
+/** The blanks a line starts with, before the byte `start` on it. */
+function indentBefore(file: DiagramFile, source: string | undefined, start: number): string {
+  if (source === undefined) return file.body?.indent ?? '  ';
+  const before = sliceBytes(source, 0, start);
+  return /[ \t]*$/.exec(before.slice(before.lastIndexOf('\n') + 1))?.[0] ?? '';
 }
 
 /**
@@ -916,8 +1210,8 @@ function groupLine(group: Node, children: readonly string[]): string {
  * what it just added — the same file and the same kind always give the same
  * answer.
  */
-export function nextShapeId(file: DiagramFile, shape: ShapeKind | 'part'): string {
-  const base = shape === 'part' ? PART_BASE : BASE[shape];
+export function nextShapeId(file: DiagramFile, shape: ShapeKind | 'part', part?: string): string {
+  const base = shape === 'part' ? partIdBase(part) : BASE[shape];
   const taken = new Set(file.nodes.map(n => n.id));
   for (let n = 1; ; n++) {
     const id = `${base}${n}`;
@@ -1009,4 +1303,112 @@ export function editBetween(before: string, after: string, description: Phrase):
     text: after.slice(head, after.length - tail),
     ...described(description),
   };
+}
+
+/**
+ * Rewrites the words on a connection: `a --> b "label"`. An empty label takes
+ * them off. The connector, the spacing and a trailing `~` stay as written.
+ */
+export function setEdgeLabel(
+  file: DiagramFile, source: string, from: string, to: string, label: string,
+): Edit {
+  const edge = file.edges.find(e => e.from === from && e.to === to);
+  if (!edge) throw new DiagramEditError(dgm('diagram.edit.missingLine', { from, to }));
+  // A double quote would end the label early: the parser reads up to the next one.
+  const now = label.trim().replace(/"/g, '”');
+  if ((edge.label ?? '') === now) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  const line = sliceBytes(source, edge.span.start, edge.span.end);
+  let body = line.replace(/\s+$/, '');
+  let tail = '';
+  const loose = /(\s*~)$/.exec(body);
+  // `a ~~~ b` ends in a name, so a `~` at the very end is the loose mark.
+  if (loose && !/~~~\s*$/.test(body)) { tail = loose[1]!; body = body.slice(0, loose.index); }
+  body = body.replace(/\s*"[^"]*"$/, '');
+  const written = `${body}${now === '' ? '' : ` "${now}"`}${tail}`;
+  return { span: edge.span, text: written, ...described(dgm('diagram.did.edgeLabel')) };
+}
+
+/** What a shape's name may be made of, as the parser reads one. */
+const ID_WORD = 'A-Za-z0-9_\u3040-\u9fff';
+
+/**
+ * Gives a shape another name, everywhere the drawing names it: its own line,
+ * its connections, the groups and containers that hold it, its pin, its size,
+ * its look and its corners. Words a reader sees — labels in quotes, text in
+ * brackets — are left alone, even when they happen to spell the old name.
+ */
+export function renameNode(file: DiagramFile, source: string, was: string, now: string): Edit {
+  find(file, was);
+  if (!new RegExp(`^[${ID_WORD}]+$`, 'u').test(now)) {
+    throw new DiagramEditError(dgm('diagram.edit.badId', { id: now }));
+  }
+  if (now === was) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  if (file.nodes.some(node => node.id === now) || file.containers.has(now)) {
+    throw new DiagramEditError(dgm('diagram.edit.takenId', { id: now }));
+  }
+  const word = new RegExp(`(?<![${ID_WORD}])${escapeRegExp(was)}(?![${ID_WORD}])`, 'gu');
+  const changes: Change[] = [];
+  /** The name at the start of a line, and nothing after it. */
+  const lead = (span: ByteSpan): void => {
+    const text = sliceBytes(source, span.start, span.end);
+    if (!text.startsWith(was) || new RegExp(`^[${ID_WORD}]`, 'u').test(text.slice(was.length))) return;
+    changes.push({ span: { start: span.start, end: span.start + byteLength(was) }, text: now });
+  };
+  /** Every name in a line or a block, outside what is quoted or bracketed. */
+  const words = (span: ByteSpan): void => {
+    const text = sliceBytes(source, span.start, span.end);
+    const next = text.replace(/("[^"]*"|\[[^\]\n]*\])|([^"[]+)/g,
+      (all: string, kept: string | undefined) => (kept !== undefined ? all : all.replace(word, now)));
+    if (next !== text) changes.push({ span, text: next });
+  };
+  for (const node of file.nodes) {
+    if (node.shape === 'group') words(node.span);
+    else if (node.id === was) lead(node.span);
+  }
+  for (const edge of file.edges) if (edge.from === was || edge.to === was) words(edge.span);
+  for (const container of file.containers.values()) words(container.span);
+  for (const [key, bend] of file.bends) if (key.split('->').includes(was)) words(bend.span);
+  const pin = file.layout.get(was);
+  if (pin) lead(pin.span);
+  const sized = file.sizes?.get(was);
+  if (sized) lead(sized.span);
+  const look = file.styleSpans.get(was);
+  if (look) lead(look);
+  // A line inside a block already rewritten goes with the block.
+  const kept = changes.filter(one => !changes.some(other => other !== one
+    && other.span.start <= one.span.start && one.span.end <= other.span.end
+    && (other.span.end - other.span.start) > (one.span.end - one.span.start)));
+  return splice(source, kept, dgm('diagram.did.rename'));
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Moves every pin and corner so the shape furthest up and to the left sits at
+ * (0, 0). Only ever asked for: done on every save, it would rewrite every
+ * line of a layout a diff is meant to read.
+ */
+export function moveToOrigin(file: DiagramFile, source: string): Edit {
+  const pins = [...file.layout];
+  if (pins.length === 0) throw new DiagramEditError(dgm('diagram.edit.nothingToMove'));
+  const dx = Math.min(...pins.map(([, pin]) => pin.x));
+  const dy = Math.min(...pins.map(([, pin]) => pin.y));
+  if (dx === 0 && dy === 0) throw new DiagramEditError(dgm('diagram.edit.atOrigin'));
+  const changes: Change[] = pins.map(([id, pin]) => ({
+    span: pin.span,
+    text: formatPlacement(id, { ...pin, x: pin.x - dx, y: pin.y - dy },
+      sliceBytes(source, pin.span.start, pin.span.end)),
+  }));
+  for (const [key, bend] of file.bends) {
+    // A line that only says how it runs has no corner to move.
+    if (bend.points.length === 0) continue;
+    const [from, to] = key.split('->');
+    changes.push({
+      span: bend.span,
+      text: `${from} -> ${to} @ ` + bend.points.map(p => `(${round(p.x - dx)}, ${round(p.y - dy)})`).join('; '),
+    });
+  }
+  return splice(source, changes, dgm('diagram.did.origin'));
 }

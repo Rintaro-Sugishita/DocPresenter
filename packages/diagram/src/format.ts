@@ -18,12 +18,13 @@
 // would change the picture is not taken — the lines keep the order they had —
 // and a text that cannot be proven the same is not written at all.
 
-import { byteLength, padToWidth, displayWidth, type Phrase } from '@docpresenter/base';
+import { byteLength, padToWidth, displayWidth, sliceBytes, type Phrase } from '@docpresenter/base';
 import { containerOf, members } from './arrange.js';
 import { layOutDiagram } from './layout.js';
 import { dgm } from './messages.js';
-import type { Bend, Callout, Container, DiagramFile, Edge, Node, Part, Placement } from './model.js';
+import type { Bend, Callout, Container, DiagramFile, Edge, Node, Part, Placement, Sizing, SwimLane } from './model.js';
 import { parseDiagram } from './parse.js';
+import { splitDeclarations, STYLE_RULE_LINE } from './note.js';
 import { withParts, type PartReader } from './parts.js';
 
 export interface FormattedDiagram {
@@ -71,11 +72,11 @@ type StyleEntry =
   | { readonly kind: 'other'; readonly text: string };
 
 const INDENT = '  ';
-const BODY = new Set(['free', 'flow', 'overlay']);
+const BODY = new Set(['free', 'flow', 'swim', 'overlay']);
 const DIRECTION = /^(TB|TD|BT|LR|RL)$/;
 /** Declarations in the order the spec lists them; anything else follows by name. */
 const PROPERTY_ORDER = ['fill', 'line', 'color', 'align', 'icon'];
-const STYLE_RULE = /^([A-Za-z0-9_぀-鿿]+)\s*\{([^}]*)\}\s*$/;
+const STYLE_RULE = STYLE_RULE_LINE;
 const STYLE_THEME = /^theme\s*:\s*(\S+)\s*$/;
 const ITEMS_HEAD = /^\S+\s+([A-Za-z0-9_-]+):\s*\{/;
 const PART_STYLE = /\{([^}]*)\}/;
@@ -124,7 +125,7 @@ export function formatDiagram(source: string, read?: PartReader): FormattedDiagr
     : [{ nodes: 'canonical', edges: 'canonical', order: arrows }];
 
   for (const plan of plans) {
-    const text = write(file, lines, top, pieces, plan.order, plan).join(eol) + eol;
+    const text = write(file, lines, top, pieces, plan.order, plan, source).join(eol) + eol;
     let again: DiagramFile;
     try {
       again = parseDiagram(text);
@@ -193,7 +194,7 @@ function scanTop(lines: readonly Line[]): Top {
       pending = [];
       continue;
     }
-    const section = /^(free|flow|overlay|layout|style|parts)\b([^{]*)\{$/.exec(text)!;
+    const section = /^(free|flow|swim|overlay|layout|style|parts)\b([^{]*)\{$/.exec(text)!;
     let depth = 1;
     const open = i;
     while (++i < lines.length) {
@@ -215,11 +216,16 @@ interface Pieces {
   /** Body order as written, shapes and connections together. */
   readonly body: Piece<Node | Edge>[];
   readonly pins: Piece<{ id: string; pin: Placement }>[];
+  readonly sizes: Piece<{ id: string; size: Sizing }>[];
   readonly bends: Piece<{ key: string; bend: Bend }>[];
+  /** `route: avoid` in the layout section; one at most. */
+  readonly routes: Piece<{ value: string }>[];
   readonly containers: Piece<Container>[];
   readonly style: Piece<StyleEntry>[];
   readonly parts: Piece<Part>[];
   readonly callouts: Piece<Callout>[];
+  /** A swim's lanes, each a block from `lane` to its `}`. */
+  readonly lanes: Piece<SwimLane>[];
   /** Comments after the last entity of each kind of section. */
   readonly trailing: ReadonlyMap<string, readonly string[]>;
 }
@@ -249,16 +255,20 @@ function collectPieces(
     if (first !== undefined && last !== undefined) found.set(first, { kind, value, last });
   };
   for (const node of file.nodes) add('node', node, node.span);
+  // A swim's lane is written as one block: what it holds is part of it.
+  for (const lane of file.grid?.lanes ?? []) add('lane', lane, lane.span);
   for (const edge of file.edges) add('edge', edge, edge.span);
   for (const [id, pin] of file.layout) add('pin', { id, pin }, pin.span);
+  for (const [id, size] of file.sizes ?? []) add('size', { id, size }, size.span);
   for (const [key, bend] of file.bends) add('bend', { key, bend }, bend.span);
+  if (file.route) add('route', file.route, file.route.span);
   for (const container of file.containers.values()) add('container', container, container.span);
   for (const part of file.parts.values()) add('part', part, part.span);
   for (const callout of file.callouts) add('callout', callout, callout.span);
 
   const out: Pieces = {
-    nodes: [], edges: [], body: [], pins: [], bends: [], containers: [], style: [], parts: [], callouts: [],
-    trailing: new Map(),
+    nodes: [], edges: [], body: [], pins: [], sizes: [], bends: [], routes: [], containers: [], style: [], parts: [], callouts: [],
+    lanes: [], trailing: new Map(),
   };
   const trailing = out.trailing as Map<string, string[]>;
 
@@ -293,10 +303,13 @@ function collectPieces(
         case 'node': out.nodes.push(piece); out.body.push(piece); break;
         case 'edge': out.edges.push(piece); out.body.push(piece); break;
         case 'pin': out.pins.push(piece); break;
+        case 'size': out.sizes.push(piece); break;
         case 'bend': out.bends.push(piece); break;
+        case 'route': out.routes.push(piece); break;
         case 'container': out.containers.push(piece); break;
         case 'part': out.parts.push(piece); break;
         case 'callout': out.callouts.push(piece); break;
+        case 'lane': out.lanes.push(piece); out.body.push(piece); break;
       }
     }
     trailing.set(group, [...(trailing.get(group) ?? []), ...pending]);
@@ -525,7 +538,7 @@ interface BodyPlan {
 /** The whole file, as lines without their line breaks. */
 function write(
   file: DiagramFile, lines: readonly Line[], top: Top, pieces: Pieces,
-  order: ReadonlyMap<string, number>, plan: BodyPlan,
+  order: ReadonlyMap<string, number>, plan: BodyPlan, source: string,
 ): string[] {
   const out: string[] = [];
   const gap = (): void => {
@@ -569,7 +582,7 @@ function write(
     section(`overlay "${file.image}"`, body.leading, [writeCallouts(pieces.callouts)],
       pieces.trailing.get('body') ?? []);
   } else if (body) {
-    section(bodyHead(file, body.header), body.leading, writeBody(file, lines, pieces, order, plan),
+    section(bodyHead(file, body.header), body.leading, writeBody(file, lines, pieces, order, plan, source),
       pieces.trailing.get('body') ?? []);
   }
   section(named('layout', headerOf('layout')), leadingOf(['layout']), writeLayout(file, lines, pieces, order),
@@ -593,8 +606,9 @@ function named(name: string, header: string): string {
 
 /** `flow Title LR` — the title first, then the direction, as the spec's examples write it. */
 function bodyHead(file: DiagramFile, header: string): string {
-  const mode = file.mode;
-  if (mode !== 'flow') return named(mode, header);
+  // A swim is a flow to everything but its own heading.
+  const mode = file.swim ? 'swim' : file.mode;
+  if (file.mode !== 'flow') return named(mode, header);
   const words = header === '' ? [] : header.split(' ');
   const at = DIRECTION.test(words[0] ?? '') ? 0 : DIRECTION.test(words[words.length - 1] ?? '') ? words.length - 1 : -1;
   if (at < 0) return named(mode, header);
@@ -615,10 +629,12 @@ function parseHeaderDirection(header: string): string | undefined {
 
 function writeBody(
   file: DiagramFile, lines: readonly Line[], pieces: Pieces,
-  order: ReadonlyMap<string, number>, plan: BodyPlan,
+  order: ReadonlyMap<string, number>, plan: BodyPlan, source: string,
 ): (readonly Written[])[] {
-  const shapes = pieces.nodes.filter(one => one.value.shape !== 'group');
-  const groups = pieces.nodes.filter(one => one.value.shape === 'group');
+  // A swim's lanes are written in their block, and a shape written in a cell
+  // in its row: neither is a line of the body of its own.
+  const shapes = pieces.nodes.filter(one => one.value.shape !== 'group' && !one.value.inCell);
+  const groups = pieces.nodes.filter(one => one.value.shape === 'group' && !one.value.lane && !one.value.inCell);
   const idWidth = widest(shapes.map(one => one.value.id));
   const groupColumns = groupColumnsOf(groups.map(one => one.value));
   const edgeWidths = {
@@ -629,22 +645,65 @@ function writeBody(
   const writeNode = (piece: Piece<Node>): Written => ({
     leading: piece.leading,
     lines: piece.value.shape === 'group'
-      ? [INDENT + groupLine(piece.value, groupColumns, order)]
+      ? (INDENT + groupLine(piece.value, groupColumns, order)).split('\n')
       : shapeLines(file, piece, lines, idWidth),
   });
   const writeEdge = (piece: Piece<Edge>): Written => ({
     leading: piece.leading, lines: [INDENT + edgeLine(piece.value, edgeWidths)],
   });
 
-  if (plan.nodes === 'verbatim') {
-    return [pieces.body.map(piece => ('from' in piece.value
-      ? writeEdge(piece as Piece<Edge>) : writeNode(piece as Piece<Node>)))];
-  }
+  // A swim's lane: its opening line, then its lines as they are, since each
+  // is a step — a blank line too, which is kept, though not after the last
+  // entry, where it is no step of anything. A comment stays above the entry
+  // it was above; a group's shapes come one level deeper than its first line.
+  const writeLane = (piece: Piece<SwimLane>): Written => {
+    const lane = piece.value;
+    const node = file.nodes.find(one => one.id === lane.id)!;
+    const label = node.text === node.id ? '' : ` "${node.text.replace(/"/g, '\\"')}"`;
+    const at = new Map(lane.entries.map(entry => [entry.span.start, entry]));
+    const out = [`${INDENT}lane ${lane.id}${label} {`];
+    const inner = INDENT + INDENT;
+    let blanks = 0;
+    for (let i = piece.first + 1; i < piece.last; i++) {
+      const line = lines[i]!;
+      if (line.text === '') { blanks += 1; continue; }
+      out.push(...Array.from({ length: blanks }, () => ''));
+      blanks = 0;
+      const entry = at.get(line.start);
+      if (!entry) { out.push(`${inner}${line.text}`); continue; }
+      const body = sliceBytes(source, entry.span.start, entry.span.end).split('\n').map(one => one.replace(/\r$/, '').trim());
+      out.push(`${inner}${body[0]}`);
+      body.slice(1).forEach((one, index, rest) => {
+        if (one === '') return;
+        out.push(`${inner}${index === rest.length - 1 ? '' : INDENT}${one}`);
+      });
+      while (i + 1 < piece.last && lines[i + 1]!.start < entry.span.end) i++;
+    }
+    out.push(`${INDENT}}`);
+    return { leading: piece.leading, lines: out };
+  };
+
   const nodeRank = (piece: Piece<Node>): number | undefined => order.get(piece.value.id);
   const sortNodes = (list: Piece<Node>[]): Piece<Node>[] =>
     (plan.nodes === 'canonical' ? byRank(list, nodeRank, piece => piece.value.id) : list);
+
+  const writeAny = (piece: Piece<unknown>): Written | undefined => {
+    const value = piece.value as object;
+    if ('entries' in value) return writeLane(piece as Piece<SwimLane>);
+    if ('from' in value) return writeEdge(piece as Piece<Edge>);
+    const node = value as Node;
+    if (node.lane || node.inCell) return undefined;
+    return writeNode(piece as Piece<Node>);
+  };
+  if (plan.nodes === 'verbatim') {
+    return [pieces.body.map(piece => writeAny(piece as Piece<unknown>)).filter((one): one is Written => one !== undefined)];
+  }
   const edges = plan.edges === 'canonical' ? sortEdges(pieces.edges, order) : pieces.edges;
-  return [sortNodes(shapes).map(writeNode), sortNodes(groups).map(writeNode), edges.map(writeEdge)];
+  // The lanes in the order written — the order of the columns — a blank line
+  // between them, as between blocks.
+  const laneBlocks = pieces.lanes.map(writeLane).map((one, index) =>
+    (index === 0 || one.leading.length > 0 ? one : { ...one, lines: ['', ...one.lines] }));
+  return [laneBlocks, sortNodes(shapes).map(writeNode), sortNodes(groups).map(writeNode), edges.map(writeEdge)];
 }
 
 function sortEdges<T extends { value: Edge }>(edges: readonly T[], order: ReadonlyMap<string, number>): T[] {
@@ -716,6 +775,9 @@ const BRACKETS: Readonly<Record<Node['shape'], readonly [string, string]>> = {
   hexagon: ['{{', '}}'],
   'loop-start': ['[/', '\\]'],
   'loop-end': ['[\\', '/]'],
+  subroutine: ['[[', ']]'],
+  // No bracket pair: Mermaid names this one.
+  document: ['@{ shape: doc, label: "', '" }'],
   line: ['--', ''],
 };
 
@@ -749,12 +811,25 @@ function groupLabel(group: Node): string {
   return group.text === group.id ? '' : `"${group.text}"`;
 }
 
-function groupLine(group: Node, columns: GroupColumns, order: ReadonlyMap<string, number>): string {
+/** A block lane's opening line. */
+function laneHead(lane: Node): string {
+  return `lane ${[lane.id, groupLabel(lane)].filter(field => field !== '').join(' ')} {`;
+}
+
+function groupLine(
+  group: Node, columns: GroupColumns, order: ReadonlyMap<string, number>, keyword: 'group' | 'lane' = 'group',
+): string {
   const children = byRank(group.children, id => order.get(id), id => id);
   const fields = [padToWidth(group.id, columns.id)];
   if (columns.label > 0) fields.push(padToWidth(groupLabel(group), columns.label));
   if (columns.direction > 0) fields.push(padToWidth(group.direction ?? '', columns.direction));
-  return `group ${fields.join(' ')} ${children.length === 0 ? '{}' : `{ ${children.join('; ')} }`}`;
+  // A lane stays on one line: under `lane x {` a block of bare ids would read
+  // as the shapes the lane holds.
+  if (keyword === 'lane') return `lane ${fields.join(' ')} ${children.length === 0 ? '{}' : `{ ${children.join('; ')} }`}`;
+  // One member to a line, so adding or removing one is a line of its own in a
+  // diff and two branches doing it do not collide on one long line.
+  if (children.length === 0) return `group ${fields.join(' ').trimEnd()} {}`;
+  return `group ${fields.join(' ').trimEnd()} {\n${children.map(child => `${INDENT}${INDENT}${child}`).join('\n')}\n${INDENT}}`;
 }
 
 function edgeLine(edge: Edge, widths: { from: number; to: number }): string {
@@ -788,18 +863,29 @@ function writeLayout(
     size: widest(pins.map(piece => sizeOf(piece.value.pin))),
   };
 
+  // Sizes with no place, after the pins, lined up with them.
+  const sizes = byRank(pieces.sizes, piece => order.get(piece.value.id), piece => piece.value.id);
+  const sizeWidth = Math.max(pinColumns.id, widest(sizes.map(piece => piece.value.id)));
+
   const edgeRank = new Map(sortEdges(file.edges.map(edge => ({ value: edge })), order)
     .map((one, index) => [`${one.value.from}->${one.value.to}`, index]));
   const bends = byRank(pieces.bends, piece => edgeRank.get(piece.value.key), piece => piece.value.key);
   const bendWidth = widest(bends.map(piece => bendName(piece.value.key)));
 
   return [
+    pieces.routes.map(piece => ({ leading: piece.leading, lines: [`${INDENT}route: ${piece.value.value}`] })),
     containers,
     pins.map(piece => ({ leading: piece.leading, lines: [INDENT + pinLine(piece.value.id, piece.value.pin, pinColumns)] })),
+    sizes.map(piece => ({
+      leading: piece.leading,
+      lines: [`${INDENT}${padToWidth(piece.value.id, sizeWidth)} ${piece.value.size.width}x${piece.value.size.height}`],
+    })),
     bends.map(piece => ({
       leading: piece.leading,
-      lines: [`${INDENT}${padToWidth(bendName(piece.value.key), bendWidth)} @ `
-        + piece.value.bend.points.map(point => `(${point.x}, ${point.y})`).join('; ')],
+      lines: [piece.value.bend.points.length === 0 && piece.value.bend.route !== undefined
+        ? `${INDENT}${padToWidth(bendName(piece.value.key), bendWidth)} route: ${piece.value.bend.route}`
+        : `${INDENT}${padToWidth(bendName(piece.value.key), bendWidth)} @ `
+          + piece.value.bend.points.map(point => `(${point.x}, ${point.y})`).join('; ')],
     })),
   ];
 }
@@ -813,8 +899,9 @@ function pinLine(
 ): string {
   const size = columns.size > 0 ? ` ${sizeOf(pin).padStart(columns.size)}` : '';
   const z = pin.z === undefined ? '' : `  z:${pin.z}`;
+  const lock = pin.locked ? '  lock' : '';
   return `${padToWidth(id, columns.id)} @ (${String(pin.x).padStart(columns.x)}, `
-    + `${String(pin.y).padStart(columns.y)})${size}${z}`.replace(/\s+$/, '');
+    + `${String(pin.y).padStart(columns.y)})${size}${z}${lock}`.replace(/\s+$/, '');
 }
 
 /** `a->b` back to `a -> b`. An id has no hyphen, so the `->` is the only one. */
@@ -929,7 +1016,7 @@ function styleLine(inside: string): string | undefined {
 
 function declarationsOf(inside: string): [string, string][] | undefined {
   const out: [string, string][] = [];
-  for (const one of inside.split(/[,;]/)) {
+  for (const one of splitDeclarations(inside)) {
     if (one.trim() === '') continue;
     const kv = /^\s*([\w-]+)\s*:\s*(.+?)\s*$/.exec(one);
     if (!kv) return undefined;
@@ -1009,6 +1096,9 @@ function modelOf(file: DiagramFile): string {
     [...map].sort((a, b) => compareText(a[0], b[0]));
   return JSON.stringify({
     mode: file.mode,
+    swim: file.swim ?? false,
+    // The order of the lanes is the order of the bands.
+    lanes: file.nodes.filter(node => node.lane).map(node => [node.id, node.close !== undefined]),
     direction: file.direction ?? null,
     image: file.image ?? null,
     theme: file.theme ?? null,
@@ -1017,6 +1107,7 @@ function modelOf(file: DiagramFile): string {
     edges: sorted(file.edges.map(edge => [edge.from, edge.to, edge.label ?? null, edge.line, edge.arrow, edge.loose])),
     layout: sorted([...file.layout].map(([id, pin]) => [id, pin.x, pin.y, pin.width ?? null,
       pin.height ?? null, pin.z ?? null])),
+    sizes: sorted([...file.sizes ?? []].map(([id, size]) => [id, size.width, size.height])),
     bends: sorted([...file.bends].map(([key, bend]) => [key, bend.points.map(point => [point.x, point.y])])),
     containers: sorted([...file.containers.values()].map(container => [container.id, container.kind,
       container.flow, container.scroll, container.show ?? null, container.cols,

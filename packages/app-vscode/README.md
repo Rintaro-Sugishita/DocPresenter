@@ -257,7 +257,8 @@ A typical layout: `docs/<name>.md` for each document, `docs/<name>/` for the dia
 
 Start here, once per repository: run **"DocPresenter: Set Up This Folder"**. After asking for a title, a file name and a
 document number, it puts the following in place and opens the first document.
-**Files that are already there are never overwritten** (they are reported as kept).
+**Files that are already there are never overwritten** (they are reported as kept), but for the writing guide and
+the specs (`.docpresenter/guide.md`, `.docpresenter/spec/`): they are the extension's own, and are brought up to date.
 
 ```
 docs/<name>.md                 The first document (made from the template below): frontmatter, an overview, the revision history taken in
@@ -268,11 +269,16 @@ shared/glossary.table          A glossary several documents can take in
 .docpresenter/spec/            The formats of .dgm, .table and text inside labels
 .docpresenter/templates/       Templates for new documents (document.md, revision.md). Change them to your team's format
 .docpresenter/themes/default/  The theme (theme.css), a copy of the shipped one. Change it to your team's look
+.docpresenter/icons.yml        The project's icon names ("name: path to the picture"), with only how to write them
 CLAUDE.md / AGENTS.md          A section telling agents to read guide.md is appended (the file is made if missing)
 .gitignore                     The output folder (out/), *.pdf and *.pptx are appended (SVG and PNG are left in Git)
 ```
 
 Appending happens once, so running the command again adds nothing.
+
+**Run again on a folder already set up, it adds only what is missing.** A folder that has documents is not asked for a
+title and gets no first document; what a newer version ships (`icons.yml` and so on) is added and the guide and specs
+are brought up to date. The templates, theme and settings your team edits are left as they are.
 
 ### 2. Add a document
 
@@ -285,8 +291,8 @@ Review comments are tied to the document number, so **every document has one, an
 
 ### 3. Add a diagram
 
-To add a diagram, run **"DocPresenter: New Diagram (flow or free)…"** (or right-click a folder). It asks for the kind
-first — **flow** (laid out from its arrows: processes, procedures, state changes) or **free** (shapes stay where you put
+To add a diagram, run **"DocPresenter: New Diagram…"** (or right-click a folder). It asks for the kind
+first — **flow** (laid out from its arrows: processes, procedures, state changes), **swim** (a flow in bands, one for each role: work that crosses teams) or **free** (shapes stay where you put
 them: system diagrams, screen sketches) — then the folder (each document's own folder first, then folders that already
 hold diagrams, then `shared/`) and the name, and opens it. To show it in a document, choose it from "+ Reference" at the
 end of the document.

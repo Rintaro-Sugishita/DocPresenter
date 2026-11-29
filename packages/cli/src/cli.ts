@@ -7,7 +7,7 @@
 //   docpresenter import <file.pptx|file.pdf>... [--write] [--into <review file>]
 //   docpresenter init   --title <title> [--name <name>] [--number <n> | --series <prefix>]
 //   docpresenter new doc <file> --title <title> [--number <n> | --series <prefix>]
-//   docpresenter new diagram <file> [--kind flow|free]
+//   docpresenter new diagram <file> [--kind flow|swim|free|screen]
 //
 // See design/build-model.md §6. The .dgm files it is pointed at go through the
 // drawing side's own commands (@docpresenter/dgm), so `docpresenter export a.dgm`
@@ -45,7 +45,7 @@ export const DOCUMENT_FORMATS = ['html', 'pdf', 'pptx'] as const;
 const isDocument = (path: string): boolean => /\.md$/i.test(path);
 
 export const DOC_SPEC: ArgSpec = {
-  flags: [...COMMON_FLAGS, 'flat', 'strict', 'write', 'check', 'no-review-notes', 'raw', 'bundle', 'force', 'no-prune', 'no-bom'],
+  flags: [...COMMON_FLAGS, 'flat', 'strict', 'write', 'check', 'no-review-notes', 'no-diagram-notes', 'raw', 'bundle', 'force', 'no-prune', 'no-bom'],
   options: [
     ...COMMON_OPTIONS, 'to', 'out', 'scale', 'background', 'chromium', 'font',
     'diff-from', 'show-removed', 'into', 'title', 'name', 'number', 'series', 'kind', 'range',
@@ -383,6 +383,7 @@ async function exportDocuments(
     ...(git.commit === undefined ? {} : { commit: git.commit }),
     ...(git.clean === undefined ? {} : { clean: git.clean }),
     reviewNotes: !args.flags.has('no-review-notes'),
+    diagramNotes: !args.flags.has('no-diagram-notes'),
     builtAt: new Date().toISOString(),
   };
 

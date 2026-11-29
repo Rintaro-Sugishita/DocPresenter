@@ -121,13 +121,13 @@ check('読めない文になったら、理由を言い、前の絵は残す',
     [source, readFileSync(`${media}/theme.css`, 'utf8')]);
   await dark.waitForTimeout(400);
   const luminance = rgb => { const [r, g, b] = rgb.match(/\d+/g).map(Number); return (r + g + b) / 3; };
-  const paper = await dark.$eval('#canvas', el => getComputedStyle(el).backgroundColor);
+  const paper = await dark.$eval('#canvas .dp-canvas', el => getComputedStyle(el).backgroundColor);
   const label = await dark.locator('svg.dp-diagram .dp-label').first().evaluate(el => getComputedStyle(el).fill);
   check('VS Code が暗い配色なら、紙も暗くなる', luminance(paper) < 80, paper);
   check('　図の文字は明るくなる', luminance(label) > 160, label);
   await dark.evaluate(() => { document.body.className = 'vscode-light'; });
   await dark.waitForTimeout(100);
-  const light = await dark.$eval('#canvas', el => getComputedStyle(el).backgroundColor);
+  const light = await dark.$eval('#canvas .dp-canvas', el => getComputedStyle(el).backgroundColor);
   check('明るい配色に戻せば紙も白に戻る', light === 'rgb(255, 255, 255)', light);
   await dark.close();
 }

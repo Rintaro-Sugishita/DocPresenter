@@ -2,11 +2,13 @@
 // so someone who writes Mermaid can write this, and the layout and style
 // sections stay separate so that moving a shape never touches the semantics.
 
+import { splitDeclarations, STYLE_RULE_LINE } from './note.js';
 import { byteLength, LocalizedError, type ByteSpan, type Phrase } from '@docpresenter/base';
 import { dgm } from './messages.js';
 import type {
   ArrowStyle, Bend, Callout, DiagramFile, DiagramMode, Edge, EdgeStyle, FlowDirection, LayoutBlock, Node,
-  Container, Item, Part, Placement, Point, Section, ShapeKind,
+  SwimEntry, SwimGrid, SwimLane, SwimSlot,
+  Container, Item, LineRoute, Part, Placement, Point, Section, ShapeKind, Sizing,
 } from './model.js';
 
 /** One source line, trimmed, with the bytes it occupies. */
@@ -30,6 +32,7 @@ export class DiagramParseError extends LocalizedError {
 const SHAPES: readonly { open: string; close: string; shape: ShapeKind }[] = [
   // Mermaid's own bracket pairs, including the two trapezoids it draws for
   // what a flowchart calls the start and the end of a loop.
+  { open: '[[', close: ']]', shape: 'subroutine' },
   { open: '[/', close: '\\]', shape: 'loop-start' },
   { open: '[\\', close: '/]', shape: 'loop-end' },
   { open: '[/', close: '/]', shape: 'parallelogram' },
@@ -69,13 +72,26 @@ const NODE = /^([A-Za-z0-9_぀-鿿]+)\s*(.+?)(?::::([\w-]+))?$/;
 const EDGE = /^([A-Za-z0-9_぀-鿿]+)\s*(<-->|<->|<-\.->|-->|->|--|-\.->|~~~)\s*([A-Za-z0-9_぀-鿿]+)\s*(?:"([^"]*)")?\s*(~)?\s*$/;
 const GROUP = /^group\s+([A-Za-z0-9_぀-鿿]+)\s*(?:"([^"]*)")?\s*(?:(TB|TD|BT|LR|RL)\s*)?\{([^}]*)\}\s*$/;
 /**
+ * `group g "名前" {` with its members on the lines below, one to a line, and
+ * `}` on a line of its own. The canonical way to write one: a member added
+ * or taken out is a line added or taken out, which two branches can each do
+ * without their merge colliding on one long line.
+ */
+const GROUP_OPEN = /^group\s+([A-Za-z0-9_぀-鿿]+)\s*(?:"([^"]*)")?\s*(?:(TB|TD|BT|LR|RL)\s*)?\{([^}]*)$/;
+/**
  * `flow LR {` — Mermaid's words for the way a flow runs. Written first, as
  * Mermaid writes `flowchart LR`, or last, after a title (`flow 構成 LR {`).
  */
 const DIRECTION = /^(TB|TD|BT|LR|RL)$/;
-const PLACEMENT = /^([A-Za-z0-9_぀-鿿]+)\s*@\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s*(?:(\d+)x(\d+))?\s*(?:z\s*:\s*(-?\d+))?\s*$/;
+/** `id WxH`: a size and no place. */
+const SIZING = /^([A-Za-z0-9_぀-鿿]+)\s+(\d+)x(\d+)\s*$/;
+const PLACEMENT = /^([A-Za-z0-9_぀-鿿]+)\s*@\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)\s*(?:(\d+)x(\d+))?\s*(?:z\s*:\s*(-?\d+))?\s*(lock)?\s*$/;
 /** `a -> b @ (120, 200); (320, 200)` — the corners a connection turns through. */
 const BEND = /^([A-Za-z0-9_぀-鿿]+)\s*-+>\s*([A-Za-z0-9_぀-鿿]+)\s*@\s*(.+)$/;
+/** `route: avoid` — how the lines of the drawing run, in its layout section. */
+const ROUTE_ALL = /^route\s*:\s*(straight|avoid)\s*$/;
+/** `a -> b route: avoid` — how one line runs. */
+const ROUTE_LINE = /^([A-Za-z0-9_぀-鿿]+)\s*-+>\s*([A-Za-z0-9_぀-鿿]+)\s+route\s*:\s*(straight|avoid)\s*$/;
 
 /**
  * Where an id stands on a line — first (after `group`, `stack`, `grid` or
@@ -84,7 +100,7 @@ const BEND = /^([A-Za-z0-9_぀-鿿]+)\s*-+>\s*([A-Za-z0-9_぀-鿿]+)\s*@\s*(.+)$
  * read. The first is cut where a connector or a bracket starts.
  */
 const LEADING_NAME = new RegExp(
-  `^(?:group\\s+|(?:stack|grid|tabs)\\s+)?([${ID_CHARS}-]+?)(?=\\s|$|[\\[({>"@:<~]|-[-.>])`);
+  `^(?:group\\s+|lane\\s+|callout\\s+|(?:stack|grid|tabs)\\s+)?([${ID_CHARS}-]+?)(?=\\s|$|[\\[({>"@:<~]|-[-.>])`);
 const TARGET_NAME = new RegExp(
   `^[${ID_CHARS}]+\\s*(?:<-\\.->|<-->|<->|-\\.->|-->|->|--|-+>|~~~)\\s*([${ID_CHARS}-]+)`);
 
@@ -135,6 +151,9 @@ export function parseDiagram(source: string): DiagramFile {
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   const layout = new Map<string, Placement>();
+  const sizes = new Map<string, Sizing>();
+  let route: { value: LineRoute; span: ByteSpan } | undefined;
+  let grid: SwimGrid | undefined;
   const bends = new Map<string, Bend>();
   const containers = new Map<string, Container>();
   const style = new Map<string, ReadonlyMap<string, string>>();
@@ -146,6 +165,7 @@ export function parseDiagram(source: string): DiagramFile {
   let layoutBlock: LayoutBlock | undefined;
   let body: Section | undefined;
   let direction: FlowDirection | undefined;
+  let swim = false;
   let styleBlock: Section | undefined;
 
   for (let i = 0; i < lines.length; i++) {
@@ -165,7 +185,7 @@ export function parseDiagram(source: string): DiagramFile {
     const listed = /^items\s+"([^"]+)"\s*$/.exec(text);
     if (listed) { itemTable = { path: listed[1]!, span: line.span }; continue; }
 
-    const section = /^(free|flow|overlay|layout|style|parts)\b([^{]*)\{$/.exec(text);
+    const section = /^(free|flow|swim|overlay|layout|style|parts)\b([^{]*)\{$/.exec(text);
     if (!section) throw new DiagramParseError(dgm('diagram.parse.unreadableLine', { text }), line.number);
 
     const kind = section[1]!;
@@ -181,12 +201,15 @@ export function parseDiagram(source: string): DiagramFile {
     }
     if (depth !== 0) throw new DiagramParseError(dgm('diagram.parse.unclosed', { kind }), lines[start]!.number);
 
-    if (kind === 'free' || kind === 'flow') {
-      mode = kind;
+    if (kind === 'free' || kind === 'flow' || kind === 'swim') {
+      // A swim is a flow with lanes: laid out, routed and edited as one.
+      mode = kind === 'swim' ? 'flow' : kind;
+      swim = kind === 'swim';
       const words = header.split(/\s+/);
       const way = [words[0], words[words.length - 1]].find(word => word !== undefined && DIRECTION.test(word));
       direction = way as FlowDirection | undefined;
-      parseBody(inner, nodes, edges, partOf);
+      if (swim) grid = parseSwim(inner, raw, nodes, edges, partOf);
+      else parseBody(inner, nodes, edges, partOf);
       body = blockOf(lines, raw, start, i, inner);
     } else if (kind === 'parts') {
       // A file may hold nothing but parts. It is then a library, not a drawing,
@@ -201,7 +224,7 @@ export function parseDiagram(source: string): DiagramFile {
       image = quoted[1]!;
       parseCallouts(inner, callouts);
     } else if (kind === 'layout') {
-      parseLayout(inner, layout, bends, containers);
+      parseLayout(inner, layout, bends, containers, sizes, found => { route = found; });
       layoutBlock = blockOf(lines, raw, start, i, inner);
     } else {
       theme = parseStyle(inner, style, styleSpans) ?? theme;
@@ -214,7 +237,8 @@ export function parseDiagram(source: string): DiagramFile {
   if (!mode && uses.length > 0) mode = 'parts';
   if (!mode) throw new DiagramParseError(dgm('diagram.parse.noSection'), 1);
   return {
-    mode, direction, comments, nodes, edges, body, layout, bends, containers, layoutBlock, styleBlock,
+    mode, direction, ...(swim ? { swim: true as const } : {}), ...(grid ? { grid } : {}), ...(route ? { route } : {}),
+    comments, nodes, edges, body, layout, sizes, bends, containers, layoutBlock, styleBlock,
     theme, style, styleSpans, image, callouts, uses, itemTable, itemLinks: undefined,
     parts, partOf, partSizes: new Map(),
     // What the file can reach is known only once the parts are applied, which
@@ -320,6 +344,7 @@ function parseParts(body: readonly SourceLine[], out: Map<string, Part>): void {
  */
 export function notationOf(shape: ShapeKind): string {
   if (shape === 'line') return '--';
+  if (shape === 'document') return '@{ shape: doc }';
   const found = SHAPES.find(one => one.shape === shape);
   return found ? `${found.open} ${found.close}` : shape;
 }
@@ -327,6 +352,8 @@ export function notationOf(shape: ShapeKind): string {
 /** The shape a bracket pair means, with nothing inside it. */
 /** The words inside a shape as written: `必須` of `"必須"`. */
 function wordsOf(written: string): string {
+  const named = readNamed(written);
+  if (named) return named.text;
   for (const { open, close } of SHAPES) {
     if (written.startsWith(open) && written.endsWith(close) && written.length >= open.length + close.length) {
       return written.slice(open.length, written.length - close.length).trim();
@@ -337,6 +364,8 @@ function wordsOf(written: string): string {
 
 function shapeOf(written: string): ShapeKind | undefined {
   if (LINE_SHAPE.test(written)) return 'line';
+  const named = readNamed(written);
+  if (named) return named.shape;
   for (const { open, close, shape } of SHAPES) {
     if (written.startsWith(open) && written.endsWith(close)
       && written.length >= open.length + close.length) return shape;
@@ -344,8 +373,158 @@ function shapeOf(written: string): ShapeKind | undefined {
   return undefined;
 }
 
+/**
+ * Mermaid's shapes by name (`@{ shape: doc }`), as Mermaid 11 spells them, and
+ * the dgm shape each is. A name for a shape dgm also writes with brackets is
+ * read too, so a flowchart copied from Mermaid reads as it was written.
+ */
+const NAMED_SHAPES: Readonly<Record<string, ShapeKind>> = {
+  rect: 'rect', rectangle: 'rect', proc: 'rect', process: 'rect',
+  rounded: 'round-rect', event: 'round-rect',
+  stadium: 'stadium', pill: 'stadium', terminal: 'stadium',
+  subproc: 'subroutine', subprocess: 'subroutine', subroutine: 'subroutine',
+  'fr-rect': 'subroutine', 'framed-rectangle': 'subroutine',
+  cyl: 'cylinder', cylinder: 'cylinder', database: 'cylinder', db: 'cylinder',
+  circle: 'ellipse', circ: 'ellipse',
+  diam: 'diamond', diamond: 'diamond', decision: 'diamond', question: 'diamond',
+  hex: 'hexagon', hexagon: 'hexagon', prepare: 'hexagon',
+  'lean-r': 'parallelogram', 'lean-right': 'parallelogram', 'in-out': 'parallelogram',
+  'trap-b': 'loop-start', trapezoid: 'loop-start', 'trapezoid-bottom': 'loop-start',
+  'trap-t': 'loop-end', 'inv-trapezoid': 'loop-end', 'trapezoid-top': 'loop-end',
+  doc: 'document', document: 'document',
+  text: 'text',
+};
+
+/**
+ * `@{ shape: doc, label: "仕様書" }` — Mermaid's way of naming a shape that has
+ * no bracket pair. The label is optional, and `\"` is a quote inside it.
+ */
+function readNamed(written: string): { text: string; shape: ShapeKind } | undefined {
+  const body = /^@\{(.*)\}$/s.exec(written)?.[1];
+  if (body === undefined) return undefined;
+  const name = /(?:^|,)\s*shape\s*:\s*([\w-]+)\s*(?:,|$)/.exec(body)?.[1];
+  const shape = name === undefined ? undefined : NAMED_SHAPES[name.toLowerCase()];
+  if (shape === undefined) return undefined;
+  const label = /(?:^|,)\s*label\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
+  return { shape, text: (label ?? '').replace(/\\"/g, '"').trim() };
+}
+
 /** `idBox textbox:"yamada@example.co.jp"` — a shape written as a part. */
 const PART_USE = /^([A-Za-z0-9_-]+):\s*(?:"([^"]*)")?$/;
+/**
+ * A swim's body: its lanes — `lane id "label" {` … `}` — and everything a
+ * flow holds besides, outside the lanes. In a lane every line is a step: an
+ * entry (a shape, or a group of shapes written inside it) or a blank line for
+ * a step the lane has nothing at. A comment is not a step.
+ */
+function parseSwim(
+  body: readonly SourceLine[], raw: readonly string[],
+  nodes: Node[], edges: Edge[], partOf: Map<string, string>,
+): SwimGrid {
+  const rest: SourceLine[] = [];
+  const lanes: SwimLane[] = [];
+  const laneNodes: Node[] = [];
+  for (let i = 0; i < body.length; i++) {
+    const source = body[i]!;
+    const open = LANE_OPEN.exec(source.text);
+    if (!open) {
+      if (/^lanes\s*\{/.test(source.text) || source.text.startsWith('|')) {
+        throw new DiagramParseError(dgm('diagram.parse.oldLane', { text: source.text }), source.number);
+      }
+      rest.push(source);
+      continue;
+    }
+    const inner: SourceLine[] = [];
+    let depth = 1;
+    let close: SourceLine | undefined;
+    while (++i < body.length) {
+      const next = body[i]!;
+      depth += countChar(next.text, '{') - countChar(next.text, '}');
+      if (depth === 0) { close = next; break; }
+      inner.push(next);
+    }
+    if (!close) throw new DiagramParseError(dgm('diagram.parse.unclosedLane', { id: open[1]! }), source.number);
+    const entries: SwimEntry[] = [];
+    const slots: SwimSlot[] = [];
+    let step = 0;
+    for (let j = 0; j < inner.length; j++) {
+      const line = inner[j]!;
+      if (line.text.startsWith('#')) continue;
+      step += 1;
+      if (line.text === '') { slots.push({ step, span: line.span }); continue; }
+      if (STEP.test(line.text)) throw new DiagramParseError(dgm('diagram.parse.stepNumber', { text: line.text }), line.number);
+      const text = line.text;
+      const start = line.span.start;
+      if (/^lane\b/.test(text)) throw new DiagramParseError(dgm('diagram.parse.laneInLane', { id: open[1]! }), line.number);
+      const group = GROUP_BLOCK.exec(text);
+      if (group) {
+        // Shapes side by side at this step: written inside the group, up to
+        // its matching brace. A blank line in there is not a step.
+        const members: SourceLine[] = [];
+        let level = 1;
+        let end: SourceLine | undefined;
+        while (++j < inner.length) {
+          const next = inner[j]!;
+          level += countChar(next.text, '{') - countChar(next.text, '}');
+          if (level === 0) { end = next; break; }
+          members.push(next);
+        }
+        if (!end) throw new DiagramParseError(dgm('diagram.parse.unclosed', { kind: 'group' }), line.number);
+        const before = nodes.length;
+        parseBody(members, nodes, edges, partOf);
+        const span = { start, end: end.span.end };
+        nodes.push({
+          id: group[1]!, text: group[2] ?? group[1]!, shape: 'group', direction: 'LR', inCell: true,
+          className: undefined, items: [], children: nodes.slice(before).filter(n => n.shape !== 'group').map(n => n.id), span,
+        });
+        entries.push({ id: group[1]!, step, span });
+        slots.push({ step, span: line.span, entry: group[1]! });
+        continue;
+      }
+      const before = nodes.length;
+      const edgesBefore = edges.length;
+      parseBody([line], nodes, edges, partOf);
+      if (edges.length !== edgesBefore) { step -= 1; continue; }
+      if (nodes.length !== before + 1) {
+        throw new DiagramParseError(dgm('diagram.parse.notAShapeInCell', { text }), line.number);
+      }
+      const made = nodes[before]!;
+      nodes[before] = { ...made, inCell: true };
+      entries.push({ id: made.id, step, span: line.span });
+      slots.push({ step, span: line.span, entry: made.id });
+    }
+    const laneLead = raw[source.number - 1]!.length - raw[source.number - 1]!.trimStart().length;
+    const firstEntry = inner.find(one => one.text !== '' && !one.text.startsWith('#'));
+    const indent = firstEntry
+      ? raw[firstEntry.number - 1]!.slice(0, raw[firstEntry.number - 1]!.length - raw[firstEntry.number - 1]!.trimStart().length)
+      : ' '.repeat(laneLead + 2);
+    const closeLead = raw[close.number - 1]!.length - raw[close.number - 1]!.trimStart().length;
+    lanes.push({
+      id: open[1]!, span: { start: source.span.start, end: close.span.end },
+      closeAt: close.span.start - byteLength(raw[close.number - 1]!.slice(0, closeLead)), indent, entries, slots,
+    });
+    laneNodes.push({
+      id: open[1]!, text: open[2] ?? open[1]!, shape: 'group', lane: true, className: undefined, items: [],
+      children: entries.map(entry => entry.id), span: source.span,
+    });
+  }
+  parseBody(rest, nodes, edges, partOf);
+  nodes.push(...laneNodes);
+  const steps = Math.max(0, ...lanes.flatMap(lane => lane.entries.map(entry => entry.step)));
+  const rows = Array.from({ length: steps }, (_, r) => ({
+    cells: lanes.map(lane => ({ items: lane.entries.filter(entry => entry.step === r + 1).map(entry => ({ id: entry.id })) })),
+  }));
+  return { lanes, rows };
+}
+
+/** `lane cust "顧客" {` alone on its line: a lane of a swim, its entries inside it. */
+const LANE_OPEN = /^lane\s+([A-Za-z0-9_぀-鿿]+)\s*(?:"([^"]*)")?\s*\{$/;
+/** A step written as a number, which a lane does not take: its lines are its steps. */
+const STEP = /^\d+\s*:/;
+/** `group prep "出荷準備" {` — shapes side by side at one step, framed. */
+const GROUP_BLOCK = /^group\s+([A-Za-z0-9_぀-鿿]+)\s*(?:"([^"]*)")?\s*\{$/;
+
+
 /**
  * `nav tree: {` — a part that holds a list of rows rather than a sentence.
  *
@@ -366,6 +545,38 @@ function parseBody(
     if (text === '' || text.startsWith('#')) continue;
     const line = source.number;
     refuseHyphens(text, line);
+
+    const opened = GROUP.exec(text) ? null : GROUP_OPEN.exec(text);
+    if (opened) {
+      const members = opened[4]!.split(';');
+      let closed = false;
+      while (++i < body.length) {
+        const inner = body[i]!;
+        span = { start: span.start, end: inner.span.end };
+        if (inner.text === '' || inner.text.startsWith('#')) continue;
+        const end = inner.text.indexOf('}');
+        members.push(...(end < 0 ? inner.text : inner.text.slice(0, end)).split(';'));
+        if (end >= 0) {
+          if (inner.text.slice(end + 1).trim() !== '') {
+            throw new DiagramParseError(dgm('diagram.parse.unreadableLine', { text: inner.text }), inner.number);
+          }
+          closed = true;
+          break;
+        }
+      }
+      if (!closed) throw new DiagramParseError(dgm('diagram.parse.unclosed', { kind: 'group' }), line);
+      for (const member of members) refuseHyphen(member, line);
+      nodes.push({
+        id: opened[1]!,
+        text: opened[2] ?? opened[1]!,
+        shape: 'group',
+        className: undefined, items: [],
+        children: members.map(one => one.trim()).filter(one => one !== ''),
+        ...(opened[3] === undefined ? {} : { direction: opened[3] as FlowDirection }),
+        span,
+      });
+      continue;
+    }
 
     const group = GROUP.exec(text);
     if (group) {
@@ -497,6 +708,8 @@ function readItems(rows: readonly SourceLine[]): Item[] {
 }
 
 function readShape(text: string): { text: string; shape: ShapeKind } | undefined {
+  const named = readNamed(text);
+  if (named) return named;
   for (const { open, close, shape } of SHAPES) {
     if (text.startsWith(open) && text.endsWith(close) && text.length >= open.length + close.length) {
       return { text: text.slice(open.length, text.length - close.length).trim(), shape };
@@ -533,11 +746,19 @@ const DEFAULT_PAD = 16;
 
 function parseLayout(
   body: readonly SourceLine[], out: Map<string, Placement>, bends: Map<string, Bend>,
-  containers: Map<string, Container>,
+  containers: Map<string, Container>, sizes: Map<string, Sizing>,
+  setRoute: (route: { value: LineRoute; span: ByteSpan }) => void = () => {},
 ): void {
   for (let i = 0; i < body.length; i++) {
     const source = body[i]!;
     const text = source.text;
+    const all = ROUTE_ALL.exec(text);
+    if (all) { setRoute({ value: all[1] as LineRoute, span: source.span }); continue; }
+    const one = ROUTE_LINE.exec(text);
+    if (one) {
+      bends.set(`${one[1]}->${one[2]}`, { points: [], route: one[3] as LineRoute, span: source.span });
+      continue;
+    }
     if (text === '' || text.startsWith('#')) continue;
     refuseHyphens(text, source.number);
 
@@ -579,6 +800,12 @@ function parseLayout(
       continue;
     }
 
+    const sized = SIZING.exec(text);
+    if (sized) {
+      sizes.set(sized[1]!, { width: Number(sized[2]), height: Number(sized[3]), span: source.span });
+      continue;
+    }
+
     const m = PLACEMENT.exec(text);
     if (!m) throw new DiagramParseError(dgm('diagram.parse.unreadablePlacement', { text }), source.number);
     out.set(m[1]!, {
@@ -586,6 +813,7 @@ function parseLayout(
       width: m[4] ? Number(m[4]) : undefined,
       height: m[5] ? Number(m[5]) : undefined,
       z: m[6] ? Number(m[6]) : undefined,
+      ...(m[7] ? { locked: true } : {}),
       span: source.span,
     });
   }
@@ -703,10 +931,11 @@ function parseStyle(
     // A rule for an id written with a hyphen is refused rather than ignored: the
     // look it asks for would silently never apply.
     refuseHyphen(new RegExp(`^([${ID_CHARS}-]+)\\s*\\{`).exec(text)?.[1], source.number);
-    const rule = /^([A-Za-z0-9_぀-鿿]+)\s*\{([^}]*)\}\s*$/.exec(text);
+    // A note's quoted words may hold a comma or a brace: they are its own.
+    const rule = STYLE_RULE_LINE.exec(text);
     if (!rule) continue;
     const declarations = new Map<string, string>();
-    for (const part of rule[2]!.split(/[,;]/)) {
+    for (const part of splitDeclarations(rule[2]!)) {
       const kv = /^\s*([\w-]+)\s*:\s*(.+?)\s*$/.exec(part);
       if (kv) declarations.set(kv[1]!, kv[2]!);
     }

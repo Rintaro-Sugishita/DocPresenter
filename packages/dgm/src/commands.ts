@@ -186,7 +186,7 @@ export function reportFindings(ctx: Context, findings: readonly Finding[]): { er
 
 /** Writes a new drawing of the kind asked, from the starter every shell makes. */
 export function newDrawing(ctx: Context, target: Target, kind: string | undefined): void {
-  if (kind !== undefined && kind !== 'flow' && kind !== 'free' && kind !== 'screen') {
+  if (kind !== undefined && kind !== 'flow' && kind !== 'swim' && kind !== 'free' && kind !== 'screen') {
     throw new CliError('usage', 'cli.new.badKind', { value: kind });
   }
   mkdirSync(dirname(target.file), { recursive: true });

@@ -7,7 +7,7 @@
 // below is a table rather than an approximation.
 
 import {
-  border, edgeLabelBox, layOutDiagram,
+  border, edgeLabelBox, isFramelessGroup, layOutDiagram,
   type Box, type DiagramFile, type Point, type Run, type ShapeKind,
 } from '@docpresenter/diagram';
 import type { Attachment, DrawingBlock, DrawnConnector, DrawnMark, DrawnShape } from './model.js';
@@ -46,6 +46,8 @@ const PRESETS: Readonly<Record<
   // turned over.
   'loop-start':    { preset: 'trapezoid' },
   'loop-end':      { preset: 'trapezoid', flipV: true },
+  'subroutine':    { preset: 'flowChartPredefinedProcess' },
+  'document':      { preset: 'flowChartDocument' },
 };
 
 export interface DrawingOptions {
@@ -76,6 +78,8 @@ export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): D
     const node = byId.get(id);
     const box = laid.boxes.get(id);
     if (!node || !box) continue;
+    // A group at a step with no label only holds shapes together: no frame.
+    if (isFramelessGroup(node)) continue;
     const style = diagram.style.get(id);
     const fill = resolve(style?.get('fill'), options);
     const line = resolve(style?.get('line'), options);
@@ -133,7 +137,9 @@ export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): D
       preset: preset.preset,
       x: box.x, y: box.y, width: box.width, height: box.height,
       lines: node.shape === 'group' ? groupLabel(box) : box.lines.map(line => [...line]),
-      ...(node.shape === 'text'
+      // `fill: none` is see-through: a frame drawn round a screen shows what
+      // is behind it rather than painting it white.
+      ...(node.shape === 'text' || (style?.get('fill') === 'none' && !marked)
         ? {}
         : { fill: (marked ? DIFF[marked] : undefined)
             ?? fill ?? (node.shape === 'group' ? '#f7f8fa' : '#ffffff') }),
@@ -144,6 +150,26 @@ export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): D
       fontSize: node.shape === 'group' ? 9 : 10.5,
       align: align === 'left' ? 'left' : align === 'right' ? 'right' : 'center',
       behind: box.z < 0 || node.shape === 'group',
+    });
+  }
+
+  // A note is a callout of the slide, its tail reaching its shape: PowerPoint
+  // keeps where the tail points as a fraction of the callout's own size.
+  for (const note of laid.annotations) {
+    const target = laid.boxes.get(note.id);
+    const { box } = note;
+    const tip = target ? border(target, 'rect', { x: box.x + box.width / 2, y: box.y + box.height / 2 }) : undefined;
+    shapes.push({
+      id: `${note.id}-note`,
+      preset: 'wedgeRoundRectCallout',
+      x: box.x, y: box.y, width: box.width, height: box.height,
+      lines: box.lines.map(line => [...line]),
+      fill: '#fff8d6', line: '#c9a227', colour: '#4a3b00',
+      dashed: false, fontSize: 9, align: 'left', behind: false,
+      ...(tip ? { adjust: [
+        ['adj1', ((tip.x - (box.x + box.width / 2)) / box.width) * 100000],
+        ['adj2', ((tip.y - (box.y + box.height / 2)) / box.height) * 100000],
+      ] as const } : {}),
     });
   }
 

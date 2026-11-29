@@ -5,12 +5,17 @@
 // `WorkspaceEdit`, so undo, the unsaved dot and the Git diff are VS Code's own,
 // and the text editor beside the canvas shows the change as it is made.
 
-import { replaceBytes, unitsBefore } from '@docpresenter/base';
+import { byteLength, readCommitKey, replaceBytes, unitsBefore } from '@docpresenter/base';
 import * as vscode from 'vscode';
 import { itemTableName } from '@docpresenter/diagram';
 import { itemTableOf, librariesUsed, readText } from './dgm-language.js';
 import { hostLocale } from './l10n.js';
 import type { FromCanvas, ToCanvas } from './protocol.js';
+import { parseDiagram, withParts } from '@docpresenter/diagram';
+import { readSettings, SETTINGS_FILE } from '@docpresenter/markdown';
+import { pictureData } from './export-svg.js';
+import { choosePicture } from './pick-picture.js';
+import { registerIcon, registerIconFolder } from './register-icon.js';
 
 export const CANVAS_VIEW = 'docpresenterDiagram.canvas';
 
@@ -23,19 +28,33 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
     panel.webview.html = canvasPage(panel.webview, media);
 
     const post = (message: ToCanvas): void => { void panel.webview.postMessage(message); };
-    const send = async (kind: ToCanvas['kind']): Promise<void> => {
+    const send = async (kind: 'open' | 'update'): Promise<void> => {
       const source = document.getText();
       const libraries = Object.fromEntries(await librariesUsed(document.uri, source));
       // A table already there under the name a new one would take is used,
       // not written over — so the canvas has to know it is there.
       const itemTable = itemTableName(document.uri.path);
+      // The repository's settings: the columns a new item table has.
+      const root = vscode.workspace.getWorkspaceFolder(document.uri)?.uri;
+      const settings = root === undefined ? undefined : readSettings(await readText(vscode.Uri.joinPath(root, SETTINGS_FILE)));
       if (itemTableOf(source) === undefined) {
         const there = await readText(vscode.Uri.joinPath(document.uri, '..', itemTable));
         if (there !== undefined) libraries[itemTable] = there;
       }
       // The theme's text goes once, for the canvas to make its dark colours from.
       const theme = kind === 'open' ? await readText(vscode.Uri.joinPath(media, 'theme.css')) : undefined;
-      post({ kind, source, libraries, itemTable, locale: hostLocale(), ...(theme === undefined ? {} : { theme }) });
+      let pictures: Record<string, string> = {};
+      try {
+        const drawing = withParts(parseDiagram(source), path => libraries[path]);
+        pictures = await pictureData(document.uri, drawing.style, [...drawing.icons?.values() ?? [], ...drawing.darkIcons?.values() ?? []]);
+      } catch { /* 読めない図には絵も無い */ }
+      post({
+        kind, source, libraries, itemTable, locale: hostLocale(), pictures,
+        // DocPresenter's own setting, when it is there: a label is typed as a
+        // paragraph is, and the same Enter is done with it.
+        commitKey: readCommitKey(vscode.workspace.getConfiguration('docpresenter').get('commitKey')),
+        ...(theme === undefined ? {} : { theme }), ...(settings === undefined ? {} : { settings }),
+      });
     };
 
     /**
@@ -72,8 +91,31 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
           await vscode.workspace.applyEdit(edit);
           return;
         }
+        case 'pick-picture': {
+          const chosen = await choosePicture(document.uri);
+          post({ kind: 'picked', id: message.id, ...(chosen === undefined ? {} : chosen) });
+          return;
+        }
+        case 'register-icon': {
+          if (message.folder) {
+            // Many at once: they are offered in the menu, none put on the drawing.
+            if (await registerIconFolder(document.uri) > 0) await send('update');
+            post({ kind: 'registered', id: message.id });
+            return;
+          }
+          const name = await registerIcon(document.uri);
+          // The canvas hears of the new name before it puts the icon on the
+          // drawing, so the picture is there to draw.
+          if (name !== undefined) await send('update');
+          post({ kind: 'registered', id: message.id, ...(name === undefined ? {} : { name }) });
+          return;
+        }
         case 'source':
           await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.Beside });
+          return;
+        case 'open-file':
+          await vscode.window.showTextDocument(vscode.Uri.joinPath(document.uri, '..', ...message.path.split('/')),
+            { viewColumn: vscode.ViewColumn.Beside, preview: false });
           return;
         case 'error':
           void vscode.window.showErrorMessage(`DocPresenter Diagram: ${message.message}`);
@@ -116,7 +158,20 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
       if (document.getText() === mine) { mine = undefined; return; }
       void send('update');
     });
-    panel.onDidDispose(() => changed.dispose());
+    // The canvas follows the cursor of the text beside it: what the line under
+    // it names is shown picked — the one way to pick a stack its members cover.
+    const moved = vscode.window.onDidChangeTextEditorSelection(event => {
+      if (event.textEditor.document.uri.toString() !== document.uri.toString()) return;
+      const at = event.selections[0]?.active;
+      if (!at) return;
+      const text = document.getText();
+      post({ kind: 'cursor', offset: byteLength(text.slice(0, document.offsetAt(at))) });
+    });
+    // Which Enter is done with a label, changed in the settings, applies at once.
+    const configured = vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration('docpresenter.commitKey')) void send('update');
+    });
+    panel.onDidDispose(() => { changed.dispose(); moved.dispose(); configured.dispose(); });
   }
 }
 

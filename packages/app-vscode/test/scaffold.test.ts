@@ -34,6 +34,8 @@ describe('作業場の初期化', () => {
     expect(result.document).toBe('docs/auth-design.md');
     expect(result.files.map(file => file.path).sort()).toEqual([
       '.docpresenter/guide.md',
+      '.docpresenter/icons.yml',
+      '.docpresenter/settings.yml',
       '.docpresenter/spec/dgm.md',
       '.docpresenter/spec/table.md',
       '.docpresenter/templates/document.md',
@@ -122,6 +124,24 @@ describe('テンプレートの差し込み', () => {
 });
 
 describe('作業場の初期化（続き）', () => {
+  it('前の版で初期化した作業場には、足りないファイルを足し、案内と仕様書は最新にする', () => {
+    const old = { '.docpresenter/guide.md': '# 古い案内\n', '.docpresenter/spec/dgm.md': '# dgm\n', '.docpresenter/settings.yml': 'cover: {}\n' };
+    const result = plan(old);
+    const mode = (path: string) => result.files.find(file => file.path === path)?.mode;
+    expect(mode('.docpresenter/guide.md')).toBe('replace');
+    expect(result.kept).toContain('.docpresenter/spec/dgm.md');
+    expect(result.kept).toContain('.docpresenter/settings.yml');
+    expect(mode('.docpresenter/icons.yml')).toBe('create');
+  });
+
+  it('アイコンの対応表は、書き方の見本だけが入った空の表として置かれる', async () => {
+    const { readIconSet } = await import('@docpresenter/diagram');
+    const text = after({})['.docpresenter/icons.yml']!;
+    expect(text).toContain('main-db: assets/icons/db.png');
+    expect(readIconSet(text).size).toBe(0);
+    expect(readIconSet(text.replace('# main-db', 'main-db')).get('main-db')).toBe('assets/icons/db.png');
+  });
+
   it('既にあるファイルは書き換えず、そのままと報告する', () => {
     const result = plan({ 'docs/auth-design.md': '# 先にある\n', 'shared/glossary.table': '| a |\n|---|\n' });
     expect(result.files.some(file => file.path === 'docs/auth-design.md')).toBe(false);
