@@ -30,7 +30,7 @@ const output = () => ({
   appendLine(line: string) { this.lines.push(line); },
 });
 
-describe('PPTX の修正を図に読み戻すコマンド', () => {
+describe('PPTX の修正を読み戻すコマンド', () => {
   it('選んだ図に、変わった範囲だけを書き戻して保存する', async () => {
     give({ 'docs/a.md': DOC, 'docs/flow.dgm': DGM, 'themes/default/theme.css': THEME });
     written.set('out/build/a.pptx', await editedDeck('<a:t>ホーム</a:t>', '<a:t>マイページ</a:t>'));
@@ -40,7 +40,7 @@ describe('PPTX の修正を図に読み戻すコマンド', () => {
     expect(saved).toContain('docs/flow.dgm');
     expect(said.lines.join('\n')).toContain('-   b [ホーム]');
     expect(said.lines.join('\n')).toContain('+   b [マイページ]');
-    expect(shown.some(message => message.includes('1 個の図に書き戻しました'))).toBe(true);
+    expect(shown.some(message => message.includes('1 個のファイルに書き戻しました'))).toBe(true);
   });
 
   it('選ばなければ何も書かない', async () => {

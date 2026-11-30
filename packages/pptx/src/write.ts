@@ -99,7 +99,7 @@ function slideBody(
 
   if (hasTitle) {
     parts.push(textBox(
-      { kind: 'text', paragraphs: [[plain(slide.title!)]] },
+      { kind: 'text', paragraphs: [[plain(slide.title!)]], ...(slide.titleSource ? { source: slide.titleSource } : {}) },
       { x: MARGIN, y: MARGIN, width: size.width - MARGIN * 2, height: TITLE_HEIGHT },
       24, '#1c1f24', 'l',
     ));

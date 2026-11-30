@@ -70,11 +70,12 @@ const db = shapeOf(slide, 'db');
 const retyped = db.body.replace(/<a:t>[^<]*<\/a:t>/, '<a:t>会員データベース</a:t>');
 slide = slide.slice(0, db.from) + retyped + slide.slice(db.to);
 
-// 3. PowerPoint で足された図形（こちらは知らない）
+// 3. PowerPoint で足された、図にない形の図形（星）。四角などなら図形として足されるが、
+//    図にない形は足さずに警告する
 slide = slide.replace('</p:spTree>',
   '<p:sp><p:nvSpPr><p:cNvPr id="900" name="ghost"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
   + '<p:spPr><a:xfrm><a:off x="1000000" y="1000000"/><a:ext cx="500000" cy="300000"/></a:xfrm>'
-  + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
+  + '<a:prstGeom prst="star5"><a:avLst/></a:prstGeom></p:spPr>'
   + '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ja-JP"/><a:t>あとから足した</a:t></a:r></a:p></p:txBody>'
   + '</p:sp></p:spTree>');
 
