@@ -24,7 +24,7 @@ person or to an AI. DocPresenter keeps the document as **text files in your repo
 | **Export** | One click gives HTML, PDF (fonts embedded) or PPTX (diagrams and tables stay editable in PowerPoint) |
 | **Mark what changed** | Compare with an earlier version (a commit, tag, branch, or another folder) and export with the changed paragraphs, table cells and shapes marked. Nobody paints them by hand |
 | **Check** | Broken references and mistakes in diagrams and tables show up in the Problems panel |
-| **Bring changes back** | Shapes moved or text fixed in the exported PowerPoint can be read back into the `.dgm` |
+| **Bring changes back** | Shapes moved, added or deleted, lines reconnected, table cells and body text fixed in the exported PowerPoint can be read back into the `.dgm`, `.table` and `.md` |
 | **Take reviews from people without Git** | Customers annotate the PDF as usual; their comments are imported into a review file, tied to the exact words they marked, and your answers travel back in the next PDF |
 
 ## Diagrams and tables: write them as code, or draw them on screen
@@ -109,7 +109,7 @@ layout {
 - Mistakes are shown in red and listed in the Problems panel.
 - One shape is one line, so the diff says exactly what changed.
 - The [format is published](https://github.com/Rintaro-Sugishita/DocPresenter/blob/HEAD/spec/dgm.md), so AI agents such as Claude Code can write it too.
-- Shapes moved in the exported PowerPoint can be read back into the `.dgm`.
+- Shapes moved, added or deleted and lines drawn or reconnected in the exported PowerPoint can be read back into the `.dgm`.
 
 ### Tables: a plain-text format, and a spreadsheet-like grid
 
@@ -449,24 +449,32 @@ written into the source files.
   - PPTX does not show what was taken out (the question is not asked).
 - From the command line: `docpresenter export docs/design.md --diff-from v1.2`; add `--show-removed strike` to show what was taken out.
 
-## Reading diagrams changed in PowerPoint back
+## Reading changes made in PowerPoint back
 
-Diagrams exported to PPTX can be **read back into the original `.dgm`** after they have been changed in PowerPoint.
+Diagrams, tables and body text exported to PPTX can be **read back into the original `.dgm`, `.table` and `.md`** after
+they have been changed in PowerPoint.
 
-1. Right-click the `.pptx` in the Explorer → "**Read PPTX Changes Back into the Diagrams…**" (also in the Command Palette, where you choose the file)
-2. The diagrams that would change are listed. The lines that would change are shown with `-` / `+` in the Output panel; check them, then choose
-3. The chosen diagrams are rewritten **only where they changed**, and saved. Undo and the Git diff work as usual
+1. Right-click the `.pptx` in the Explorer → "**Read PPTX Changes Back…**" (also in the Command Palette, where you choose the file)
+2. The files that would change are listed. The lines that would change are shown with `-` / `+` in the Output panel; check them, then choose
+3. The chosen files are rewritten **only where they changed**, and saved. Undo and the Git diff work as usual
 
 | Change in PowerPoint | Read back |
 |---|:--:|
 | A shape moved or resized | ✓ (the one line with that shape's position) |
 | A shape's text changed | ✓ (that shape's line. Bold and other formatting are dropped, with a warning) |
-| A shape added, a line reconnected | ✗ (a warning says so) |
-| A line's label changed | ✗ (a warning says so. Change it in the diagram) |
-| A table changed | ✗ (a warning names the table. Change the `.table` or the Markdown table) |
-| Body text changed | ✗ (only diagrams are read back) |
+| A shape added | ✓ (rectangles, rounded rectangles, ellipses, diamonds, cylinders, parallelograms, hexagons, trapezoids and the flowchart shapes like them, with their place and size; in a swim, into the cell it was put in. Other shapes are warned about) |
+| A shape deleted | ✓ (the shape and its lines. Nothing is deleted from a slide where every shape is gone) |
+| A line drawn, reconnected or deleted | ✓ (a line drawn counts when both its ends are fixed to shapes' connection points; a loose one is warned about) |
+| A line's label changed or deleted | ✓ (that line's line) |
+| A note's balloon retyped | ✓ (that shape's `note:`) |
+| Shapes grouped, or a group moved | ✓ (a `group` of the drawing round them; the members' places are read through the group into the drawing's coordinates. Shapes already in another group, and swims, are not grouped, with a warning) |
+| A chart, SmartArt or picture added | ✗ (a warning names it and its slide) |
+| A table's cells changed | ✓ (those cells of the `.table`. A table with rows or columns added or removed, a table of some rows, a table in a document or from a workbook is warned about) |
+| Body text or a heading changed | ✓ (that paragraph's line only. Bold and references like `@fig-…` are kept and only the words that changed are replaced. A paragraph added goes on the next line; one deleted takes its line) |
 
-- If a diagram changed between reading and writing (unsaved changes included), it is not written, and its name is given.
+- Body text is not read back if the document itself has changed since the deck was made; a warning says so.
+- If a file changed between reading and writing (unsaved changes included), it is not written, and its name is given.
+- A paragraph added in PowerPoint becomes one Markdown line as typed (a leading `- ` included).
 - Checked with decks saved again in real PowerPoint (Microsoft 365).
 
 ## Importing comments written on a PDF

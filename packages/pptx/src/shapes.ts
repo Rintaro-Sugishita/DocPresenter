@@ -51,7 +51,7 @@ export function textBox(
   block: TextBlock, frame: Frame, size: number, colour = '#1c1f24', align = 'l',
 ): string {
   const id = nextId();
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="text ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(textName(block, id))}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`
     + `<p:spPr>${xfrm(frame)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>`
     + `<p:txBody><a:bodyPr wrap="square"><a:normAutofit/></a:bodyPr><a:lstStyle/>`
     + `${block.paragraphs.map(runs => paragraph(runs, size, colour, align)).join('')}`
@@ -236,6 +236,9 @@ function connectorXml(
   const width = Math.max(1, Math.max(...xs) - left);
   const height = Math.max(1, Math.max(...ys) - top);
   const id = nextId();
+  // A connection is named after its two ends, as its label's box is, so the
+  // deck read back knows which line was reconnected or taken away.
+  const name = connector.between ? `line ${connector.between.from}->${connector.between.to}` : `line ${id}`;
   const line = `<a:ln w="${Math.round((connector.weight ?? 1.4) * EMU_PER_PX * scale)}">`
     + `<a:solidFill><a:srgbClr val="${hex(connector.line, '3A4048')}"/></a:solidFill>`
     + `${connector.dashed ? '<a:prstDash val="dash"/>' : ''}`
@@ -249,7 +252,7 @@ function connectorXml(
     const shape = ids.get(end.shape);
     return site === undefined || shape === undefined ? '' : `<a:${element} id="${shape}" idx="${site}"/>`;
   };
-  const head = `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="line ${id}"/>`
+  const head = `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${escapeXml(name)}"/>`
     + `<p:cNvCxnSpPr>${fixed(connector.start, 'stCxn')}${fixed(connector.end, 'endCxn')}</p:cNvCxnSpPr>`
     + `<p:nvPr/></p:nvCxnSpPr>`;
 
@@ -275,7 +278,7 @@ function connectorXml(
 
   const path = points.map((point, i) =>
     `<a:${i === 0 ? 'moveTo' : 'lnTo'}><a:pt x="${point.x - left}" y="${point.y - top}"/></a:${i === 0 ? 'moveTo' : 'lnTo'}>`).join('');
-  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="line ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(name)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`
     + `<p:spPr><a:xfrm><a:off x="${left}" y="${top}"/><a:ext cx="${width}" cy="${height}"/></a:xfrm>`
     + `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>`
     + `<a:rect l="0" t="0" r="r" b="b"/>`
@@ -404,6 +407,20 @@ export function layOutTable(block: TableBlock, room: { width: number; height: nu
       return { size, widths, heights, width: widths.reduce((a, b) => a + b, 0), height };
     }
   }
+}
+
+/**
+ * A text box's name: `text 7`, or — made from a document's lines — the
+ * document, the root it was built from, each paragraph's line (`p` prose,
+ * `c` code, `h` a heading, `-` none) and a sum of what the paragraphs say.
+ */
+function textName(block: TextBlock, id: number): string {
+  const source = block.source;
+  if (!source) return `text ${id}`;
+  const letter = { prose: 'p', code: 'c', heading: 'h' } as const;
+  const at = source.lines.map(line => (line ? `${letter[line.kind]}${line.start}-${line.end}` : '-')).join(',');
+  const sum = tableSum(block.paragraphs.map(runs => [runs.map(run => run.text).join('')]));
+  return `dp:text=${source.doc};root=${source.root};at=${at};sum=${sum}`;
 }
 
 /** A short sum of what a table says, cell by cell, to tell later whether it was changed. */

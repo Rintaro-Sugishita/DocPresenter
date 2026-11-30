@@ -111,13 +111,13 @@ describe('線のラベル', () => {
     expect(back.diagnostics).toEqual([]);
   });
 
-  it('PowerPoint でラベルを直すと、黙って捨てずに読み戻せないと言う', async () => {
+  it('PowerPoint でラベルを直すと、その線の行のラベルが書き換わる', async () => {
     const changed = edited(await deck(), 'flow.dgm', '<a:t>在庫引き当て</a:t>', '<a:t>引き当て済み</a:t>');
     const back = writeBack(changed, files);
-    expect(back.files.find(file => file.path === 'docs/flow.dgm')!.text).toBe(FLOW);
-    expect(back.diagnostics.map(one => one.message)).toEqual([
-      'a → b の線のラベルが「在庫引き当て」から「引き当て済み」に変わっていますが、線のラベルはまだ読み戻せません（図で直してください）',
-    ]);
+    const flow = back.files.find(file => file.path === 'docs/flow.dgm')!;
+    expect(flow.text).toBe(FLOW.replace('a --> b "在庫引き当て"', 'a --> b "引き当て済み"'));
+    expect(flow.changes).toEqual(['a → b の線のラベルを「引き当て済み」に']);
+    expect(back.diagnostics).toEqual([]);
   });
 });
 
@@ -134,17 +134,49 @@ describe('表の書き換え', () => {
     expect(writeBack(await deck(), files).diagnostics).toEqual([]);
   });
 
-  it('PowerPoint で表を直すと、読み戻せないことをその表のファイルの名前で言う', async () => {
-    const pptx = await deck();
+  /** The deck with the table's slide rewritten by `change`. */
+  const tableEdited = (pptx: Uint8Array, change: (xml: string) => string): Uint8Array => {
     const parts = unzipSync(pptx);
     const slide = Object.keys(parts).find(name =>
       /^ppt\/slides\/slide\d+\.xml$/.test(name) && strFromU8(parts[name]!).includes('dp:table='))!;
-    parts[slide] = strToU8(strFromU8(parts[slide]!).replace('<a:t>認可に用いる</a:t>', '<a:t>認可に使う</a:t>'));
-    const back = writeBack(zipSync(parts), files);
-    expect(back.diagnostics).toEqual([expect.objectContaining({
-      severity: 'warning', path: 'docs/terms.table',
-      message: '1 枚目の表（docs/terms.table）が PowerPoint で書き換えられていますが、表は読み戻せません（docs/terms.table を直してください）',
+    parts[slide] = strToU8(change(strFromU8(parts[slide]!)));
+    return zipSync(parts);
+  };
+
+  it('PowerPoint で直したセルは、その .table のセルだけが書き換わる（見出しも）', async () => {
+    const changed = tableEdited(await deck(), xml => xml
+      .replace('<a:t>認可に用いる</a:t>', '<a:t>認可に使う</a:t>')
+      .replace('<a:t>説明</a:t>', '<a:t>意味</a:t>'));
+    const back = writeBack(changed, files);
+    expect(back.diagnostics).toEqual([]);
+    expect(back.files).toEqual([expect.objectContaining({
+      path: 'docs/terms.table',
+      // The cell keeps its line's padding, as an edit from Excel does.
+      text: '| 用語 | 意味 |\n| ---- | ---- |\n| トークン | 認可に使う   |\n',
+      changes: ['1 枚目の表のセル 2 か所を更新'],
     })]);
+  });
+
+  it('PowerPoint で行を足した表は、突き合わせられないと言って書き換えない', async () => {
+    const added = tableEdited(await deck(), xml => xml.replace(/(<a:tr\b[\s\S]*?<\/a:tr>)(<\/a:tbl>)/, '$1$1$2'));
+    const back = writeBack(added, files);
     expect(back.files).toEqual([]);
+    expect(back.diagnostics.map(one => one.message)).toEqual([
+      '1 枚目の表（docs/terms.table）は PowerPoint で行か列が増減しているため、セルを突き合わせられず読み戻せません（docs/terms.table を直してください）',
+    ]);
+  });
+
+  it('一部の行だけの表は読み戻さず、そう言う', async () => {
+    const some = workspace({
+      'docs/a.md': '---\ntitle: T\noutput: [pptx]\n---\n\n# A\n\n@import "terms.table" {rows="認証"}\n',
+      'docs/terms.table': '| 用語 | 説明 |\n| ---- | ---- |\n| トークン | 認可に用いる |\n| 会員 | 登録済み |\n\nrange {\n  認証: トークン..トークン\n}\n',
+      'themes/default/theme.css': 'body { color: #000 }\n',
+    });
+    const pptx = (await build(some)).artifacts.find(a => a.format === 'pptx')!.bytes!;
+    const back = writeBack(tableEdited(pptx, xml => xml.replace('<a:t>認可に用いる</a:t>', '<a:t>認可に使う</a:t>')), some);
+    expect(back.files).toEqual([]);
+    expect(back.diagnostics.map(one => one.message)).toEqual([
+      expect.stringContaining('この表は読み戻せません（一部の行だけの表'),
+    ]);
   });
 });

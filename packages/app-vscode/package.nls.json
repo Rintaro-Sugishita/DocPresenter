@@ -20,7 +20,7 @@
   "command.pasteExcelTable.title": "DocPresenter: Paste Cells Copied from Excel as a Markdown Table",
   "command.exportSingleMarkdown.title": "DocPresenter: Write Out as One Markdown File (Drawings as SVG, Tables as Markdown)",
   "command.exportChanges.title": "DocPresenter: Export This Document with Changes Since an Earlier Version Marked…",
-  "command.readBackPptx.title": "DocPresenter: Read PPTX Changes Back into the Diagrams…",
+  "command.readBackPptx.title": "DocPresenter: Read PPTX Changes Back…",
   "command.importPdfReview.title": "DocPresenter: Import PDF Annotations as Review Comments (one or more PDFs)…",
   "config.commitKey.description": "The key that commits the open block. Every other Enter breaks the line.",
   "config.commitKey.ctrl-enter": "Ctrl+Enter commits / Enter breaks the line",

@@ -50,6 +50,35 @@ const PRESETS: Readonly<Record<
   'document':      { preset: 'flowChartDocument' },
 };
 
+/**
+ * The kind of shape a preset on a slide draws, for a shape somebody added in
+ * PowerPoint: ours, read back the way they are written, and the flowchart
+ * shapes PowerPoint offers for the same things. Undefined for a preset the
+ * notation has no shape for.
+ */
+export function shapeKindOf(
+  preset: string, options: { readonly adjust?: number | undefined; readonly flipV?: boolean; readonly textBox?: boolean } = {},
+): Exclude<ShapeKind, 'line' | 'group'> | undefined {
+  switch (preset) {
+    case 'rect': return options.textBox ? 'text' : 'rect';
+    case 'flowChartProcess': return 'rect';
+    // A rounded rectangle rounded right off is the stadium.
+    case 'roundRect': return (options.adjust ?? 16667) >= 40000 ? 'stadium' : 'round-rect';
+    case 'flowChartAlternateProcess': return 'round-rect';
+    case 'flowChartTerminator': return 'stadium';
+    case 'can': case 'flowChartMagneticDisk': return 'cylinder';
+    case 'diamond': case 'flowChartDecision': return 'diamond';
+    case 'ellipse': case 'flowChartConnector': return 'ellipse';
+    case 'foldedCorner': return 'note';
+    case 'parallelogram': case 'flowChartInputOutput': return 'parallelogram';
+    case 'hexagon': case 'flowChartPreparation': return 'hexagon';
+    case 'trapezoid': return options.flipV ? 'loop-end' : 'loop-start';
+    case 'flowChartPredefinedProcess': return 'subroutine';
+    case 'flowChartDocument': return 'document';
+    default: return undefined;
+  }
+}
+
 export interface DrawingOptions {
   /** The file the drawing was read from; carried into the slide (§8.1). */
   readonly source?: string;
@@ -199,8 +228,8 @@ export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): D
         label: plate.lines.map(line => [...line]),
         // The plate the screen sets the label on, the same size in the same place.
         labelBox: { x: plate.x, y: plate.y, width: plate.width, height: plate.height },
-        between: { from: route.edge.from, to: route.edge.to },
       } : {}),
+      between: { from: route.edge.from, to: route.edge.to },
       ...(start ? { start: { shape: route.edge.from, side: start } } : {}),
       ...(end ? { end: { shape: route.edge.to, side: end } } : {}),
     };

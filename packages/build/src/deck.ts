@@ -14,10 +14,10 @@ import {
   type Block as DocBlock, type Cell, type DiffMarks, type DocumentFile,
   type MermaidView, type NumberedElement, type ResolvedDocument, type TableFile,
 } from '@docpresenter/markdown';
-import { drawingOf, type Block, type Deck, type Slide, type TableCell } from '@docpresenter/pptx';
+import { drawingOf, type Block, type Deck, type Slide, type TableCell, type TextLine } from '@docpresenter/pptx';
 import type { MermaidPicture } from './build.js';
 import { asLf, type Workspace } from './workspace.js';
-import { describeError } from '@docpresenter/base';
+import { byteLength, describeError } from '@docpresenter/base';
 import { BUILD_MESSAGES } from './messages.js';
 
 export interface DeckOptions {
@@ -54,9 +54,16 @@ export function deckOf(options: DeckOptions): Deck {
     }
     if (blocks.length === 0 && heading === undefined) continue;
 
+    const titleDoc = heading?.doc ?? options.root;
     slides.push({
       title: heading?.kind === 'heading'
         ? titleOf(heading, byBlock) : undefined,
+      ...(heading && titleDoc !== undefined && options.root !== undefined ? {
+        titleSource: {
+          doc: titleDoc, root: options.root,
+          lines: [{ start: heading.span.start, end: heading.span.end, kind: 'heading' as const }],
+        },
+      } : {}),
       blocks,
       ...(options.foot ? { foot: options.foot } : {}),
     });
@@ -65,7 +72,7 @@ export function deckOf(options: DeckOptions): Deck {
   return { title: options.title, slides, diagnostics };
 }
 
-function titleOf(heading: DocBlock, byBlock: ReadonlyMap<unknown, NumberedElement>): string {
+export function titleOf(heading: DocBlock, byBlock: ReadonlyMap<unknown, NumberedElement>): string {
   if (heading.kind !== 'heading') return '';
   const number = byBlock.get(heading)?.number;
   return number ? `${number} ${heading.text}` : heading.text;
@@ -75,7 +82,7 @@ function blockOf(
   block: DocBlock, options: DeckOptions,
   byBlock: ReadonlyMap<unknown, NumberedElement>, diagnostics: string[],
 ): Block | Block[] | undefined {
-  if (block.kind === 'prose') return proseBlocks(block.text, options, block.doc ?? options.root);
+  if (block.kind === 'prose') return proseBlocks(block.text, options, block.doc ?? options.root, block.span.start);
   if (block.kind !== 'import') return undefined;
 
   const source = asLf(options.workspace).read(block.path);
@@ -118,7 +125,9 @@ function blockOf(
         diagnostics.push(t('build.missingRange', { rows: rows ?? '' }));
         return undefined;
       }
-      return tableOf(chosen, block.path);
+      // Some of its rows only: named so, since a slide of some rows cannot be
+      // lined up with the file's cells when it comes back.
+      return tableOf(chosen, rows === undefined ? block.path : `${block.path}#rows=${rows}`);
     } catch (error) {
       diagnostics.push(t('build.unreadableFile', { path: block.path, message: describeError(error, locale) }));
       return undefined;
@@ -161,13 +170,33 @@ function captionOf(
  * the author chose. A drawing goes on the slide as a picture: Mermaid has no
  * shapes PowerPoint could hand back, unlike a `.dgm`.
  */
-function proseBlocks(text: string, options: DeckOptions, source?: string): Block[] {
+function proseBlocks(text: string, options: DeckOptions, source?: string, start?: number): Block[] {
   const lines = text.split('\n').map(line => line.replace(/\r$/, ''));
   const blocks: Block[] = [];
   let paragraphs: (readonly Run[])[] = [];
+  // Where each paragraph's line is in the document, so the box can be named
+  // after them and a paragraph retyped in PowerPoint finds its way back.
+  let origins: (TextLine | undefined)[] = [];
+  const offsets: number[] = [];
+  const raw = text.split('\n');
+  for (let i = 0, at = start ?? 0; i < raw.length; i += 1) {
+    offsets.push(at);
+    at += byteLength(raw[i]!) + 1;
+  }
+  const lineAt = (index: number, kind: TextLine['kind']): TextLine | undefined => {
+    if (start === undefined || index >= lines.length) return undefined;
+    return { start: offsets[index]!, end: offsets[index]! + byteLength(lines[index]!), kind };
+  };
+  const named = source !== undefined && options.root !== undefined && start !== undefined;
   const flush = (): void => {
-    if (paragraphs.length > 0) blocks.push({ kind: 'text', paragraphs });
+    if (paragraphs.length > 0) {
+      blocks.push({
+        kind: 'text', paragraphs,
+        ...(named ? { source: { doc: source!, root: options.root!, lines: origins } } : {}),
+      });
+    }
     paragraphs = [];
+    origins = [];
   };
   const prose = (line: string): readonly Run[] => parseRuns(substitute(line, options.resolved));
   const formulas = new Map(displayMath(text).map(one => [one.from, one]));
@@ -179,6 +208,7 @@ function proseBlocks(text: string, options: DeckOptions, source?: string): Block
       if (formula && formula.to < to) {
         flush();
         const picture = options.pictures?.get(`${MATH_PICTURE}${formula.tex}`);
+        // A formula is not one line of the document, so its TeX is not named after one.
         blocks.push(picture
           ? { kind: 'picture', data: picture.data, width: picture.width, height: picture.height }
           : { kind: 'text', paragraphs: codeLines(`$$${formula.tex}$$`) });
@@ -193,6 +223,7 @@ function proseBlocks(text: string, options: DeckOptions, source?: string): Block
         continue;
       }
       paragraphs.push(prose(lines[at]!));
+      origins.push(lineAt(at, 'prose'));
       at += 1;
     }
   };
@@ -203,7 +234,10 @@ function proseBlocks(text: string, options: DeckOptions, source?: string): Block
       flush();
       blocks.push(...mermaidBlocks(fence.content, viewOf(fence.attributes.get('view')), options));
     } else {
-      paragraphs.push(...codeLines(fence.content));
+      const code = codeLines(fence.content);
+      paragraphs.push(...code);
+      // The code is the lines between the fences, one paragraph each.
+      code.forEach((_, i) => origins.push(fence.to - fence.from - 1 === code.length ? lineAt(fence.from + 1 + i, 'code') : undefined));
     }
     at = fence.to + 1;
   }
@@ -310,7 +344,7 @@ function mermaidBlocks(source: string, view: MermaidView, options: DeckOptions):
 }
 
 /** `@fig-x` reads as its number on a slide, the same as it does in the document. */
-function substitute(text: string, resolved: ResolvedDocument): string {
+export function substitute(text: string, resolved: ResolvedDocument): string {
   return text.replace(/@(?:[A-Za-z0-9][\w.-]*:)?((?:fig|tbl|sec|req|des|tst)-[A-Za-z0-9_-]+)/g,
     (whole, label: string) => {
       const target = resolved.byLabel.get(label);

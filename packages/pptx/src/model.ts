@@ -27,6 +27,30 @@ export interface TextBlock {
   readonly kind: 'text';
   /** Each paragraph as its runs, so bold and colour survive. */
   readonly paragraphs: readonly (readonly Run[])[];
+  /** Where in a document each paragraph was written, so a deck that comes back can be read into it. */
+  readonly source?: TextSource;
+}
+
+/**
+ * The document lines a text box's paragraphs were made from. The box is named
+ * after them, with a sum of what it said, and reading the deck back writes a
+ * paragraph retyped in PowerPoint into the line it came from.
+ */
+export interface TextSource {
+  /** The document the lines are in, as a workspace path. */
+  readonly doc: string;
+  /** The document the deck was built from, whose numbering the slide shows. */
+  readonly root: string;
+  /** Each paragraph's line, in the order of the paragraphs; undefined for one made from no single line. */
+  readonly lines: readonly (TextLine | undefined)[];
+}
+
+export interface TextLine {
+  /** Its bytes in the document, as the build measured them (LF). */
+  readonly start: number;
+  readonly end: number;
+  /** Prose shown with its marks set; code shown as written; a heading shown with its number. */
+  readonly kind: 'prose' | 'code' | 'heading';
 }
 
 export interface TableBlock {
@@ -143,7 +167,11 @@ export interface DrawnConnector {
    * carries it as a text box of its own, laid over the line as the screen does.
    */
   readonly labelBox?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-  /** The ends it joins, by node id, to name the label's text box after the connection. */
+  /**
+   * The ends it joins, by node id: the connector and its label's text box are
+   * named after the connection, so reading the deck back knows which line each
+   * one is. A line drawn on its own has none.
+   */
   readonly between?: { readonly from: string; readonly to: string };
   /** The shape and side each end leaves through, so PowerPoint keeps the line on it. */
   readonly start?: Attachment;
@@ -161,6 +189,8 @@ export type Block = TextBlock | TableBlock | PictureBlock | DrawingBlock;
 
 export interface Slide {
   readonly title: string | undefined;
+  /** The heading the title was made from. */
+  readonly titleSource?: TextSource;
   readonly blocks: readonly Block[];
   /** Printed small at the foot: document number, version, slide number. */
   readonly foot?: string;
