@@ -7,7 +7,7 @@
 
 import {
   PICTURE, importAttribute, isAddress, joinPath, labelPrefixFor, parseDocument, parseTable,
-  removeImportLine, renameFigure, setFenceView, setImportAttribute, sheetsOf, viewOf, type MermaidView, type Sheet,
+  removeImportLine, renameFigure, setFenceView, setImportAttribute, sheetsOf, headingAttribute, setHeadingAttribute, viewOf, type MermaidView, type Sheet,
   enterInList, indentListItems, labelCandidates, cellAt, type TableFile, type TextChange,
   PAPER_NAMES, paperOf, paperStyle, paperValue, setFrontmatterKey, type Paper, markdownTables, tableFromTsv,
 } from '@docpresenter/markdown';
@@ -127,6 +127,11 @@ export interface SheetViewOptions {
    */
   readonly figureMenu?: (figure: HTMLElement, target: Element) => readonly MenuItem[];
   /**
+   * Opens a link that leads out of the document: a web address, another file.
+   * A link to a place in the document (`#…`) is followed here, sheet and all.
+   */
+  readonly openLink?: (href: string) => void;
+  /**
    * Opens a file the document uses (a drawing's `.dgm`) in an editor of its
    * own, beside the document: the canvas offers it next to showing the text
    * here. Without it the canvas shows the text here only.
@@ -179,6 +184,11 @@ export interface SheetView {
   sourceSelection(): { path: string | undefined; start: number; end: number; text: string } | undefined;
   /** Applies changed settings without losing the place. */
   configure(settings: EditorSettings): void;
+  /**
+   * Writes back whatever is being typed — a block's box, a table's open cell —
+   * as if it were let go, so that a save straight after keeps it.
+   */
+  flush(): void;
   destroy(): void;
 }
 
@@ -231,6 +241,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   // before the click is resolved — closing one can redraw the page, and a
   // click resolved beforehand would land on a node that no longer exists.
   pane.addEventListener('mousedown', onPointerDown);
+  pane.addEventListener('click', onLinkClick);
   // A picture arrives either way people bring things into a document: from the
   // clipboard, or dropped on the page. The paste listener is on the document
   // because the pane itself never holds focus; both end at the same place.
@@ -252,6 +263,12 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         event.preventDefault();
         menu.open(event.clientX, event.clientY, items);
       }
+      return;
+    }
+    const heading = figure ? undefined : target?.closest<HTMLElement>('.dp-sheet > :is(h1, h2, h3, h4, h5, h6)');
+    if (heading && !readOnly && heading.dataset['doc'] === undefined && spanOf(heading)) {
+      event.preventDefault();
+      menu.open(event.clientX, event.clientY, [headingPageItem(heading)]);
       return;
     }
     if (!figure || !target) return;
@@ -691,6 +708,26 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     commit(() => ({
       span, text: written, ...described(ed('editor.did.mermaid', { view: ed(VIEW_LABEL[view]) })),
     }), active);
+  }
+
+  /**
+   * The paper a heading turns for what is under it (`{page="landscape"}`), as
+   * a submenu: as the document, landscape, portrait — the one in force greyed.
+   */
+  function headingPageItem(heading: HTMLElement): MenuItem {
+    const span = spanOf(heading)!;
+    const line = sliceBytes(source, span.start, span.end);
+    const now = headingAttribute(line, 'page');
+    const choose = (value: string | undefined): void => {
+      const written = setHeadingAttribute(line, 'page', value);
+      if (written === line) return;
+      commit(() => ({ span, text: written, ...described(ed('editor.did.headingPage')) }), active);
+    };
+    return {
+      label: t('editor.heading.page'),
+      items: ([[undefined, 'editor.figure.pageDocument'], ['landscape', 'editor.figure.pageLandscape'], ['portrait', 'editor.figure.pagePortrait']] as const)
+        .map(([value, word]): MenuItem => ({ label: t(word), disabled: now === value, run: () => choose(value) })),
+    };
   }
 
   /** One attribute of the `@import` line that placed a figure. */
@@ -1347,9 +1384,44 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   const CLICKABLE = '.dp-grid, .dp-canvas, .dp-canvas-host, .dp-block-source, .dp-format-bar, .dp-caption,'
     + ' .dp-import-line, .dp-figure, .dp-append, .dp-prose, h1, h2, h3, h4, h5, h6';
 
+  /**
+   * A link followed: a line of a table of contents on a plain click, any
+   * other link with Ctrl (Cmd) held — a plain click on prose is how its text
+   * is opened — or on a plain click while reading. The browser never follows
+   * it itself: a preview is not a page to navigate away from.
+   */
+  function followed(event: MouseEvent): HTMLAnchorElement | undefined {
+    const link = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>('a[href]');
+    if (!link || !pane.contains(link) || link.closest('.dp-block-source, .dp-grid, .dp-canvas')) return undefined;
+    if (readOnly || event.ctrlKey || event.metaKey || link.closest('.dp-index')) return link;
+    return undefined;
+  }
+
+  function onLinkClick(event: MouseEvent): void {
+    const link = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>('a[href]');
+    if (!link || !pane.contains(link)) return;
+    event.preventDefault();
+    if (followed(event) !== link) return;
+    const href = link.getAttribute('href') ?? '';
+    if (href.startsWith('#')) jumpTo(href.slice(1));
+    else options.openLink?.(href);
+  }
+
+  /** Shows the sheet holding the element with this id, scrolled to it. */
+  function jumpTo(fragment: string): void {
+    let id = fragment;
+    try { id = decodeURIComponent(fragment); } catch { /* as written */ }
+    const found = sections.findIndex(section => section.querySelector(`[id="${CSS.escape(id)}"]`) !== null);
+    if (found < 0) return;
+    if (!continuous) { active = found + 1; refresh('keep'); }
+    sections[found]!.querySelector(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' });
+  }
+
   function onPointerDown(event: MouseEvent): void {
     // Reading: the press is the browser's, which is how text gets selected.
     if (readOnly) return;
+    // A link about to be followed opens no editor.
+    if (event.button === 0 && followed(event)) { event.preventDefault(); return; }
     // The switch on a Mermaid block is a button, not a way into the text.
     if ((event.target as HTMLElement | null)?.closest('.dp-mermaid-switch, .dp-code-copy, .dp-figure-tools, .dp-zoom-bar')) return;
     // The margin beside a ＋ is only there to keep it under the pointer.
@@ -1363,6 +1435,9 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         && !pressed?.closest('.dp-grid, .dp-canvas, .dp-canvas-host, .dp-block-source')) return;
       // A table written in the prose has its menu too; opening the text would take it away.
       if (!figure && options.tableMenu && pressed?.closest('.dp-prose table')) return;
+      // So has a heading (the paper under it): opening its text would take the heading away.
+      const heading = figure ? undefined : pressed?.closest<HTMLElement>('.dp-sheet > :is(h1, h2, h3, h4, h5, h6)');
+      if (heading && heading.dataset['doc'] === undefined && spanOf(heading)) return;
     }
     const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(CLICKABLE);
     if (!target || !pane.contains(target)) return;
@@ -1886,8 +1961,50 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     if (paper) {
       page.dataset['paper'] = paper.name;
       page.style.cssText = paperStyle(paper);
+      // What the PDF prints on the paper turned the other way — a figure, or
+      // a heading and what is under it — is shown on a sheet of that shape, so
+      // what fits across it is seen as printed. Blocks in a row on the same
+      // turned paper make one sheet, labelled once at its top.
+      for (const section of page.querySelectorAll<HTMLElement>('.dp-sheet')) {
+        let previous: HTMLElement | undefined;
+        for (const block of [...section.children].filter((node): node is HTMLElement => node instanceof HTMLElement)) {
+          const turned = block.dataset['page'];
+          if ((turned !== 'landscape' && turned !== 'portrait') || turned === paper.orientation) {
+            previous = undefined;
+            continue;
+          }
+          block.dataset['pageTurned'] = turned;
+          if (previous?.dataset['pageTurned'] === turned) {
+            // The block before is no longer the end of the sheet.
+            const before = previous.dataset['pageRun'];
+            previous.dataset['pageRun'] = before === 'only' || before === 'first' ? 'first' : 'middle';
+            block.dataset['pageRun'] = 'last';
+          } else {
+            block.dataset['pageRun'] = 'only';
+            block.dataset['pageLabel'] = `${t('editor.figure.page')}: ${t(turned === 'landscape' ? 'editor.figure.pageLandscape' : 'editor.figure.pagePortrait')}`;
+          }
+          previous = block;
+        }
+        // Turned from its first block to its last: the sheet is a turned page.
+        const blocks = [...section.children].filter((node): node is HTMLElement => node instanceof HTMLElement);
+        const whole = blocks[0]?.dataset['pageTurned'];
+        if (whole && blocks.every(block => block.dataset['pageTurned'] === whole)) {
+          section.dataset['pageWhole'] = whole;
+          section.dataset['pageLabel'] = blocks[0]!.dataset['pageLabel'] ?? '';
+        }
+      }
     }
     pane.replaceChildren(page);
+    // The left margin of a turned sheet, in pixels once for every block: in
+    // `em` each block would work it out from its own size of type, and a
+    // heading would stand out further than the paragraph under it.
+    if (paper && page.querySelector('[data-page-turned]')) {
+      const probe = element('div', '');
+      probe.style.cssText = 'position:absolute; visibility:hidden; width:max(var(--page-margin-left, 18mm), 5.5em)';
+      page.append(probe);
+      page.style.setProperty('--dp-turn-gutter', `${probe.getBoundingClientRect().width}px`);
+      probe.remove();
+    }
     editing = undefined;
     sections = [...page.querySelectorAll<HTMLElement>('.dp-sheet')];
     for (const section of sections) addInsertTargets(section);
@@ -2176,6 +2293,10 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       if (text.trim() === '') return undefined;
       const start = current.span.start + byteLength(area.value.slice(0, area.selectionStart));
       return { path: current.path, start, end: start + byteLength(text), text };
+    },
+    flush() {
+      mounted?.flush();
+      endEdit(true);
     },
     setReadOnly(on) {
       if (on === readOnly) return;

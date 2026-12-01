@@ -45,6 +45,60 @@ export const EDITOR_STYLE = `
 .dp-editor-pane:not(.dp-continuous) > .dp-page[data-paper] .dp-sheet:not([hidden]) {
   min-height: calc(var(--page-height) - var(--page-margin-top, 20mm) - var(--page-margin-bottom, 18mm));
 }
+/* A figure printed on the paper turned the other way ({page="landscape"}) is
+   shown on a sheet of that shape: from the page's left edge, as wide as the
+   paper is tall, its own margins — sticking out of an upright page, as a
+   folded-out sheet does. Its label says which way it is printed. */
+:is(.dp-editor-pane.dp-continuous > .dp-page[data-paper] .dp-sheet, .dp-editor-pane > .dp-page[data-paper] .dp-sheet:not([data-page-whole])) > [data-page-turned] {
+  position: relative; box-sizing: border-box; max-width: none;
+  width: var(--page-height);
+  margin: 2.4em 0 2.4em calc(-1 * var(--dp-turn-gutter, max(var(--page-margin-left, 18mm), 5.5em)));
+  padding: 2.2em var(--page-margin-right, 18mm) 1.2em var(--dp-turn-gutter, max(var(--page-margin-left, 18mm), 5.5em));
+  background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.18);
+}
+/* A heading with {page="landscape"} turns the paper for everything under it:
+   those blocks, in a row, are one sheet — joined, with its shadow round the
+   whole and its label at the top. */
+:is(.dp-editor-pane.dp-continuous > .dp-page[data-paper] .dp-sheet, .dp-editor-pane > .dp-page[data-paper] .dp-sheet:not([data-page-whole])) > [data-page-turned]:is([data-page-run="first"], [data-page-run="middle"]) {
+  margin-bottom: 0; padding-bottom: 0.6em;
+}
+:is(.dp-editor-pane.dp-continuous > .dp-page[data-paper] .dp-sheet, .dp-editor-pane > .dp-page[data-paper] .dp-sheet:not([data-page-whole])) > [data-page-turned]:is([data-page-run="middle"], [data-page-run="last"]) {
+  margin-top: 0; padding-top: 0.6em;
+}
+:is(.dp-editor-pane.dp-continuous > .dp-page[data-paper] .dp-sheet, .dp-editor-pane > .dp-page[data-paper] .dp-sheet:not([data-page-whole])) > [data-page-turned][data-page-run="first"] {
+  box-shadow: -4px 0 5px -4px rgba(0,0,0,.25), 4px 0 5px -4px rgba(0,0,0,.25), 0 -4px 5px -4px rgba(0,0,0,.2);
+}
+:is(.dp-editor-pane.dp-continuous > .dp-page[data-paper] .dp-sheet, .dp-editor-pane > .dp-page[data-paper] .dp-sheet:not([data-page-whole])) > [data-page-turned][data-page-run="middle"] {
+  box-shadow: -4px 0 5px -4px rgba(0,0,0,.25), 4px 0 5px -4px rgba(0,0,0,.25);
+}
+:is(.dp-editor-pane.dp-continuous > .dp-page[data-paper] .dp-sheet, .dp-editor-pane > .dp-page[data-paper] .dp-sheet:not([data-page-whole])) > [data-page-turned][data-page-run="last"] {
+  box-shadow: -4px 0 5px -4px rgba(0,0,0,.25), 4px 0 5px -4px rgba(0,0,0,.25), 0 4px 5px -4px rgba(0,0,0,.2);
+}
+/* A turned heading's box starts at the paper's edge: its number hangs in the
+   padding, which is the margin of the turned sheet. */
+:is(.dp-editor-pane.dp-continuous > .dp-page[data-paper] .dp-sheet, .dp-editor-pane > .dp-page[data-paper] .dp-sheet:not([data-page-whole])) > :is(h2, h3, h4)[data-page-turned] > .dp-number:first-child {
+  left: calc(var(--dp-turn-gutter, max(var(--page-margin-left, 18mm), 5.5em)) - var(--dp-number-room, 3em));
+}
+:is(.dp-editor-pane.dp-continuous > .dp-page[data-paper] .dp-sheet, .dp-editor-pane > .dp-page[data-paper] .dp-sheet:not([data-page-whole])) > [data-page-turned][data-page-label]::before {
+  content: attr(data-page-label); position: absolute; top: 0.6em; left: var(--dp-turn-gutter, max(var(--page-margin-left, 18mm), 5.5em));
+  font-size: 0.75em; color: #8b929c;
+}
+/* A sheet turned from first block to last is a turned page of its own, not
+   strips laid across an upright one: it covers the page it is on. Shown so one
+   sheet at a time; with every sheet shown, its blocks are turned as above. */
+.dp-editor-pane:not(.dp-continuous) > .dp-page[data-paper] .dp-sheet[data-page-whole]:not([hidden]) {
+  position: relative; box-sizing: border-box; background: inherit;
+  width: var(--page-height); min-height: var(--page-width);
+  margin: calc(-1 * var(--page-margin-top, 20mm)) 0 calc(-1 * var(--page-margin-bottom, 18mm))
+    calc(-1 * var(--dp-turn-gutter, max(var(--page-margin-left, 18mm), 5.5em)));
+  padding: var(--page-margin-top, 20mm) var(--page-margin-right, 18mm)
+    var(--page-margin-bottom, 18mm) var(--dp-turn-gutter, max(var(--page-margin-left, 18mm), 5.5em));
+  box-shadow: 0 1px 6px rgba(0,0,0,.18);
+}
+.dp-editor-pane:not(.dp-continuous) > .dp-page[data-paper] .dp-sheet[data-page-whole]:not([hidden])::before {
+  content: attr(data-page-label); position: absolute; top: 0.8em; left: var(--dp-turn-gutter, max(var(--page-margin-left, 18mm), 5.5em));
+  font-size: 0.75em; color: #8b929c;
+}
 .dp-tabbar-paper {
   font: inherit; font-size: 0.85em; margin-right: 0.5em; padding: 0.1em 0.3em;
   border: 1px solid #d3d7dd; border-radius: 3px; background: #fff; color: #3a4048;

@@ -283,8 +283,9 @@ are brought up to date. The templates, theme and settings your team edits are le
 ### 2. Add a document
 
 To add a document, run **"DocPresenter: New Document (numbered)…"** (or right-click a folder in the Explorer).
-It asks for a title, the folder, a file name, **assigns a document number**, and makes the document and its
-revision history from the templates (`.docpresenter/templates/`, below). The number is picked from the next free number of a series the repository
+It asks first for the **template** (design document, minutes, or one your team added), then a title, the folder and a file name,
+**assigns a document number**, and makes the document and its revision history from the templates (`.docpresenter/templates/`, below;
+minutes get no revision history). The number is picked from the next free number of a series the repository
 already uses (`SD-AUTH-` and so on); a new series or a number of your own also works, but a number in use is refused.
 Review comments are tied to the document number, so **every document has one, and no two share one**
 (the build warns otherwise).
@@ -316,6 +317,9 @@ Documents can be split into folders as the application grows (`docs/order/design
 The templates and theme set up by the command are **files in your repository**: change them and commit them.
 
 - **Templates** (`.docpresenter/templates/document.md`, `revision.md`) are used every time a new document is made.
+  **Any other `.md` in that folder is a template too** (`minutes.md` for minutes is put there by the set-up). The name it is offered
+  under is its frontmatter's `template: Review record` line, which the new document does not keep. A template that does not take
+  in `{{name}}/revision.md` gets no revision history. From the command line: `docpresenter new doc <file> --template minutes`.
   The placeholders are `{{title}}`, `{{number}}` (the document number), `{{name}}` (the file name without its
   folder, used to take in the revision history), `{{today}}` and `{{root}}` (the way up to the workspace root). A placeholder that is a whole frontmatter value is written as valid YAML
   (a title containing `:` is quoted). Even when a template has no `document:`, the assigned number always goes into
@@ -331,6 +335,20 @@ The templates and theme set up by the command are **files in your repository**: 
 - A `.dgm` on its own opens on DocPresenter Diagram's canvas: right-click it → **"Open in DocPresenter Diagram"**.
 - Every edit is written back as **one byte range per action**. Undo, the unsaved dot and the Git diff all work as usual,
   because edits are handed to VS Code as a `WorkspaceEdit`.
+- **Ctrl+S** saves with the paragraph or table cell being typed in written back first.
+- **Links**: **Ctrl+click** a link in the text (a plain click while reading) to follow it. A link within the document
+  (`[Background](#background)`) goes to that heading's sheet, `https://…` opens in the browser, and `other.md` opens in
+  DocPresenter. Every heading has an anchor made as GitHub makes them, `{#…}` or not. In a PDF, links within the document
+  and `https://…` links work too.
+- **Table of contents**: HTML and PDF exports open (after the cover) with contents made from the `##` and `###` headings; in a
+  PDF each line has its page number after a dotted leader. The new-document template has `contents: true` in its
+  frontmatter, so a document has contents however few its sections (`false` leaves them out; the minutes template says
+  `false`). Without the line, five headings or more make contents. Add `contents: true` to a team's own template if wanted.
+- **Paper turned**: a figure or table set to landscape paper (`{page="landscape"}`) is shown at the width of that paper on
+  the screen too, when the document names its paper (a PDF prints it alone on a page turned that way).
+  Set on a **heading** (`## Screen items {#sec-items page="landscape"}`, or right-click the heading → Paper), it turns the
+  paper for everything from that heading to the next heading as high or higher, the `###` under it included: they are
+  printed together on pages turned that way, and shown as one turned sheet on the screen. A figure's own `page` comes first.
 - On the screen, **Ctrl+Z undoes and Ctrl+Y (Ctrl+Shift+Z) redoes**. Diagrams and tables live in files of their own,
   which VS Code's undo does not reach; the screen's undo takes those back too, again as one edit.
   A file changed elsewhere since is never written over.
@@ -349,6 +367,7 @@ The same help in DocPresenter's text box (click a paragraph) and in VS Code's ow
 | **Ctrl+B / Ctrl+I / Ctrl+E** | Bold, italic, code (pressed again, taken off) |
 | **`@`** | Offers the labels the document can refer to (its included documents' too), with their numbers and captions |
 | **`@import "`** | Offers the drawings, tables and other files there are, written from the document |
+| **Enter** (or Ctrl+Space) in the front matter | Offers the keys not written yet (`version`, `paper`, `contents` and the rest, the cover's fields in settings.yml too); keys already there are left out. A key picked offers its values next (papers, themes, `true / false`, today's date and so on) |
 | **Ctrl+click** on `@import "…"` | Opens that file. Paths are relative to the document; starting with `/`, from the top of the workspace; an absolute path on this machine (`C:\…`) works too |
 
 **Formatting:** the bar that appears over an opened block applies bold, italic, code, **strikethrough, underline,

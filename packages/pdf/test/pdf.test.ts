@@ -128,3 +128,32 @@ describe('フォント', () => {
     } })).rejects.toThrow(/CFF/);
   });
 });
+
+describe('リンク', () => {
+  it('文書の中への リンクは行き先へ、外への リンク（https）は URI として注釈になる', async () => {
+    const { PDFDocument, PDFArray, PDFDict, PDFName } = await import('pdf-lib');
+    const noto = readFileSync('prototype/pdf-text/NotoSerifCJKjp-Regular.otf');
+    const font = { bytes: noto, name: 'NotoSerifCJKjp' };
+    const plan: PagePlan = {
+      width: 200, height: 200,
+      pages: [
+        { items: [
+          { kind: 'link', target: '背景', x: 10, y: 10, width: 50, height: 12 },
+          { kind: 'link', target: '', uri: 'https://example.com/a', x: 10, y: 40, width: 50, height: 12 },
+          { kind: 'link', target: 'どこにもない', x: 10, y: 70, width: 50, height: 12 },
+        ] },
+        { items: [{ kind: 'anchor', id: '背景', x: 0, y: 20, width: 100, height: 20 }] },
+      ],
+    };
+    const written = await writePdf(plan, { fonts: { body: font, bodyBold: font, heading: font, headingBold: font, mono: font } });
+    const pdf = await PDFDocument.load(written.bytes);
+    const annots = pdf.getPage(0).node.lookup(PDFName.of('Annots'), PDFArray);
+    const dicts = annots.asArray().map(ref => pdf.context.lookup(ref, PDFDict));
+    // 行き先の無いリンクは描かない
+    expect(dicts).toHaveLength(2);
+    expect(dicts[0]!.get(PDFName.of('Dest'))).toBeDefined();
+    const action = dicts[1]!.lookup(PDFName.of('A'), PDFDict);
+    expect(action.get(PDFName.of('S'))?.toString()).toBe('/URI');
+    expect(action.get(PDFName.of('URI'))?.toString()).toBe('(https://example.com/a)');
+  });
+});

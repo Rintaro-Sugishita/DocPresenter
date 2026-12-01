@@ -120,6 +120,7 @@ function mount(keep = true): void {
     settings,
     history,
     readResource: path => readFile(here(path)),
+    openLink: href => send({ kind: 'open-link', href }),
     listResources: () => Object.keys(files)
       .filter(path => /\.(dgm|table|mmd|ermlx)$/i.test(path))
       .sort((a, b) => a.localeCompare(b))
@@ -246,6 +247,16 @@ function mount(keep = true): void {
     requestAnimationFrame(put);
   }
 }
+
+// Ctrl+S saves what is on screen, a block still being typed in included:
+// it is written back first, and the host saves once that edit is in. VS Code
+// saves as well, from the same keys; a save of the text before the edit is
+// followed by this one.
+window.addEventListener('keydown', event => {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
+  view?.flush();
+  send({ kind: 'save' });
+}, true);
 
 window.addEventListener('message', (event: MessageEvent<ToView>) => {
   const message = event.data;

@@ -155,6 +155,11 @@ export type FromView =
     readonly status?: string;
     readonly reply?: string;
   }
+  /**
+   * Ctrl+S (or Cmd+S) in the view: what was being typed has just been written
+   * back as a `change`, and the document is to be saved after it.
+   */
+  | { readonly kind: 'save' }
   /** The author pressed an export button. */
   | { readonly kind: 'export'; readonly format: ExportFormat }
   /** The author asked to export with what changed since an earlier version marked. */
@@ -163,6 +168,8 @@ export type FromView =
   | { readonly kind: 'open-in-excel'; readonly path: string }
   /** A workbook a sheet is imported from, opened in whatever opens it. */
   | { readonly kind: 'open-external'; readonly path: string }
+  /** A link out of the document clicked in the view: a web address, or a path from the document. */
+  | { readonly kind: 'open-link'; readonly href: string }
   /** A file the document uses (a drawing, a table), opened as text beside it. */
   | { readonly kind: 'open-file'; readonly path: string }
   /** A table written in the document, from the line it starts on, moved into a `.table` of its own. */

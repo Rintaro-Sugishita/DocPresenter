@@ -32,6 +32,12 @@ export interface Heading extends BlockBase {
   readonly level: number;
   readonly text: string;
   readonly label: string | undefined;
+  /**
+   * What the braces say besides the label: `page="landscape"` prints the
+   * heading and everything under it (to the next heading as high) on paper
+   * turned that way.
+   */
+  readonly attributes: ReadonlyMap<string, string>;
   readonly references: readonly Reference[];
   readonly span: ByteSpan;
 }

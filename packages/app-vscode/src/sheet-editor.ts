@@ -193,6 +193,29 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     /** The review file comments made here go into, once one was picked. */
     const reviewFile: { file?: string } = {};
 
+    /**
+     * A link out of the document: a web address opens in the browser, a path
+     * is read from the document's folder — another document opens in this
+     * editor, anything else as text. Any other kind of address is not opened.
+     */
+    const openLink = async (href: string): Promise<void> => {
+      if (/^(https?:|mailto:)/i.test(href)) {
+        await vscode.env.openExternal(vscode.Uri.parse(href));
+        return;
+      }
+      if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return;
+      const bare = href.replace(/[?#].*$/, '');
+      if (bare === '') return;
+      let decoded = bare;
+      try { decoded = decodeURIComponent(bare); } catch { /* as written */ }
+      const uri = vscode.Uri.joinPath(document.uri, '..', ...decoded.split('/'));
+      if (/\.md$/i.test(decoded)) {
+        await vscode.commands.executeCommand('vscode.openWith', uri, SheetEditorProvider.viewType);
+      } else {
+        await vscode.window.showTextDocument(uri, { preview: false });
+      }
+    };
+
     const write = async (path: string, bytes: Uint8Array): Promise<void> => {
       const uri = vscode.Uri.joinPath(root, ...path.split('/'));
       await vscode.workspace.fs.writeFile(uri, bytes);
@@ -339,6 +362,10 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
           await openWithSystem(vscode.Uri.joinPath(root, ...message.path.split('/')));
           return;
         }
+        if (message.kind === 'open-link') {
+          await openLink(message.href);
+          return;
+        }
         if (message.kind === 'open-file') {
           await vscode.window.showTextDocument(vscode.Uri.joinPath(root, ...message.path.split('/')),
             { viewColumn: vscode.ViewColumn.Beside, preview: false });
@@ -362,6 +389,8 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
           return;
         }
         if (message.kind === 'change') { await inTurn(() => apply(message)); return; }
+        // After the edits ahead of it, so what was being typed is in what is saved.
+        if (message.kind === 'save') { await inTurn(async () => { if (document.isDirty) await document.save(); }); return; }
         if (message.kind === 'move') { await inTurn(() => move(message.from, message.to)); return; }
         if (message.kind === 'delete') { await inTurn(() => remove(message.path)); return; }
         if (message.kind === 'review-update') {

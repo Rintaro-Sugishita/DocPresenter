@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import {
-  ICONS_PATH, SETTINGS_PATH, TEAM_THEME, TEMPLATE_DOCUMENT, TEMPLATE_REVISION, documentPaths, planScaffold, type Shipped,
+  ICONS_PATH, SETTINGS_PATH, TEAM_THEME, TEMPLATE_DOCUMENT, TEMPLATE_MINUTES, TEMPLATE_REVISION, documentPaths, planScaffold, type Shipped,
 } from '@docpresenter/build';
 import { hostLocale, t } from './l10n.js';
 import { SheetEditorProvider } from './sheet-editor.js';
@@ -55,7 +55,7 @@ export async function initWorkspace(context: vscode.ExtensionContext): Promise<v
   const candidates = [
     paths.document, paths.revision, 'docs/assets/.gitkeep', 'shared/glossary.table',
     '.docpresenter/guide.md', ...SPECS.map(spec => `.docpresenter/spec/${spec}`),
-    TEMPLATE_DOCUMENT, TEMPLATE_REVISION, TEAM_THEME, SETTINGS_PATH, ICONS_PATH,
+    TEMPLATE_DOCUMENT, TEMPLATE_REVISION, TEMPLATE_MINUTES, TEAM_THEME, SETTINGS_PATH, ICONS_PATH,
     'CLAUDE.md', 'AGENTS.md', '.gitignore',
   ];
   const existing = new Map<string, string>();

@@ -186,6 +186,53 @@ export function completionContext(text: string, at: number): CompletionContext |
   };
 }
 
+/**
+ * The front matter keys DocPresenter reads, in the order a document usually
+ * writes them. A repository may list more on its cover (settings.yml).
+ */
+export const FRONTMATTER_KEYS = [
+  'document', 'title', 'version', 'status', 'author', 'updated', 'date',
+  'theme', 'paper', 'output', 'contents', 'figures',
+] as const;
+
+/** Where the cursor is in the front matter: writing a key, or the value of one. */
+export type FrontmatterContext =
+  /**
+   * At the start of a line, a key being typed (or none yet): `from`–`to` is
+   * the word to replace, `present` the keys the front matter already has on
+   * its other lines.
+   */
+  | { readonly kind: 'key'; readonly from: number; readonly to: number; readonly typed: string; readonly present: readonly string[] }
+  /** After `key:`, its value being typed: `from` is where the value starts. */
+  | { readonly kind: 'value'; readonly key: string; readonly from: number; readonly typed: string };
+
+/** The cursor's place in the front matter; undefined when it is not inside one. */
+export function frontmatterContext(text: string, at: number): FrontmatterContext | undefined {
+  const lines = linesOf(text);
+  if (lines[0]?.text.trim() !== '---') return undefined;
+  const here = lines.findIndex(line => at >= line.start && at <= line.end);
+  if (here < 1) return undefined;
+  // Inside: no closing `---` (or `...`) before the cursor's line.
+  for (let n = 1; n < here; n++) if (/^(---|\.\.\.)\s*$/.test(lines[n]!.text)) return undefined;
+  const line = lines[here]!;
+  if (/^(---|\.\.\.)\s*$/.test(line.text)) return undefined;
+  const before = text.slice(line.start, at);
+  const value = /^([A-Za-z_][\w-]*)[ \t]*:[ \t]*(.*)$/.exec(before);
+  if (value) return { kind: 'value', key: value[1]!, from: at - value[2]!.length, typed: value[2]! };
+  const key = /^[A-Za-z_][\w-]*$|^$/.exec(before);
+  // A key goes at the line's start; what follows the cursor may only finish the word.
+  const after = /^[\w-]*/.exec(text.slice(at, line.end))![0];
+  if (!key || text.slice(at + after.length, line.end).trim() !== '') return undefined;
+  const present: string[] = [];
+  for (let n = 1; n < lines.length; n++) {
+    if (/^(---|\.\.\.)\s*$/.test(lines[n]!.text)) break;
+    if (n === here) continue;
+    const written = /^([A-Za-z_][\w-]*)[ \t]*:/.exec(lines[n]!.text);
+    if (written) present.push(written[1]!);
+  }
+  return { kind: 'key', from: line.start, to: at + after.length, typed: before, present };
+}
+
 /** A label that can be referred to, with what it is. */
 export interface LabelCandidate {
   readonly label: string;
