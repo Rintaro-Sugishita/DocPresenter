@@ -9,7 +9,7 @@ import fontkit from '@pdf-lib/fontkit';
 import { DEFAULT_LOCALE, LocalizedError } from '@docpresenter/base';
 import { PDF_MESSAGES, pdf as says } from './messages.js';
 import {
-  PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef,
+  PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString,
   rgb, type PDFContext, type PDFFont, type PDFPage,
 } from 'pdf-lib';
 import {
@@ -180,8 +180,8 @@ function link(
   pdf: PDFDocument, page: PDFPage, item: Item & { kind: 'link' },
   anchors: ReadonlyMap<string, Spot>,
 ): void {
-  const spot = anchors.get(item.target);
-  if (!spot) return;
+  const spot = item.uri === undefined ? anchors.get(item.target) : undefined;
+  if (!spot && item.uri === undefined) return;
   const height = page.getHeight();
   const annotation = pdf.context.obj({
     Type: 'Annot',
@@ -190,7 +190,10 @@ function link(
     // The reader draws no frame: the theme already shows what is a link, and a
     // yellow box around every cross-reference is how a PDF announces itself.
     Border: [0, 0, 0],
-    Dest: destination(pdf.context, spot),
+    // Within the document, a place; out of it, the address, opened by the reader.
+    ...(spot
+      ? { Dest: destination(pdf.context, spot) }
+      : { A: pdf.context.obj({ Type: 'Action', S: 'URI', URI: PDFString.of(item.uri!) }) }),
   });
   const existing = page.node.lookup(PDFName.of('Annots'));
   const list = existing instanceof PDFArray ? existing : PDFArray.withContext(pdf.context);

@@ -30,11 +30,15 @@ describe('新しい文書', () => {
     const offered = choosing(() => 0);
     picks.inputs = ['決済機能 設計書', 'payment'];
     await newDocument();
-    expect(offered[0]![0]).toBe('docs/');
-    expect(offered[1]!.slice(0, 2)).toEqual(['SD-AUTH-003', 'SD-ORDER-002']);
+    // ひな形が先に聞かれる（設計書と議事録）
+    expect(offered[0]).toEqual(['設計書（標準）', '議事録']);
+    expect(offered[1]![0]).toBe('docs/');
+    expect(offered[2]!.slice(0, 2)).toEqual(['SD-AUTH-003', 'SD-ORDER-002']);
     const made = held.get('docs/payment.md')!;
     expect(made).toMatch(/^---\ndocument: SD-AUTH-003\ntitle: 決済機能 設計書\n/);
     expect(made).toContain('@import "payment/revision.md"');
+    // 目次は見出しの数によらず付く
+    expect(made).toMatch(/^contents: true$/m);
     expect(made).toContain('@import "../shared/glossary.table"');
     expect(held.get('docs/payment/revision.md')).toContain('| 0.1 |');
   });
@@ -44,7 +48,7 @@ describe('新しい文書', () => {
     const offered = choosing(labels => labels.indexOf('docs/order/') >= 0 ? labels.indexOf('docs/order/') : 0);
     picks.inputs = ['受注 設計書', 'Ordering/受注画面'];
     await newDocument();
-    expect(offered[0]).toEqual(['docs/', 'docs/order/', '別のフォルダ…']);
+    expect(offered[1]).toEqual(['docs/', 'docs/order/', '別のフォルダ…']);
     const made = held.get('docs/order/Ordering/受注画面.md')!;
     expect(made).toContain('@import "受注画面/revision.md"');
     expect(made).toContain('@import "../../../shared/glossary.table"');
@@ -56,8 +60,31 @@ describe('新しい文書', () => {
     const offered = choosing(() => 0);
     picks.inputs = ['T', 'design.md'];
     await newDocument(Uri.file('/w/docs/billing'));
-    expect(offered).toHaveLength(1);
+    expect(offered).toHaveLength(2);
     expect(held.get('docs/billing/design.md')).toContain('@import "../../shared/glossary.table"');
+  });
+
+  it('議事録のひな形を選ぶと、議事録の形で作り、改訂履歴は作らない', async () => {
+    give(REPO);
+    choosing(labels => (labels.includes('議事録') ? labels.indexOf('議事録') : 0));
+    picks.inputs = ['定例会 第 3 回', 'meeting-03'];
+    await newDocument();
+    const made = held.get('docs/meeting-03.md')!;
+    expect(made).toMatch(/^---\ndocument: SD-AUTH-003\ntitle: 定例会 第 3 回\ndate: \d{4}-\d{2}-\d{2}\n/);
+    expect(made).not.toContain('template:');
+    expect(made).toContain('## 決定事項');
+    expect(made).toMatch(/^contents: false$/m);
+    expect(made).toContain('| No. | 内容 | 担当 | 期限 |');
+    expect(held.has('docs/meeting-03/revision.md')).toBe(false);
+  });
+
+  it('作業場のひな形フォルダに置いた .md もひな形になり、template: の名前で出る', async () => {
+    give({ ...REPO, '.docpresenter/templates/review.md': '---\ntemplate: レビュー記録\ntitle: {{title}}\n---\n\n# {{title}}\n' });
+    const offered = choosing(labels => (labels.includes('レビュー記録') ? labels.indexOf('レビュー記録') : 0));
+    picks.inputs = ['T', 'r'];
+    await newDocument();
+    expect(offered[0]).toEqual(['設計書（標準）', '議事録', 'レビュー記録']);
+    expect(held.get('docs/r.md')).toMatch(/^---\ndocument: SD-AUTH-003\ntitle: T\n---\n\n# T\n/);
   });
 
   it('大文字・空白・日本語の名前は通し、ファイル名に使えないものは断る', async () => {

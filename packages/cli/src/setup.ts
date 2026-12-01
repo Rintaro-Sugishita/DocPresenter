@@ -3,10 +3,11 @@
 // (`planScaffold`, `documentFiles`, `starterDiagram`); only the questions are
 // arguments here, since a command line does not ask.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  ICONS_PATH, SETTINGS_PATH, TEAM_THEME, TEMPLATE_DOCUMENT, TEMPLATE_REVISION, documentFiles, documentPaths, planScaffold,
+  ICONS_PATH, SETTINGS_PATH, TEAM_THEME, TEMPLATE_DOCUMENT, TEMPLATE_FOLDER, TEMPLATE_MINUTES, TEMPLATE_REVISION,
+  documentFiles, documentPaths, documentTemplates, planScaffold,
   type Shipped,
 } from '@docpresenter/build';
 import { nameProblem } from '@docpresenter/base';
@@ -98,7 +99,7 @@ export function initCommand(ctx: Context, args: ParsedArgs, root: string, from: 
   const candidates = [
     paths.document, paths.revision, 'docs/assets/.gitkeep', 'shared/glossary.table',
     '.docpresenter/guide.md', ...SPECS.map(spec => `.docpresenter/spec/${spec}`),
-    TEMPLATE_DOCUMENT, TEMPLATE_REVISION, TEAM_THEME, SETTINGS_PATH, ICONS_PATH, 'CLAUDE.md', 'AGENTS.md', '.gitignore',
+    TEMPLATE_DOCUMENT, TEMPLATE_REVISION, TEMPLATE_MINUTES, TEAM_THEME, SETTINGS_PATH, ICONS_PATH, 'CLAUDE.md', 'AGENTS.md', '.gitignore',
   ];
   const existing = new Map<string, string>();
   for (const path of candidates) {
@@ -150,10 +151,25 @@ export function newDocumentCommand(ctx: Context, args: ParsedArgs, root: string,
   const read = (path: string): string | undefined => {
     try { return readFileSync(join(root, path), 'utf8'); } catch { return undefined; }
   };
+  // `--template minutes`: one of the workspace's templates, or a shipped one.
+  const glossary = existsSync(join(root, 'shared/glossary.table'));
+  const found = new Map<string, string>();
+  try {
+    for (const name of readdirSync(join(root, TEMPLATE_FOLDER))) {
+      const text = /\.md$/i.test(name) ? read(`${TEMPLATE_FOLDER}${name}`) : undefined;
+      if (text !== undefined) found.set(`${TEMPLATE_FOLDER}${name}`, text);
+    }
+  } catch { /* no templates of its own */ }
+  const templates = documentTemplates(ctx.locale, found, glossary);
+  const asked = lastOf(args, 'template');
+  const template = asked === undefined ? templates[0] : templates.find(one => one.id === asked);
+  if (!template) {
+    throw new CliError('usage', 'doc.new.noTemplate', { name: asked ?? '', known: templates.map(one => one.id).join(', ') });
+  }
   const made = documentFiles({
     name: stem.slice(stem.lastIndexOf('/') + 1), folder, title, number, today: localDate(new Date()),
-    locale: ctx.locale, glossary: existsSync(join(root, 'shared/glossary.table')),
-  }, { document: read(TEMPLATE_DOCUMENT), revision: read(TEMPLATE_REVISION) });
+    locale: ctx.locale, glossary,
+  }, { document: template.text, revision: read(TEMPLATE_REVISION) });
   const written: string[] = [];
   for (const file of made) {
     // Never over what is there: a revision file may be left from a document that was deleted.

@@ -10,9 +10,11 @@
 import * as vscode from 'vscode';
 import { toggleInline, type InlineMark } from '@docpresenter/base';
 import {
-  completionContext, enterInList, formatMarkdownTables, PAPER_NAMES, paperOf, paperValue, IMPORTABLE, indentListItems, joinPath, labelCandidates,
+  completionContext, coverFieldsFrom, enterInList, formatMarkdownTables, FRONTMATTER_KEYS, frontmatterContext, PAPER_NAMES, paperOf, paperValue,
+  IMPORTABLE, indentListItems, joinPath, labelCandidates, readSettings, SETTINGS_FILE,
   type TextChange,
 } from '@docpresenter/markdown';
+import { localDate } from './document-command.js';
 import { inDocument } from './paths.js';
 import { hostLocale, t } from './l10n.js';
 
@@ -63,7 +65,15 @@ async function enter(editor: vscode.TextEditor): Promise<void> {
   const change = enterInList(document.getText(), start, end, eol);
   if (change) await apply(editor, change);
   // Not in a list: Enter as it always is, auto-indent and all.
-  else await vscode.commands.executeCommand('type', { source: 'keyboard', text: '\n' });
+  else {
+    await vscode.commands.executeCommand('type', { source: 'keyboard', text: '\n' });
+    // A new line in the front matter is for a key: offer the ones still missing
+    // (Markdown has VS Code's suggestions-as-you-type off).
+    const now = editor.document.offsetAt(editor.selection.active);
+    if (frontmatterContext(editor.document.getText(), now)?.kind === 'key') {
+      await vscode.commands.executeCommand('editor.action.triggerSuggest');
+    }
+  }
 }
 
 async function indent(editor: vscode.TextEditor, outdent: boolean): Promise<void> {
@@ -86,28 +96,89 @@ function offsets(editor: vscode.TextEditor): { start: number; end: number } {
   };
 }
 
+/** Keys whose values are offered once the key is written. */
+const VALUED = new Set(['paper', 'theme', 'output', 'contents', 'figures', 'status', 'updated', 'date']);
+
 /**
- * The papers a document may name, after `paper:` in its front matter — the
- * names are a closed list, and a misspelt one quietly leaves the theme's.
+ * What goes in the front matter: at a line's start, the keys DocPresenter reads
+ * (and those the repository's cover lists) that the document does not have yet;
+ * after a key, the values it takes. Undefined outside the front matter.
  */
-function paperChoices(document: vscode.TextDocument, position: vscode.Position): vscode.CompletionItem[] | undefined {
-  if (document.lineAt(0).text.trim() !== '---') return undefined;
-  for (let line = 1; line < position.line; line++) if (document.lineAt(line).text.trim() === '---') return undefined;
-  const before = document.lineAt(position.line).text.slice(0, position.character);
-  const found = /^(paper\s*:\s*)(\S*)$/.exec(before);
-  if (!found) return undefined;
-  const range = new vscode.Range(position.line, found[1]!.length, position.line, position.character);
-  const values = PAPER_NAMES.flatMap(name => (name.startsWith('slide')
-    ? [paperValue(name, 'landscape')]
-    : [paperValue(name, 'portrait'), paperValue(name, 'landscape')]));
-  return values.map((value, n) => {
-    const item = new vscode.CompletionItem(value, vscode.CompletionItemKind.EnumMember);
-    const paper = paperOf({ paper: value })!;
-    item.detail = `${paper.width} × ${paper.height} mm`;
-    item.sortText = String(n).padStart(2, '0');
+async function frontmatterChoices(
+  document: vscode.TextDocument, text: string, at: number,
+): Promise<vscode.CompletionItem[] | undefined> {
+  const context = frontmatterContext(text, at);
+  if (!context) return undefined;
+  const range = new vscode.Range(document.positionAt(context.from), document.positionAt(context.kind === 'key' ? context.to : at));
+  const items = context.kind === 'key'
+    ? await keyChoices(document, context.present)
+    : await valueChoices(document, context.key);
+  items.forEach((item, n) => {
     item.range = range;
+    item.sortText = String(n).padStart(3, '0');
+  });
+  return items;
+}
+
+async function keyChoices(document: vscode.TextDocument, present: readonly string[]): Promise<vscode.CompletionItem[]> {
+  const builtIn: readonly string[] = FRONTMATTER_KEYS;
+  const cover = coverFieldsFrom(await repositorySettings(document)).filter(one => !builtIn.includes(one.key));
+  const keys: { key: string; detail: string }[] = [
+    ...builtIn.map(key => ({ key, detail: t(`vscode.frontmatter.${key}` as Parameters<typeof t>[0]) })),
+    ...cover.map(one => ({ key: one.key, detail: one.label ?? t('vscode.frontmatter.cover') })),
+  ];
+  return keys.filter(one => !present.includes(one.key)).map(({ key, detail }) => {
+    const item = new vscode.CompletionItem(key, vscode.CompletionItemKind.Property);
+    item.detail = detail;
+    item.insertText = `${key}: `;
+    // The values open at once, where there is a list of them.
+    if (VALUED.has(key)) item.command = { command: 'editor.action.triggerSuggest', title: '' };
     return item;
   });
+}
+
+async function valueChoices(document: vscode.TextDocument, key: string): Promise<vscode.CompletionItem[]> {
+  const values = (list: readonly string[], kind = vscode.CompletionItemKind.EnumMember) =>
+    list.map(value => new vscode.CompletionItem(value, kind));
+  switch (key) {
+    case 'paper':
+      // A closed list: a misspelt name quietly leaves the theme's paper.
+      return PAPER_NAMES
+        .flatMap(name => (name.startsWith('slide')
+          ? [paperValue(name, 'landscape')]
+          : [paperValue(name, 'portrait'), paperValue(name, 'landscape')]))
+        .map(value => {
+          const item = new vscode.CompletionItem(value, vscode.CompletionItemKind.EnumMember);
+          const paper = paperOf({ paper: value })!;
+          item.detail = `${paper.width} × ${paper.height} mm`;
+          return item;
+        });
+    case 'contents': case 'figures': return values(['true', 'false']);
+    case 'output': return values(['[html, pdf]', '[html, pdf, pptx]', '[pdf]', '[html]', '[pptx]']);
+    case 'status': return values(['draft', 'review', 'approved']);
+    case 'updated': case 'date': return values([localDate(new Date())], vscode.CompletionItemKind.Value);
+    case 'theme': return values(await themesOf(document));
+    default: return [];
+  }
+}
+
+/** The repository's settings (`.docpresenter/settings.yml`), or undefined. */
+async function repositorySettings(document: vscode.TextDocument): Promise<unknown> {
+  const root = vscode.workspace.getWorkspaceFolder(document.uri)?.uri;
+  if (root === undefined) return undefined;
+  try {
+    return readSettings(new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, SETTINGS_FILE))));
+  } catch { return undefined; }
+}
+
+/** The team's themes: the folders under `.docpresenter/themes/`. */
+async function themesOf(document: vscode.TextDocument): Promise<string[]> {
+  const root = vscode.workspace.getWorkspaceFolder(document.uri)?.uri;
+  if (root === undefined) return [];
+  try {
+    const found = await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(root, '.docpresenter', 'themes'));
+    return found.filter(([, type]) => type === vscode.FileType.Directory).map(([name]) => name).sort();
+  } catch { return []; }
 }
 
 async function provideCompletionItems(
@@ -115,8 +186,8 @@ async function provideCompletionItems(
 ): Promise<vscode.CompletionItem[] | undefined> {
   const text = document.getText();
   const at = document.offsetAt(position);
-  const paper = paperChoices(document, position);
-  if (paper) return paper;
+  const front = await frontmatterChoices(document, text, at);
+  if (front) return front;
   const context = completionContext(text, at);
   if (!context) return undefined;
   const range = new vscode.Range(document.positionAt(context.from), position);

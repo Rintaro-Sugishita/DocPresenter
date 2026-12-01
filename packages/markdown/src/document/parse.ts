@@ -11,7 +11,8 @@ import type {
 /** Label prefixes decide the kind of the thing being referenced. */
 const LABEL = String.raw`(?:fig|tbl|sec|req|des|tst)-[A-Za-z0-9_-]+`;
 const REFERENCE = new RegExp(String.raw`@(?:([A-Za-z0-9][\w.-]*):)?(${LABEL})`, 'g');
-const HEADING = /^(#{1,6})\s+(.*?)(?:\s*\{#([A-Za-z0-9_-]+)\})?\s*$/;
+// `## 題 {#sec-x page="landscape"}`: a label, attributes, or both, in braces at the end.
+const HEADING = /^(#{1,6})\s+(.*?)(?:\s*\{\s*((?:#[A-Za-z0-9_-]+|[\w-]+\s*=\s*(?:"[^"]*"|[^\s"{}]+))(?:\s+(?:#[A-Za-z0-9_-]+|[\w-]+\s*=\s*(?:"[^"]*"|[^\s"{}]+)))*)\s*\})?\s*$/;
 const IMPORT = /^@import\s+"([^"]+)"\s*(?:\{(.*)\})?\s*$/;
 /** Also accepted on read, though never written back. */
 const IMAGE_IMPORT = /^!\[([^\]]*)\]\(([^)]+)\)\s*(?:\{(.*)\})?\s*$/;
@@ -98,11 +99,15 @@ export function parseDocument(source: string): DocumentFile {
     if (heading) {
       flushProse(i);
       const span = spanOfLines(i, i);
+      const attributes = parseAttributes(heading[3]);
+      const label = attributes.get('#');
+      attributes.delete('#');
       blocks.push({
         kind: 'heading',
         level: heading[1]!.length,
         text: heading[2]!.trim(),
-        label: heading[3],
+        label,
+        attributes,
         references: findReferences(heading[2]!, span.start),
         span,
       });

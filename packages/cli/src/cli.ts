@@ -6,7 +6,7 @@
 //   docpresenter format [<file|folder>...] [--write] [--check]
 //   docpresenter import <file.pptx|file.pdf>... [--write] [--into <review file>]
 //   docpresenter init   --title <title> [--name <name>] [--number <n> | --series <prefix>]
-//   docpresenter new doc <file> --title <title> [--number <n> | --series <prefix>]
+//   docpresenter new doc <file> --title <title> [--number <n> | --series <prefix>] [--template <name>]
 //   docpresenter new diagram <file> [--kind flow|swim|free|screen]
 //
 // See design/build-model.md §6. The .dgm files it is pointed at go through the
@@ -48,7 +48,7 @@ export const DOC_SPEC: ArgSpec = {
   flags: [...COMMON_FLAGS, 'flat', 'strict', 'write', 'check', 'no-review-notes', 'no-diagram-notes', 'raw', 'bundle', 'force', 'no-prune', 'no-bom'],
   options: [
     ...COMMON_OPTIONS, 'to', 'out', 'scale', 'background', 'chromium', 'font',
-    'diff-from', 'show-removed', 'into', 'title', 'name', 'number', 'series', 'kind', 'range',
+    'diff-from', 'show-removed', 'into', 'title', 'name', 'number', 'series', 'kind', 'range', 'template',
   ],
   short: { ...COMMON_SHORT, t: 'to', o: 'out' },
 };

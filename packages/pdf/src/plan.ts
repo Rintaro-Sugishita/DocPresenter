@@ -109,11 +109,13 @@ export interface AnchorItem extends Marked {
   readonly height: number;
 }
 
-/** A clickable area pointing at an `AnchorItem` elsewhere in the document. */
+/** A clickable area pointing at an `AnchorItem` elsewhere in the document, or at a web address. */
 export interface LinkItem extends Marked {
   readonly kind: 'link';
-  /** The `id` of the anchor it leads to. */
+  /** The `id` of the anchor it leads to; empty for a link out of the document. */
   readonly target: string;
+  /** The address a link out of the document opens (`https:`, `mailto:`). */
+  readonly uri?: string;
   readonly x: number;
   readonly y: number;
   readonly width: number;

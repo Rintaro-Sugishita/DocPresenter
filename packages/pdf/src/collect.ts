@@ -71,7 +71,11 @@ function walk(node: Element, at: Offset, items: Placed[], diagnostics: Phrase[])
     }
     const href = node.getAttribute('href');
     if (node instanceof HTMLAnchorElement && href !== null && href.startsWith('#') && href.length > 1) {
-      items.push({ item: { kind: 'link', target: href.slice(1), ...box }, top: box.y });
+      // A link written in Markdown names its heading as a browser escapes it:
+      // `[背景](#背景)` arrives as `#%E8%83%8C%E6%99%AF`.
+      items.push({ item: { kind: 'link', target: unescaped(href.slice(1)), ...box }, top: box.y });
+    } else if (node instanceof HTMLAnchorElement && href !== null && /^(https?:|mailto:)/i.test(href)) {
+      items.push({ item: { kind: 'link', target: '', uri: href, ...box }, top: box.y });
     }
     for (const item of background(node, at)) {
       items.push({ item, top: item.kind === 'fill' ? item.y : rectOf(node, at).y });
@@ -549,4 +553,9 @@ export function colourOf(value: string): string | undefined {
   const hex = parts.slice(0, 3)
     .map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
   return `#${hex}`;
+}
+
+/** A fragment as written in an `href`, its escapes undone; as it is, when they are not escapes. */
+function unescaped(fragment: string): string {
+  try { return decodeURIComponent(fragment); } catch { return fragment; }
 }

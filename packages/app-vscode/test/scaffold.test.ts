@@ -39,6 +39,7 @@ describe('作業場の初期化', () => {
       '.docpresenter/spec/dgm.md',
       '.docpresenter/spec/table.md',
       '.docpresenter/templates/document.md',
+      '.docpresenter/templates/minutes.md',
       '.docpresenter/templates/revision.md',
       '.docpresenter/themes/default/theme.css',
       '.gitignore',

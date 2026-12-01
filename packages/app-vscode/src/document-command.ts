@@ -9,7 +9,7 @@
 import * as vscode from 'vscode';
 import { documentNumberOf, firstNumber, numberSeries, suggestNumber } from '@docpresenter/markdown';
 import {
-  TEMPLATE_DOCUMENT, TEMPLATE_REVISION, documentFiles, documentPaths, nameProblem,
+  TEMPLATE_FOLDER, TEMPLATE_REVISION, documentFiles, documentPaths, documentTemplates, nameProblem,
 } from '@docpresenter/build';
 import { hostLocale, t } from './l10n.js';
 import { SheetEditorProvider } from './sheet-editor.js';
@@ -72,7 +72,29 @@ export async function newDocument(target?: vscode.Uri): Promise<void> {
     return;
   }
   const files = workspaceFiles(folder.uri);
-  const step = (n: number): string => t('vscode.newDoc.step', { step: n });
+  // The template first, when there is more than one to choose from: the
+  // repository's own in .docpresenter/templates/, and the shipped minutes.
+  const glossary = await files.exists('shared/glossary.table');
+  const found = new Map<string, string>();
+  try {
+    for (const [name, type] of await vscode.workspace.fs.readDirectory(files.at(TEMPLATE_FOLDER))) {
+      if (type !== vscode.FileType.File || !/\.md$/i.test(name)) continue;
+      const text = await files.read(`${TEMPLATE_FOLDER}${name}`);
+      if (text !== undefined) found.set(`${TEMPLATE_FOLDER}${name}`, text);
+    }
+  } catch { /* no templates of its own */ }
+  const templates = documentTemplates(hostLocale(), found, glossary);
+  const offset = templates.length > 1 ? 1 : 0;
+  const steps = 4 + offset;
+  const step = (n: number): string => t('vscode.newDoc.step', { step: n + offset, steps });
+  let template = templates[0]!;
+  if (templates.length > 1) {
+    const picked = await vscode.window.showQuickPick(
+      templates.map(one => ({ label: one.label, description: `${one.id}.md`, template: one })),
+      { title: t('vscode.newDoc.step', { step: 1, steps }), placeHolder: t('vscode.newDoc.template') });
+    if (!picked) return;
+    template = picked.template;
+  }
 
   const title = await vscode.window.showInputBox({
     title: step(1), prompt: t('vscode.init.title'),
@@ -103,10 +125,10 @@ export async function newDocument(target?: vscode.Uri): Promise<void> {
 
   const made = documentFiles({
     name, folder: place, title: title.trim(), number, today: localDate(new Date()), locale: hostLocale(),
-    glossary: await files.exists('shared/glossary.table'),
+    glossary,
   }, {
     // The team's own templates, set up with the folder and theirs to change.
-    document: await files.read(TEMPLATE_DOCUMENT), revision: await files.read(TEMPLATE_REVISION),
+    document: template.text, revision: await files.read(TEMPLATE_REVISION),
   });
   for (const file of made) {
     // Never over what is there: the name was checked, but a revision file may

@@ -203,7 +203,7 @@ describe('見出しの一覧', () => {
     const document = parseDocument(source);
     const headings = headingsOf(document, resolveDocument(document));
     expect(headings.map(h => `${h.level}:${h.number ?? '-'}:${h.text}:${h.id ?? '-'}`)).toEqual([
-      '1:-:題:-',
+      '1:-:題:題',
       '2:1:一:sec-one',
       '3:1.1:一の一:sec-one-one',
       '2:2:二:sec-two',

@@ -249,6 +249,19 @@ export const workspace = {
       if ([...held.keys(), ...written.keys()].some(one => one.startsWith(`${path}/`))) return { type: 2 };
       throw new Error(`no such file: ${path}`);
     },
+    /** What a folder holds, one level down: files, and the folders something is in. */
+    readDirectory: async (uri: Uri) => {
+      const path = relative(uri).replace(/\/$/, '');
+      const inside = new Map<string, number>();
+      for (const one of [...held.keys(), ...written.keys()]) {
+        if (!one.startsWith(`${path}/`)) continue;
+        const rest = one.slice(path.length + 1);
+        const [name, ...more] = rest.split('/');
+        inside.set(name!, more.length > 0 ? 2 : 1);
+      }
+      if (inside.size === 0) throw new Error(`no such folder: ${path}`);
+      return [...inside];
+    },
     delete: async (uri: Uri, options: { useTrash?: boolean } = {}) => {
       const path = relative(uri);
       if (!held.has(path) && !written.has(path)) throw new Error(`no such file: ${path}`);
@@ -356,11 +369,13 @@ export const window = {
 
 export const commands = {
   registerCommand: () => ({ dispose: () => undefined }),
+  registerTextEditorCommand: () => ({ dispose: () => undefined }),
   executeCommand: async () => undefined,
 };
 
 /** How a quick pick's items are told apart: a separator, or something to pick. */
 export const QuickPickItemKind = { Separator: -1, Default: 0 } as const;
+export const FileType = { File: 1, Directory: 2 } as const;
 
 export const Disposable = { from: () => ({ dispose: () => undefined }) };
 

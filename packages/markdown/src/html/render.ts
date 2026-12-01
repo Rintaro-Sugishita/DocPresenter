@@ -8,7 +8,8 @@ import {
 import { describe } from '../numbering/resolve.js';
 import { parseTable } from '../table/parse.js';
 import { importedHeadingOf, sheetsOf } from '../document/sheets.js';
-import type { Block, DocumentFile, Import } from '../document/model.js';
+import type { Block, DocumentFile, Heading, Import } from '../document/model.js';
+import { headingIdsOf, pagesOf, type PageTurn } from '../document/headings.js';
 import type { NumberedElement, ResolvedDocument } from '../numbering/model.js';
 import { markdown, mermaidFigure, viewOf, type RenderEnv } from './markdown.js';
 import { joinPath } from './path.js';
@@ -80,10 +81,14 @@ export function renderDocument(
   // sections, not an element inside one, so the page breaks where the author
   // saw it break while writing.
   const split = sheetsOf(document, resolved);
+  // Every heading an anchor, so a link to it lands — labelled or not.
+  const headingIds = headingIdsOf(document);
+  // The parts a heading turns the paper for (`{page="landscape"}`).
+  const pages = pagesOf(document);
   const gone = removedPlacer(split.flatMap(sheet => sheet.blocks), options);
   const sheets = split.map(sheet => {
     const rendered = sheet.blocks
-      .map(block => gone(block, piece => renderBlock(piece, elementByBlock, resolved, options)));
+      .map(block => gone(block, piece => renderBlock(piece, elementByBlock, resolved, options, headingIds, pages.get(block))));
     // A sheet with no heading of its own is named by the document it takes in.
     const borrowed = importedHeadingOf(sheet.blocks, path => options.loader.read(path));
     const title = borrowed ? borrowed.heading.text : sheet.title;
@@ -195,12 +200,18 @@ function renderBlock(
   elementByBlock: ReadonlyMap<unknown, NumberedElement>,
   resolved: ResolvedDocument,
   options: RenderOptions,
+  headingIds?: ReadonlyMap<Heading, string>,
+  turned?: PageTurn,
 ): string {
-  const span = spanAttr(block);
+  // The paper the heading above asked for travels with every block under it,
+  // so the PDF prints them on it; a figure's own `{page=…}` comes first.
+  const page = turned === undefined ? '' : ` data-page="${turned}"`;
+  const span = spanAttr(block) + (block.kind === 'import' ? '' : page);
   switch (block.kind) {
     case 'heading': {
       const number = elementByBlock.get(block)?.number;
-      const label = block.label ? ` id="${escapeAttr(block.label)}"` : '';
+      const anchor = headingIds?.get(block) ?? block.label;
+      const label = anchor ? ` id="${escapeAttr(anchor)}"` : '';
       const prefix = number ? `<span class="dp-number">${number}</span> ` : '';
       const changed = markClass(markOf(options.marks, block.doc, block.span));
       const marked = changed ? ` class="${changed.trim()}"` : '';
@@ -211,7 +222,7 @@ function renderBlock(
       return `<div class="dp-prose${markClass(markOf(options.marks, block.doc, block.span))}"${span}>`
         + `${markdown.render(filled(substitute(block.text, block.span.start, resolved), options.variables), proseEnv(block, resolved.locale))}</div>`;
     case 'import':
-      return renderImport(block, elementByBlock.get(block), options);
+      return renderImport(block, elementByBlock.get(block), options, turned);
     case 'separator':
       // Sheets are built from the separators, so one never reaches here.
       return '';
@@ -219,7 +230,7 @@ function renderBlock(
 }
 
 function renderImport(
-  block: Import, element: NumberedElement | undefined, options: RenderOptions,
+  block: Import, element: NumberedElement | undefined, options: RenderOptions, turned?: PageTurn,
 ): string {
   const { path, label, attributes } = block;
   const id = label ? ` id="${escapeAttr(label)}"` : '';
@@ -239,7 +250,7 @@ function renderImport(
 
   // `{page="landscape"}` travels to the output as an attribute: the PDF turns
   // that page over, and the screen ignores it.
-  const paper = attributes.get('page');
+  const paper = attributes.get('page') ?? turned;
   const page = paper === undefined ? '' : ` data-page="${escapeAttr(paper)}"`;
   // Where the figure sits is the author's instruction, not the theme's taste,
   // so it travels with the document; how that instruction looks is the theme's.

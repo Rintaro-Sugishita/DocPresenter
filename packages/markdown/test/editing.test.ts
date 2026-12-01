@@ -1,7 +1,7 @@
 // Writing Markdown by hand: lists that carry on and move, and what to offer.
 
 import { describe, expect, it } from 'vitest';
-import { completionContext, enterInList, indentListItems, labelCandidates, type TextChange } from '../src/index.js';
+import { completionContext, enterInList, frontmatterContext, indentListItems, labelCandidates, type TextChange } from '../src/index.js';
 
 /** The text after a change, with `|` where the cursor lands. */
 function applied(text: string, change: TextChange | undefined): string | undefined {
@@ -109,5 +109,22 @@ describe('補完するもの', () => {
       ['sec-top', 'section'], ['fig-a', 'figure'], ['sec-shared', 'section'],
     ]));
     expect(found.find(one => one.label === 'fig-a')).toMatchObject({ number: '1', caption: '図 A' });
+  });
+});
+
+describe('frontmatter の中の位置', () => {
+  const at = (text: string) => frontmatterContext(text.replace('|', ''), text.indexOf('|'));
+  it('行頭はキー、ほかの行のキーを present に持つ', () => {
+    expect(at('---\ntitle: T\nve|\nauthor: A\n---\n')).toEqual({ kind: 'key', from: 13, to: 15, typed: 've', present: ['title', 'author'] });
+    expect(at('---\nti|tle\n---\n')).toMatchObject({ kind: 'key', from: 4, to: 9 });
+  });
+  it('コロンのあとは値', () => {
+    expect(at('---\npaper: A|\n---\n')).toEqual({ kind: 'value', key: 'paper', from: 11, typed: 'A' });
+  });
+  it('閉じた先や、字下げした行、値の書かれた行の頭では何もしない', () => {
+    expect(at('---\ntitle: T\n---\n|')).toBeUndefined();
+    expect(at('---\nlist:\n  |\n---\n')).toBeUndefined();
+    expect(at('---\n|title: T\n---\n')).toBeUndefined();
+    expect(at('# T\n|')).toBeUndefined();
   });
 });

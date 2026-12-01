@@ -54,11 +54,63 @@ export function documentFiles(
   const values: TemplateValues = {
     title: answers.title, number: answers.number ?? '', name: where.base, today: answers.today, root: where.root,
   };
-  const document = renderTemplate(templates?.document ?? shipped.document, values);
-  return [
-    { path: where.document, text: answers.number ? ensureNumber(document, answers.number) : document },
-    { path: where.revision, text: renderTemplate(templates?.revision ?? shipped.revision, values) },
-  ];
+  const document = withoutTemplateName(renderTemplate(templates?.document ?? shipped.document, values));
+  const files = [{ path: where.document, text: answers.number ? ensureNumber(document, answers.number) : document }];
+  // A revision history only for a document that takes one in: minutes do not.
+  if (document.includes(`${where.base}/revision.md`)) {
+    files.push({ path: where.revision, text: renderTemplate(templates?.revision ?? shipped.revision, values) });
+  }
+  return files;
+}
+
+/** Where the repository keeps the templates a new document can be made from. */
+export const TEMPLATE_FOLDER = '.docpresenter/templates/';
+
+/** A template a new document can be made from, and what it is called when it is offered. */
+export interface DocumentTemplate {
+  /** Its file name without `.md`: `document`, `minutes`. */
+  readonly id: string;
+  /** What it is called: its `template:` line, or a name for the shipped ones. */
+  readonly label: string;
+  readonly text: string;
+}
+
+/**
+ * The templates a new document can be made from: the repository's own — every
+ * `.md` in `.docpresenter/templates/` but the revision history — and the
+ * shipped ones it has none of the same name for. The usual document first.
+ */
+export function documentTemplates(
+  locale: Locale, files: ReadonlyMap<string, string>, glossary = true,
+): DocumentTemplate[] {
+  const shipped = defaultTemplates(locale, glossary);
+  const words = WORDS[locale];
+  const found = new Map<string, string>([['document', shipped.document], ['minutes', shipped.minutes]]);
+  for (const [path, text] of files) {
+    if (!path.startsWith(TEMPLATE_FOLDER) || !/\.md$/i.test(path)) continue;
+    const id = path.slice(TEMPLATE_FOLDER.length, -3);
+    if (id.includes('/') || id === 'revision') continue;
+    found.set(id, text);
+  }
+  const named: Record<string, string> = { document: words.templateDocument, minutes: words.templateMinutes };
+  return [...found].map(([id, text]) => ({ id, label: templateNameOf(text) ?? named[id] ?? id, text }))
+    .sort((a, b) => (a.id === 'document' ? -1 : b.id === 'document' ? 1 : 0));
+}
+
+const TEMPLATE_LINE = /^template:[ \t]*(.*?)[ \t]*$/m;
+
+/** The name a template gives itself in its front matter (`template: 議事録`). */
+export function templateNameOf(text: string): string | undefined {
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
+  const found = front === undefined ? undefined : TEMPLATE_LINE.exec(front)?.[1];
+  return found ? found.replace(/^["']|["']$/g, '') : undefined;
+}
+
+/** A document made from a template, without the line that named the template. */
+function withoutTemplateName(text: string): string {
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!front || !TEMPLATE_LINE.test(front[1]!)) return text;
+  return text.replace(/^(---\r?\n[\s\S]*?)^template:.*\r?\n/m, '$1');
 }
 
 /**
@@ -82,15 +134,18 @@ export function documentPaths(folder: string | undefined, name: string): {
 /** Where a repository keeps its own templates and theme, set up with the folder. */
 export const TEMPLATE_DOCUMENT = '.docpresenter/templates/document.md';
 export const TEMPLATE_REVISION = '.docpresenter/templates/revision.md';
+export const TEMPLATE_MINUTES = '.docpresenter/templates/minutes.md';
 export const TEAM_THEME = '.docpresenter/themes/default/theme.css';
 /** Where a repository names its own icons (the diagram package reads it). */
 export const ICONS_PATH = '.docpresenter/icons.yml';
 
-/** The two templates a new document is made from. */
+/** The templates a new document is made from. */
 export interface DocumentTemplates {
   /** The document. `{{name}}` is its file name, so it can take in its revision history. */
   readonly document: string;
   readonly revision: string;
+  /** Minutes of a meeting: when, where, who, what was decided, what is to be done. */
+  readonly minutes: string;
 }
 
 /**
@@ -113,7 +168,11 @@ export function defaultTemplates(locale: Locale = DEFAULT_LOCALE, glossary = tru
   const unmark = (text: string): string => text
     .replaceAll(marks.title, '{{title}}').replaceAll(marks.number, '{{number}}')
     .replaceAll(marks.name, '{{name}}').replaceAll(marks.today, '{{today}}').replaceAll(marks.root, '{{root}}');
-  return { document: unmark(firstDocument(marks, words, glossary)), revision: unmark(revision(marks, words)) };
+  return {
+    document: unmark(firstDocument(marks, words, glossary)),
+    revision: unmark(revision(marks, words)),
+    minutes: unmark(minutes(marks, words)),
+  };
 }
 
 /**
@@ -217,12 +276,12 @@ export function planScaffold(
   const templates = defaultTemplates(answers.locale ?? DEFAULT_LOCALE, answers.glossary !== false);
   create(TEMPLATE_DOCUMENT, templates.document);
   create(TEMPLATE_REVISION, templates.revision);
+  create(TEMPLATE_MINUTES, templates.minutes);
   if (shipped.theme !== undefined) create(TEAM_THEME, shipped.theme);
-  const [first, history] = documentFiles(answers, {
+  const made = documentFiles(answers, {
     document: existing(TEMPLATE_DOCUMENT), revision: existing(TEMPLATE_REVISION),
   });
-  create(first!.path, first!.text);
-  create(history!.path, history!.text);
+  for (const file of made) create(file.path, file.text);
   create('docs/assets/.gitkeep', '');
   create('shared/glossary.table', glossary(words));
   refresh('.docpresenter/guide.md', shipped.guide);
@@ -277,6 +336,12 @@ interface Words {
   readonly glossaryHead: readonly [string, string];
   readonly glossaryRow: readonly [string, string];
   readonly agent: readonly string[];
+  readonly templateDocument: string;
+  readonly templateMinutes: string;
+  readonly minutes: Readonly<Record<
+    'template' | 'item' | 'content' | 'when' | 'where' | 'attendees' | 'absent' | 'recorder' | 'agenda'
+    | 'agendaItem' | 'decisions' | 'decisionItem' | 'discussion' | 'discussionText' | 'actions' | 'task'
+    | 'owner' | 'due' | 'next', string>>;
 }
 
 const WORDS: Readonly<Record<Locale, Words>> = {
@@ -307,6 +372,14 @@ const WORDS: Readonly<Record<Locale, Words>> = {
       '設計書を書く・直す前に、必ず [.docpresenter/guide.md](.docpresenter/guide.md) を読み、その規則に従うこと。',
       '図（`.dgm`）と表（`.table`）の形式の詳細は `.docpresenter/spec/` にある。',
     ],
+    templateDocument: '設計書（標準）',
+    templateMinutes: '議事録',
+    minutes: {
+      template: '議事録', item: '項目', content: '内容', when: '日時', where: '場所', attendees: '出席者',
+      absent: '欠席者', recorder: '記録者', agenda: '議題', agendaItem: '〈議題〉', decisions: '決定事項',
+      decisionItem: '〈決まったこと〉', discussion: '議事内容', discussionText: '〈話し合われたこと〉',
+      actions: '宿題（アクションアイテム）', task: '内容', owner: '担当', due: '期限', next: '次回予定',
+    },
   },
   en: {
     gitignore: '# DocPresenter output',
@@ -335,8 +408,74 @@ const WORDS: Readonly<Record<Locale, Words>> = {
       'Before writing or changing one, read [.docpresenter/guide.md](.docpresenter/guide.md) and follow its rules.',
       'The `.dgm` (diagram) and `.table` (table) formats are specified in `.docpresenter/spec/`.',
     ],
+    templateDocument: 'Design document (standard)',
+    templateMinutes: 'Minutes',
+    minutes: {
+      template: 'Minutes', item: 'Item', content: 'Details', when: 'Date', where: 'Place', attendees: 'Attendees',
+      absent: 'Absent', recorder: 'Minutes by', agenda: 'Agenda', agendaItem: '〈Topic〉', decisions: 'Decisions',
+      decisionItem: '〈What was decided〉', discussion: 'Discussion', discussionText: '〈What was discussed〉',
+      actions: 'Action items', task: 'Task', owner: 'Owner', due: 'Due', next: 'Next meeting',
+    },
   },
 };
+
+/**
+ * Minutes of a meeting: the meeting's particulars in a table, then the agenda,
+ * what was decided, what was said, and what is to be done by whom and when.
+ * No revision history: minutes are not revised, they are followed by the next.
+ */
+function minutes(answers: TemplateValues, words: Words): string {
+  const m = words.minutes;
+  return [
+    '---',
+    `template: ${m.template}`,
+    `document: ${yamlText(answers.number)}`,
+    `title: ${yamlText(answers.title)}`,
+    `date: ${answers.today}`,
+    'author: ""',
+    'theme: default',
+    'output: [html, pdf]',
+    // Minutes are read from the top: no table of contents, however many headings.
+    'contents: false',
+    '---',
+    '',
+    `# ${answers.title}`,
+    '',
+    `| ${m.item} | ${m.content} |`,
+    '| ---- | ---- |',
+    `| ${m.when} | ${answers.today} 00:00–00:00 |`,
+    `| ${m.where} |  |`,
+    `| ${m.attendees} |  |`,
+    `| ${m.absent} |  |`,
+    `| ${m.recorder} |  |`,
+    '',
+    `## ${m.agenda}`,
+    '',
+    `1. ${m.agendaItem}`,
+    '',
+    `## ${m.decisions}`,
+    '',
+    `- ${m.decisionItem}`,
+    '',
+    `## ${m.discussion}`,
+    '',
+    `### ${m.agendaItem}`,
+    '',
+    m.discussionText,
+    '',
+    `## ${m.actions}`,
+    '',
+    `| No. | ${m.task} | ${m.owner} | ${m.due} |`,
+    '| ---- | ---- | ---- | ---- |',
+    '| 1 |  |  |  |',
+    '',
+    `## ${m.next}`,
+    '',
+    `- ${m.when}: `,
+    `- ${m.where}: `,
+    '',
+  ].join('\n');
+}
 
 function firstDocument(answers: TemplateValues, words: Words, withGlossary: boolean): string {
   return [
@@ -349,6 +488,8 @@ function firstDocument(answers: TemplateValues, words: Words, withGlossary: bool
     `updated: ${answers.today}`,
     'theme: default',
     'output: [html, pdf]',
+    // A table of contents at the front, however few the sections; `false` leaves it out.
+    'contents: true',
     '---',
     '',
     `# ${answers.title}`,

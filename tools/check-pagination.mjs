@@ -96,3 +96,25 @@ check('縦向きでも行は落ちない', lostInPortrait.length === 0, lostInPo
 check('縦向きでも見出し行は繰り返す',
   plain.filter(page => CODES.some(code => page.text.includes(code)))
     .every(page => page.text.includes('発生条件')));
+
+// --- 見出しで向きを変えたとき（その節の本文ごと横向き）----------------------
+const COPY_HEADING = 'out/pagination-heading';
+rmSync(COPY_HEADING, { recursive: true, force: true });
+cpSync('sample', COPY_HEADING, { recursive: true });
+const headed = `${COPY_HEADING}/docs/auth-design.md`;
+writeFileSync(headed, readFileSync(headed, 'utf8')
+  .replace(' page="landscape"', '')
+  .replace('## エラーコード {#sec-errors}', '## エラーコード {#sec-errors page="landscape"}')
+  .replace('output: [html, pdf]', 'output: [pdf]'));
+execFileSync('node', ['tools/build.mjs', '--lang', 'ja', '--in', COPY_HEADING, '--out', 'out/pagination-heading-out'],
+  { encoding: 'utf8' });
+const byHeading = await pagesOf('out/pagination-heading-out/docs/auth-design.pdf');
+const turnedByHeading = byHeading.filter(page => page.width > page.height);
+check('見出しに付けると、その節が横向きのページに載る',
+  turnedByHeading.length >= 1 && turnedByHeading[0].text.includes('エラーコード')
+    && turnedByHeading[0].text.includes('ログイン機能が返すエラー'),
+  `横 ${turnedByHeading.length} ページ`);
+check('節の表も横向きのページに載る',
+  CODES.every(code => turnedByHeading.some(page => page.text.includes(code))));
+check('節の前は縦のまま',
+  byHeading.filter(page => page.text.includes('画面部品')).every(page => page.width <= page.height));

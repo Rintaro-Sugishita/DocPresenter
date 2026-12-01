@@ -52,3 +52,30 @@ function keyOf(part: string): string | undefined {
   const at = part.indexOf('=');
   return (at < 0 ? part : part.slice(0, at)).trim();
 }
+
+/** `## 題 {#sec-x page="landscape"}`: the heading, and the braces at its end when they hold attributes. */
+const HEADING_LINE = /^(#{1,6}\s+.*?)(?:\s*\{\s*((?:#[A-Za-z0-9_-]+|[\w-]+\s*=\s*(?:"[^"]*"|[^\s"{}]+))(?:\s+(?:#[A-Za-z0-9_-]+|[\w-]+\s*=\s*(?:"[^"]*"|[^\s"{}]+)))*)\s*\})?\s*$/;
+
+/**
+ * Sets an attribute on a heading line, or removes it when `value` is
+ * undefined, keeping its label and its other attributes as written. Braces
+ * left empty go. Returns the line unchanged when it is not a heading.
+ */
+export function setHeadingAttribute(line: string, name: string, value: string | undefined): string {
+  const found = HEADING_LINE.exec(line.trimEnd());
+  if (!found) return line;
+  const rest = parts(found[2] ?? '').filter(part => keyOf(part) !== name);
+  if (value !== undefined) rest.push(`${name}="${value.replace(/"/g, '')}"`);
+  return rest.length === 0 ? found[1]! : `${found[1]} {${rest.join(' ')}}`;
+}
+
+/** What a heading line says for one attribute, or undefined. */
+export function headingAttribute(line: string, name: string): string | undefined {
+  const found = HEADING_LINE.exec(line.trimEnd());
+  for (const part of parts(found?.[2] ?? '')) {
+    if (keyOf(part) !== name) continue;
+    const at = part.indexOf('=');
+    return at < 0 ? 'true' : part.slice(at + 1).trim().replace(/^"|"$/g, '');
+  }
+  return undefined;
+}

@@ -50,6 +50,7 @@ export const DOC_MESSAGES = defineMessages({
   'doc.init.doneNoDocument': '作業場を用意しました（作成 {made} 件、更新 {updated} 件、追記 {appended} 件、そのまま {kept} 件）。文書はもうあるので、最初の文書は作っていません（--name で作れます）',
   'doc.new.what': 'new のあとに doc か diagram を指定してください',
   'doc.new.made': '{path} を作りました（文書番号 {number}）',
+  'doc.new.noTemplate': 'ひな形 {name} がありません（あるのは {known}）',
   'doc.help': `docpresenter — 設計書を書き出す・確かめる・整形する・取り込む
 
 使い方:
@@ -58,7 +59,7 @@ export const DOC_MESSAGES = defineMessages({
   docpresenter format [<ファイル|フォルダ>...] [--write] [--check]
   docpresenter import <file.pptx|file.pdf>... [--write] [--into <reviews/x.review.yml>]
   docpresenter init   --title <題名> [--name <名前>] [--number <番号> | --series <接頭辞>]
-  docpresenter new doc <ファイル> --title <題名> [--number <番号> | --series <接頭辞>]
+  docpresenter new doc <ファイル> --title <題名> [--number <番号> | --series <接頭辞>] [--template <ひな形>]
   docpresenter new diagram <ファイル> [--kind flow|swim|free|screen]
 
   ファイルとフォルダはいくつでも指定できます。何も指定しなければ作業場全体です。
@@ -96,7 +97,7 @@ init:                    作業場を用意する（VS Code の「作業場を�
       --title <題名>     最初の文書の題名（最初の文書を作るときは必須）
       --name <名前>      最初の文書のファイル名。docs/ に置く（既定 design）。文書がもうある作業場では、
                          これを指定したときだけ最初の文書を作る
-new doc:                 文書と改訂履歴をテンプレートから作る（.docpresenter/templates/ があればそれを使う）
+new doc:                 文書と改訂履歴をテンプレートから作る（.docpresenter/templates/ があればそれを使う。--template minutes で議事録）
       --title <題名>     題名（必須）
       --number <番号>    文書番号。使われていれば断る
       --series <接頭辞>  その系列の次の番号を採る（新しい系列なら 001）。どちらも無ければ一番多い系列の次
@@ -160,6 +161,7 @@ new diagram:
   'doc.init.doneNoDocument': 'The workspace is set up ({made} made, {updated} updated, {appended} added to, {kept} kept). It has documents already, so no first document was made (--name makes one)',
   'doc.new.what': 'After new, say doc or diagram',
   'doc.new.made': 'Made {path} (number {number})',
+  'doc.new.noTemplate': 'There is no template {name} (there are {known})',
   'doc.help': `docpresenter — export, check, format and import design documents
 
 Usage:
@@ -168,7 +170,7 @@ Usage:
   docpresenter format [<file|folder>...] [--write] [--check]
   docpresenter import <file.pptx|file.pdf>... [--write] [--into <reviews/x.review.yml>]
   docpresenter init   --title <title> [--name <name>] [--number <n> | --series <prefix>]
-  docpresenter new doc <file> --title <title> [--number <n> | --series <prefix>]
+  docpresenter new doc <file> --title <title> [--number <n> | --series <prefix>] [--template <name>]
   docpresenter new diagram <file> [--kind flow|swim|free|screen]
 
   Name any number of files and folders. Nothing named means the whole workspace.
@@ -207,7 +209,7 @@ init:                    Set the workspace up (as VS Code's "Set Up This Folder"
       --title <title>    The first document's title (required when one is made)
       --name <name>      The first document's file name, in docs/ (design when absent). In a workspace
                          that has documents already, a first document is made only when this is given
-new doc:                 A document and its revision history from the templates (.docpresenter/templates/ when there)
+new doc:                 A document and its revision history from the templates (.docpresenter/templates/ when there; --template minutes for minutes)
       --title <title>    Its title (required)
       --number <n>       Its number; refused when taken
       --series <prefix>  The next number of that series (001 for a new one). Without either, the next of the largest series
