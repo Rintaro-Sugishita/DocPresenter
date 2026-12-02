@@ -57,7 +57,7 @@ export type ToView =
     readonly files: Readonly<Record<string, string>>;
     /** Pictures, by workspace path, as URLs the WebView may load. */
     readonly images: Readonly<Record<string, string>>;
-    /** Workbooks a document may take a sheet of, by workspace path, base64. */
+    /** The workbooks the document takes a sheet of, by workspace path, base64 (any other is asked for with `want`). */
     readonly workbooks?: Readonly<Record<string, string>>;
     readonly commitKey: CommitKey;
     /** VS Code's display language, so the editor speaks the same one as the host. */
@@ -173,9 +173,9 @@ export type FromView =
   /** A workbook a sheet is imported from, opened in whatever opens it. */
   | { readonly kind: 'open-external'; readonly path: string }
   /**
-   * A document (`.md`) the view needs and was not given: one an `@import`
-   * written since it opened takes in. The host answers with a `file`, or
-   * nothing when there is no such file.
+   * A document (`.md`) or a workbook (`.xlsx`) the view needs and was not
+   * given: one an `@import` written since it opened takes in. The host
+   * answers with a `file` or a `workbook`, or nothing when there is no such file.
    */
   | { readonly kind: 'want'; readonly path: string }
   /** A link out of the document clicked in the view: a web address, or a path from the document. */

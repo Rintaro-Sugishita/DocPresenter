@@ -7,9 +7,13 @@
 // names. So only those are read: the document's own `@import "….md"`, and
 // theirs in turn, as `expandDocument` follows them.
 //
+// Workbooks the same: a sheet is taken in as `@import "見積.xlsx#内訳"`, and
+// only the workbooks so named are read — not every `.xlsx` of the project.
+//
 // The screen asks for any other it finds it needs later (protocol.ts `want`).
 
-import { expandDocument, parseDocument } from '@docpresenter/markdown';
+import { isAddress, joinPath, expandDocument, parseDocument } from '@docpresenter/markdown';
+import { isWorkbookPath, splitWorkbookPath } from '@docpresenter/xlsx';
 
 /** How many rounds of reading a chain of imports may take; deeper than any real one. */
 const ROUNDS = 32;
@@ -46,6 +50,23 @@ export async function importedDocuments(
     }));
   }
   return found;
+}
+
+/**
+ * The workbooks the documents take a sheet of, by workspace path: `documents`
+ * holds each document's text by its workspace path, the one opened among them.
+ */
+export function importedWorkbooks(documents: ReadonlyMap<string, string>): Set<string> {
+  const books = new Set<string>();
+  for (const [path, text] of documents) {
+    let blocks;
+    try { blocks = parseDocument(text).blocks; } catch { continue; }
+    for (const block of blocks) {
+      if (block.kind !== 'import' || isAddress(block.path) || !isWorkbookPath(block.path)) continue;
+      books.add(splitWorkbookPath(joinPath(path, block.path)).file);
+    }
+  }
+  return books;
 }
 
 /** Runs `work` over every item, at most `width` at once, keeping the order of the results. */
