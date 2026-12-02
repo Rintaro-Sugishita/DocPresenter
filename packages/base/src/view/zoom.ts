@@ -117,6 +117,16 @@ export function attachZoom(
     return size && shown > 0 ? shown / size.width : 1;
   }
 
+  /**
+   * Writes the scale on its button. A fitted drawing's scale is only known by
+   * measuring it, which makes the browser lay the page out there and then;
+   * done for every figure while a page is built, that is one whole layout per
+   * figure. So a fitted reading waits until the bar is about to be seen.
+   */
+  function showReading(): void {
+    reading.textContent = `${Math.round(current() * 100)}%`;
+  }
+
   function apply(): void {
     const svg = drawing();
     const size = svg && naturalSize(svg);
@@ -133,9 +143,15 @@ export function attachZoom(
         svg.style.maxWidth = 'none';
       }
     }
-    reading.textContent = `${Math.round(current() * 100)}%`;
+    // A set scale needs no measuring; a fitted one is read when the bar shows.
+    if (scale !== undefined) showReading();
+    else reading.textContent = '';
     fit.setAttribute('aria-pressed', String(scale === undefined));
   }
+
+  // The bar is hidden until the pointer or the focus comes to the figure:
+  // that is when a fitted drawing's scale is measured and shown.
+  const onShow = (): void => { if (scale === undefined) showReading(); };
 
   function set(next: number | undefined, around?: { x: number; y: number }): void {
     const before = current();
@@ -202,6 +218,8 @@ export function attachZoom(
   };
 
   host.addEventListener('wheel', onWheel, { passive: false });
+  host.addEventListener('pointerenter', onShow);
+  host.addEventListener('focusin', onShow);
   frame.addEventListener('pointerdown', onDown, { capture: true });
   owner.addEventListener('pointermove', onMove);
   owner.addEventListener('pointerup', onUp);
@@ -216,6 +234,8 @@ export function attachZoom(
     apply,
     destroy() {
       host.removeEventListener('wheel', onWheel);
+      host.removeEventListener('pointerenter', onShow);
+      host.removeEventListener('focusin', onShow);
       frame.removeEventListener('pointerdown', onDown, { capture: true });
       owner.removeEventListener('pointermove', onMove);
       owner.removeEventListener('pointerup', onUp);

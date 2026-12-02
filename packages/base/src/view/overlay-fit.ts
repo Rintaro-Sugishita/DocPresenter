@@ -18,9 +18,20 @@ export const OVERLAY_FIT_CLASS = 'dp-overlay-fit';
 
 const fitted = new WeakSet<HTMLElement>();
 
+export interface FitOptions {
+  /**
+   * Leave the first measuring to the browser's next layout instead of doing
+   * it now. A screen built with many overlays would otherwise lay the whole
+   * page out once for each of them (every measure reads a width just after
+   * the one before wrote a scale); deferred, they are all read in one layout.
+   * A caller that measures the page straight after (a PDF) needs it now.
+   */
+  readonly defer?: boolean;
+}
+
 /** Fits every overlay under `root`. Calling it again leaves those already fitted alone. */
-export function fitOverlays(root: ParentNode): void {
-  for (const stage of root.querySelectorAll<HTMLElement>('.dp-overlay')) fitOverlay(stage);
+export function fitOverlays(root: ParentNode, options: FitOptions = {}): void {
+  for (const stage of root.querySelectorAll<HTMLElement>('.dp-overlay')) fitOverlay(stage, options);
 }
 
 /**
@@ -28,26 +39,34 @@ export function fitOverlays(root: ParentNode): void {
  * the image loads and whenever its width changes (a resize, a rotated phone, a
  * pane opened beside it).
  */
-export function fitOverlay(stage: HTMLElement): void {
+export function fitOverlay(stage: HTMLElement, options: FitOptions = {}): void {
   if (fitted.has(stage)) return;
   const image = stage.querySelector<HTMLImageElement>(':scope > .dp-overlay-image');
   if (!image) return;
   fitted.add(stage);
 
-  const measure = (): void => {
+  const put = (shown: number): void => {
     const natural = image.naturalWidth;
-    // The laid-out width, not the box on screen: a transform around the page
-    // (a zoomed preview) scales the callouts together with the image already.
-    const shown = Number.parseFloat(stage.ownerDocument.defaultView?.getComputedStyle(image).width ?? '');
     // Not loaded, or not laid out (a hidden sheet): keep the last scale.
     if (!(natural > 0) || !(shown > 0)) return;
     stage.style.setProperty(OVERLAY_SCALE, String(shown / natural));
   };
+  // The laid-out width, not the box on screen: a transform around the page
+  // (a zoomed preview) scales the callouts together with the image already.
+  const measure = (): void => put(Number.parseFloat(stage.ownerDocument.defaultView?.getComputedStyle(image).width ?? ''));
   image.addEventListener('load', measure);
   stage.classList.add(OVERLAY_FIT_CLASS);
-  if (image.complete) measure();
   const Observer = stage.ownerDocument.defaultView?.ResizeObserver;
-  if (Observer) new Observer(measure).observe(image);
+  // The observer is told the image's first size after the next layout, with
+  // the width already measured: nothing has to be laid out again to read it.
+  if (image.complete && !(options.defer && Observer)) measure();
+  if (Observer) {
+    new Observer(entries => {
+      const width = entries[entries.length - 1]?.contentRect.width;
+      if (width === undefined) measure();
+      else put(width);
+    }).observe(image);
+  }
 }
 
 /** The scale an overlay is shown at: screen pixels per image pixel. */
