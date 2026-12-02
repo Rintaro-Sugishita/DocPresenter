@@ -49,7 +49,11 @@ export type ToView =
     /** The document being edited, as the workspace sees it. */
     readonly path: string;
     readonly source: string;
-    /** Every text file the document could refer to, by workspace path. */
+    /**
+     * The text files the document could refer to, by workspace path: every
+     * drawing, table and Mermaid file, and of the other documents only those
+     * it takes in (any other is asked for with `want`).
+     */
     readonly files: Readonly<Record<string, string>>;
     /** Pictures, by workspace path, as URLs the WebView may load. */
     readonly images: Readonly<Record<string, string>>;
@@ -168,6 +172,12 @@ export type FromView =
   | { readonly kind: 'open-in-excel'; readonly path: string }
   /** A workbook a sheet is imported from, opened in whatever opens it. */
   | { readonly kind: 'open-external'; readonly path: string }
+  /**
+   * A document (`.md`) the view needs and was not given: one an `@import`
+   * written since it opened takes in. The host answers with a `file`, or
+   * nothing when there is no such file.
+   */
+  | { readonly kind: 'want'; readonly path: string }
   /** A link out of the document clicked in the view: a web address, or a path from the document. */
   | { readonly kind: 'open-link'; readonly href: string }
   /** A file the document uses (a drawing, a table), opened as text beside it. */

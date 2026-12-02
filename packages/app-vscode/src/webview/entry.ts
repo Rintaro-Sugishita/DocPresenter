@@ -57,9 +57,24 @@ const here = (written: string): string => inWorkspace(documentPath, written);
 
 /** Workbooks a sheet can be imported from, by workspace path. */
 let workbooks: Record<string, Uint8Array> = {};
+/**
+ * Documents asked of the host since the screen opened. The host sends only
+ * those the document takes in; one taken in later (an `@import` just
+ * written) is asked for once, and arrives as a `file`.
+ */
+let wanted = new Set<string>();
 /** Reads a file of the workspace; a workbook's sheet comes back as the text of a table. */
-const reader = (): ((path: string) => string | undefined) =>
-  withWorkbooks(path => files[path], path => workbooks[path.replace(/#.*$/, '')]);
+const reader = (): ((path: string) => string | undefined) => {
+  const read = withWorkbooks(path => files[path], path => workbooks[path.replace(/#.*$/, '')]);
+  return path => {
+    const text = read(path);
+    if (text === undefined && /\.md$/i.test(path) && !wanted.has(path)) {
+      wanted.add(path);
+      send({ kind: 'want', path });
+    }
+    return text;
+  };
+};
 let readFile = reader();
 const bytesOf = (base64: string): Uint8Array => Uint8Array.from(atob(base64), char => char.charCodeAt(0));
 
@@ -269,6 +284,7 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
     // their LF text, so a range means the same on every machine (protocol.ts).
     source = toLf(message.source);
     files = Object.fromEntries(Object.entries(message.files).map(([path, text]) => [path, toLf(text)]));
+    wanted = new Set();
     images = { ...message.images };
     workbooks = Object.fromEntries(Object.entries(message.workbooks ?? {}).map(([path, data]) => [path, bytesOf(data)]));
     readFile = reader();
@@ -285,7 +301,8 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
     // the disk — changes nothing on it.
     if ((message.path === documentPath ? source : files[message.path]) === text) return;
     if (message.path === documentPath) source = text;
-    else if (files[message.path] === undefined && !/\.(dgm|table|mmd|ermlx)$/i.test(message.path)) return;
+    else if (files[message.path] === undefined && !wanted.has(message.path)
+      && !/\.(dgm|table|mmd|ermlx)$/i.test(message.path)) return;
     else files[message.path] = text;
     mount();
     return;
