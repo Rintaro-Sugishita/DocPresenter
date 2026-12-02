@@ -1,6 +1,6 @@
 // Which documents the screen is handed when it opens: those taken in, not every `.md`.
 import { describe, expect, it } from 'vitest';
-import { importedDocuments, inParallel } from '../src/document-imports.js';
+import { importedDocuments, importedWorkbooks, inParallel } from '../src/document-imports.js';
 
 const WORKSPACE: Record<string, string> = {
   'docs/design.md': '# 設計\n\n## 改版\n\n@import "design/revision.md"\n\n@import "../shared/terms.md"\n',
@@ -40,6 +40,16 @@ describe('importedDocuments', () => {
     const asked: string[] = [];
     await importedDocuments('README.md', '# Title\n\nSome text with a [link](other.md).\n', async path => { asked.push(path); return ''; });
     expect(asked).toEqual([]);
+  });
+});
+
+describe('importedWorkbooks', () => {
+  it('names the workbooks a sheet is taken from, in every document, and no other', () => {
+    const books = importedWorkbooks(new Map([
+      ['docs/design.md', '# 設計\n\n@import "data/見積.xlsx#内訳"\n\n@import "data/見積.xlsx#合計"\n\n@import "design/a.dgm"\n'],
+      ['docs/design/revision.md', '@import "../../shared/master.xlsx"\n\n@import "https://example.com/x.xlsx"\n'],
+    ]));
+    expect([...books].sort()).toEqual(['docs/data/見積.xlsx', 'shared/master.xlsx']);
   });
 });
 

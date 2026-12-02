@@ -58,14 +58,22 @@ const here = (written: string): string => inWorkspace(documentPath, written);
 /** Workbooks a sheet can be imported from, by workspace path. */
 let workbooks: Record<string, Uint8Array> = {};
 /**
- * Documents asked of the host since the screen opened. The host sends only
- * those the document takes in; one taken in later (an `@import` just
- * written) is asked for once, and arrives as a `file`.
+ * Documents and workbooks asked of the host since the screen opened. The host
+ * sends only those the document takes in; one taken in later (an `@import`
+ * just written) is asked for once, and arrives as a `file` or a `workbook`.
  */
 let wanted = new Set<string>();
 /** Reads a file of the workspace; a workbook's sheet comes back as the text of a table. */
 const reader = (): ((path: string) => string | undefined) => {
-  const read = withWorkbooks(path => files[path], path => workbooks[path.replace(/#.*$/, '')]);
+  const read = withWorkbooks(path => files[path], path => {
+    const file = path.replace(/#.*$/, '');
+    const bytes = workbooks[file];
+    if (bytes === undefined && !wanted.has(file)) {
+      wanted.add(file);
+      send({ kind: 'want', path: file });
+    }
+    return bytes;
+  });
   return path => {
     const text = read(path);
     if (text === undefined && /\.md$/i.test(path) && !wanted.has(path)) {
@@ -308,6 +316,9 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
     return;
   }
   if (message.kind === 'workbook') {
+    // Any workbook saved in the project is announced; only one this page
+    // takes a sheet of (or asked for) redraws it.
+    if (workbooks[message.path] === undefined && !wanted.has(message.path)) return;
     workbooks[message.path] = bytesOf(message.data);
     readFile = reader();
     mount();

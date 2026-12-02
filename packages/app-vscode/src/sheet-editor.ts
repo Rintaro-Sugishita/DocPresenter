@@ -25,7 +25,7 @@ import { documentNumberOf, parseDocument } from '@docpresenter/markdown';
 import { themePaths } from '@docpresenter/build';
 import { PAGE_STYLE } from './page-style.js';
 import { onTablesMade, splitTables, tableToExcel } from './md-table-command.js';
-import { importedDocuments, inParallel } from './document-imports.js';
+import { importedDocuments, importedWorkbooks, inParallel } from './document-imports.js';
 
 /**
  * Text the document could refer to, and pictures it could show. Other
@@ -133,12 +133,21 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     const applied = new Map<string, string>();
 
     /** A file of the workspace as text, by its path from the root; undefined when it is not there. */
-    const readWorkspaceText = async (path: string): Promise<string | undefined> => {
+    const readWorkspaceFile = async (path: string): Promise<Uint8Array | undefined> => {
       // A path out of the workspace is not read.
       if (path.split('/').includes('..') || path.startsWith('/')) return undefined;
       try {
-        return new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, ...path.split('/'))));
+        return await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, ...path.split('/')));
       } catch { return undefined; }
+    };
+    const readWorkspaceText = async (path: string): Promise<string | undefined> => {
+      const bytes = await readWorkspaceFile(path);
+      return bytes === undefined ? undefined : new TextDecoder().decode(bytes);
+    };
+    /** A workbook, base64, as the screen is sent one. */
+    const readWorkspaceBytes = async (path: string): Promise<string | undefined> => {
+      const bytes = await readWorkspaceFile(path);
+      return bytes === undefined ? undefined : Buffer.from(bytes).toString('base64');
     };
 
     const open = async (): Promise<void> => {
@@ -150,17 +159,20 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         } catch { /* 読めないものは無いものとして扱う（診断は描画側が出す） */ }
       });
       // The other documents it takes in, and theirs: not every `.md` there is.
-      for (const [path, text] of await importedDocuments(documentPath, document.getText(), readWorkspaceText)) {
-        files[path] = text;
-      }
+      const documents = await importedDocuments(documentPath, document.getText(), readWorkspaceText);
+      for (const [path, text] of documents) files[path] = text;
       const images: Record<string, string> = {};
       for (const uri of await vscode.workspace.findFiles(IMAGE_FILES, IGNORED)) {
         images[pathOf(uri)] = panel.webview.asWebviewUri(uri).toString();
       }
+      // Only the workbooks a sheet is taken in from: a project's every `.xlsx`,
+      // read whole and posted, is what made opening slow.
       const workbooks: Record<string, string> = {};
-      for (const uri of await vscode.workspace.findFiles(WORKBOOK_FILES, IGNORED)) {
-        try { workbooks[pathOf(uri)] = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('base64'); } catch { /* 無いものとして扱う */ }
-      }
+      const books = importedWorkbooks(new Map([...documents, [documentPath, document.getText()]]));
+      await inParallel([...books], READ_WIDTH, async path => {
+        const data = await readWorkspaceBytes(path);
+        if (data !== undefined) workbooks[path] = data;
+      });
       // The repository's settings: the headings its item tables are written with.
       const root = vscode.workspace.getWorkspaceFolder(document.uri)?.uri;
       let settings: unknown;
@@ -386,6 +398,11 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         // A document the screen found it takes in after it opened (an
         // `@import` just written): sent like a file changed on disk.
         if (message.kind === 'want') {
+          if (/\.xlsx$/i.test(message.path)) {
+            const data = await readWorkspaceBytes(message.path);
+            if (data !== undefined) post({ kind: 'workbook', path: message.path, data });
+            return;
+          }
           const text = /\.md$/i.test(message.path) ? await readWorkspaceText(message.path) : undefined;
           if (text !== undefined) post({ kind: 'file', path: message.path, text });
           return;
