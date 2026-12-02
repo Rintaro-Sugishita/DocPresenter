@@ -25,9 +25,16 @@ import { documentNumberOf, parseDocument } from '@docpresenter/markdown';
 import { themePaths } from '@docpresenter/build';
 import { PAGE_STYLE } from './page-style.js';
 import { onTablesMade, splitTables, tableToExcel } from './md-table-command.js';
+import { importedDocuments, inParallel } from './document-imports.js';
 
-/** Text the document could refer to, and pictures it could show. */
-const TEXT_FILES = '**/*.{dgm,table,mmd,ermlx,md}';
+/**
+ * Text the document could refer to, and pictures it could show. Other
+ * documents (`.md`) are not among them: only those it takes in are read
+ * (document-imports.ts), as a workspace may hold thousands.
+ */
+const TEXT_FILES = '**/*.{dgm,table,mmd,ermlx}';
+/** How many files are read at once while the screen opens. */
+const READ_WIDTH = 16;
 const IMAGE_FILES = '**/*.{png,jpg,jpeg,gif,webp,svg}';
 /** Workbooks a sheet can be imported from (`@import "見積.xlsx#内訳"`). */
 const WORKBOOK_FILES = '**/*.xlsx';
@@ -125,12 +132,26 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
      */
     const applied = new Map<string, string>();
 
+    /** A file of the workspace as text, by its path from the root; undefined when it is not there. */
+    const readWorkspaceText = async (path: string): Promise<string | undefined> => {
+      // A path out of the workspace is not read.
+      if (path.split('/').includes('..') || path.startsWith('/')) return undefined;
+      try {
+        return new TextDecoder().decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, ...path.split('/'))));
+      } catch { return undefined; }
+    };
+
     const open = async (): Promise<void> => {
       const files: Record<string, string> = {};
-      for (const uri of await vscode.workspace.findFiles(TEXT_FILES, IGNORED)) {
+      // Read side by side: one at a time, each read waits a round trip.
+      await inParallel(await vscode.workspace.findFiles(TEXT_FILES, IGNORED), READ_WIDTH, async uri => {
         try {
           files[pathOf(uri)] = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
         } catch { /* 読めないものは無いものとして扱う（診断は描画側が出す） */ }
+      });
+      // The other documents it takes in, and theirs: not every `.md` there is.
+      for (const [path, text] of await importedDocuments(documentPath, document.getText(), readWorkspaceText)) {
+        files[path] = text;
       }
       const images: Record<string, string> = {};
       for (const uri of await vscode.workspace.findFiles(IMAGE_FILES, IGNORED)) {
@@ -360,6 +381,13 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         }
         if (message.kind === 'open-external') {
           await openWithSystem(vscode.Uri.joinPath(root, ...message.path.split('/')));
+          return;
+        }
+        // A document the screen found it takes in after it opened (an
+        // `@import` just written): sent like a file changed on disk.
+        if (message.kind === 'want') {
+          const text = /\.md$/i.test(message.path) ? await readWorkspaceText(message.path) : undefined;
+          if (text !== undefined) post({ kind: 'file', path: message.path, text });
           return;
         }
         if (message.kind === 'open-link') {
