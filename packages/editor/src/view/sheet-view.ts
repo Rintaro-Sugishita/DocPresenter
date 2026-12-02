@@ -2015,7 +2015,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     for (const block of page.querySelectorAll<HTMLElement>('.dp-code')) addCopyButton(block);
     for (const figure of page.querySelectorAll<HTMLElement>('.dp-figure')) addZoom(figure);
     // A screenshot with callouts shrinks to the page, its numbers with it.
-    fitOverlays(page);
+    // Measured in the next layout, all at once: not one whole layout per overlay.
+    fitOverlays(page, { defer: true });
     options.decorate?.(page);
     alignHeadingNumbers(page);
     if (grid) {

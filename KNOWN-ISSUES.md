@@ -9,8 +9,7 @@ out with it — and removed once a release fixes it.
 
 | Since / 発生した版 | Affects / 対象 | What happens / 症状 | Workaround / 回避策 |
 |---|---|---|---|
-
-**No known issues at the moment. / 現在、既知の不具合はありません。**
+| 0.2.0 | VS Code: the document view / 文書ビュー | Redrawing a long document with many drawings or annotated screenshots (on opening, on every edit, when a file changes) takes much longer than in 0.1.9: each figure made the browser lay the whole page out again, and 0.2.0 added a second such layout for every screenshot with callouts. Fixed on the development branch; not released yet. / 図や注釈付きスクリーンショットの多い長い文書で、描き直し（開く・編集する・ファイルが変わる）が 0.1.9 より大幅に遅い。図 1 つごとにページ全体のレイアウトが走り、0.2.0 で注釈付きスクリーンショットごとにもう 1 回増えたため。開発ブランチで修正済み、未リリース。 | Split a long document into several, or show fewer figures per document. / 長い文書を分ける。 |
 
 Found one? Please open an issue: <https://github.com/Rintaro-Sugishita/DocPresenter/issues>
 見つけたら Issue でお知らせください。
