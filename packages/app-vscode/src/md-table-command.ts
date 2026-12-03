@@ -13,7 +13,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { describeError } from '@docpresenter/base';
-import { singleMarkdown, themeOf } from '@docpresenter/build';
+import { relatedFiles, singleMarkdown, themeOf } from '@docpresenter/build';
+import { zipSync } from 'fflate';
 import {
   markdownTables, parseDocument, parseTable, splitMarkdownTables, tableFromTsv, withVariables,
 } from '@docpresenter/markdown';
@@ -122,7 +123,7 @@ export async function tableToExcel(storage: vscode.Uri, text: string, name: stri
 }
 
 /** The document, everything it takes in included, as one Markdown file and its drawings as SVG. */
-export async function exportSingle(context: vscode.ExtensionContext, uri?: vscode.Uri): Promise<void> {
+export async function exportSingle(context: vscode.ExtensionContext, uri?: vscode.Uri, embed = false): Promise<void> {
   const target = uri ?? vscode.window.activeTextEditor?.document.uri ?? activeTab();
   const root = vscode.workspace.workspaceFolders?.[0]?.uri;
   if (!target || !/\.md$/i.test(target.path) || !root) {
@@ -151,7 +152,7 @@ export async function exportSingle(context: vscode.ExtensionContext, uri?: vscod
       await vscode.workspace.fs.readFile(vscode.Uri.joinPath(context.extensionUri, 'media', 'theme.css')));
     result = singleMarkdown({ ...workspace, read: one => (one === path ? source : workspace.read(one)) },
       { path, document, formats: [] },
-      { out, theme: themeOf(one => text.get(one), theme) ?? shipped, locale: hostLocale() });
+      { out, theme: themeOf(one => text.get(one), theme) ?? shipped, locale: hostLocale(), embed });
   } catch (error) {
     void vscode.window.showErrorMessage(`DocPresenter: ${describeError(error, hostLocale())}`);
     return;
@@ -162,9 +163,51 @@ export async function exportSingle(context: vscode.ExtensionContext, uri?: vscod
     await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, ...file.split('/')), encoder.encode(svg));
   }
   const action = t('vscode.single.open');
-  const picked = await vscode.window.showInformationMessage(
-    `DocPresenter: ${t('vscode.single.done', { path: out, count: result.files.size })}`, action);
+  const said = embed ? t('vscode.single.doneEmbedded', { path: out })
+    : t('vscode.single.done', { path: out, count: result.files.size });
+  const picked = await vscode.window.showInformationMessage(`DocPresenter: ${said}`, action);
   if (picked === action) await vscode.window.showTextDocument(chosen);
+}
+
+/**
+ * The document and every workspace file it needs — what it imports, links,
+ * and what its drawings read — in one zip, each at the path it has in the
+ * workspace, so the links between them still hold once it is unpacked.
+ */
+export async function exportZip(uri?: vscode.Uri): Promise<void> {
+  const target = uri ?? vscode.window.activeTextEditor?.document.uri ?? activeTab();
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri;
+  if (!target || !/\.md$/i.test(target.path) || !root) {
+    void vscode.window.showInformationMessage(`DocPresenter: ${t('vscode.noDocument')}`);
+    return;
+  }
+  const path = pathOf(target);
+  const stem = path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+  const chosen = await vscode.window.showSaveDialog({
+    defaultUri: vscode.Uri.joinPath(root, 'out', `${stem}.zip`),
+    filters: { Zip: ['zip'] }, saveLabel: t('vscode.zip.saveLabel'),
+  });
+  if (!chosen) return;
+  const { workspace } = await readWorkspace();
+  // What is being edited, as it is now: the zip carries what is on screen.
+  const source = (await vscode.workspace.openTextDocument(target)).getText();
+  const paths = relatedFiles({ ...workspace, read: one => (one === path ? source : workspace.read(one)) }, path);
+  const entries: Record<string, Uint8Array> = {};
+  for (const one of paths) {
+    entries[one] = one === path
+      ? new TextEncoder().encode(source)
+      : await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, ...one.split('/')));
+  }
+  try {
+    await vscode.workspace.fs.writeFile(chosen, zipSync(entries, { level: 6 }));
+  } catch (error) {
+    void vscode.window.showErrorMessage(`DocPresenter: ${describeError(error, hostLocale())}`);
+    return;
+  }
+  const action = t('vscode.zip.reveal');
+  const picked = await vscode.window.showInformationMessage(
+    `DocPresenter: ${t('vscode.zip.done', { path: pathOf(chosen), count: paths.length })}`, action);
+  if (picked === action) await vscode.commands.executeCommand('revealFileInOS', chosen);
 }
 
 /** The file of the editor in front, when it is a custom editor rather than a text one. */
@@ -188,5 +231,7 @@ export function registerMarkdownTables(context: vscode.ExtensionContext): vscode
       await tableToExcel(context.globalStorageUri, lines.join('\n'), name);
     }),
     vscode.commands.registerCommand('docpresenter.exportSingleMarkdown', (uri?: vscode.Uri) => exportSingle(context, uri)),
+    vscode.commands.registerCommand('docpresenter.exportSingleMarkdownEmbedded', (uri?: vscode.Uri) => exportSingle(context, uri, true)),
+    vscode.commands.registerCommand('docpresenter.exportZip', (uri?: vscode.Uri) => exportZip(uri)),
   );
 }

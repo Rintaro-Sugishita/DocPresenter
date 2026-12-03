@@ -33,3 +33,4 @@ export {
   type Fence, type MermaidView,
 } from './html/markdown.js';
 export * from './editing.js';
+export * from './references.js';

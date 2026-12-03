@@ -13,3 +13,4 @@ export * from './check.js';
 export * from './scaffold.js';
 export * from './table-export.js';
 export * from './single-markdown.js';
+export * from './related-files.js';

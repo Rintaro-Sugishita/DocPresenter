@@ -102,7 +102,9 @@ export function renderDocument(
     const first = sheet.blocks[0];
     const titled = options.coverPage !== undefined && sheet.index === 1
       && first?.kind === 'heading' && first.level === 1;
-    if (!titled) return section('dp-sheet', title, sheet.span, rendered.join('\n'));
+    // The number apart, so that the tab's name box offers only the words.
+    const number = !borrowed && sheet.number ? ` data-number="${escapeAttr(sheet.number)}"` : '';
+    if (!titled) return section('dp-sheet', title, sheet.span, rendered.join('\n'), number);
     const at = sheet.blocks.findIndex(block => block.kind === 'heading' && block.level === 2);
     const cut = at < 0 ? sheet.blocks.length : at;
     const fields = options.coverPage!.length === 0 ? [] : [
@@ -117,7 +119,9 @@ export function renderDocument(
     if (cut === sheet.blocks.length) return cover;
     const restSpan = { start: sheet.blocks[cut]!.span.start, end: sheet.span.end };
     const restTitle = sheet.blocks[cut]!.kind === 'heading' ? titleAfterCover(sheet.blocks[cut]!, resolved) : title;
-    return `${cover}\n${section('dp-sheet', restTitle, restSpan, rendered.slice(cut).join('\n'), ' data-after-cover="true"')}`;
+    const restNumber = resolved.elements.find(element => element.block === sheet.blocks[cut])?.number;
+    const restMore = ' data-after-cover="true"' + (restNumber ? ` data-number="${escapeAttr(restNumber)}"` : '');
+    return `${cover}\n${section('dp-sheet', restTitle, restSpan, rendered.slice(cut).join('\n'), restMore)}`;
   }).join('\n');
   // The legend belongs to the build, not to the document: it explains marks the
   // author never wrote and cannot remove.

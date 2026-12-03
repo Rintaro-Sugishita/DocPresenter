@@ -79,6 +79,24 @@ describe('交差点では片方が跨ぐ', () => {
     expect(Number(hop![4]) - Number(hop![1])).toBe(hop![3] === '1' ? 10 : -10);
   });
 
+  it('見えない線 (~~~) は跨がず、跨がれもしない', () => {
+    const visible = layOutDiagram(parseDiagram(CROSSING));
+    expect(visible.routes.flatMap(r => r.hops).length).toBeGreaterThan(0);
+    const laid = layOutDiagram(parseDiagram(CROSSING.replace(/-->/g, '~~~')));
+    expect(laid.routes.flatMap(r => r.hops)).toEqual([]);
+    // 一本だけ見えなくしても、その線との交差には弧が付かない。
+    const one = layOutDiagram(parseDiagram(CROSSING.replace('f --> b', 'f ~~~ b')));
+    const unseen = one.routes.find(r => r.edge.line === 'invisible')!;
+    expect(unseen.hops).toEqual([]);
+    const onUnseen = (at: { x: number; y: number }) => unseen.points.some((p, i) => {
+      const q = unseen.points[i + 1];
+      if (!q) return false;
+      const within = (lo: number, hi: number, v: number) => v >= Math.min(lo, hi) - 0.5 && v <= Math.max(lo, hi) + 0.5;
+      return within(p.x, q.x, at.x) && within(p.y, q.y, at.y);
+    });
+    for (const hop of one.routes.flatMap(r => r.hops)) expect(onUnseen(hop)).toBe(false);
+  });
+
   it('図形の中に隠れる交差には描かない', () => {
     const laid = layOutDiagram(parseDiagram(CROSSING));
     for (const hop of laid.routes.flatMap(r => r.hops)) {

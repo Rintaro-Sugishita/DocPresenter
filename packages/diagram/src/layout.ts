@@ -1272,10 +1272,14 @@ function stepOver(
     && at.y > box.y - 1 && at.y < box.y + box.height + 1);
 
   const found = routes.map(() => [] as Point[]);
+  // A line drawn as invisible is not on the page: it neither steps over
+  // another nor is stepped over.
+  const unseen = (route: EdgeRoute): boolean => route.edge.line === 'invisible';
   for (let i = 0; i < routes.length; i++) {
+    if (unseen(routes[i]!)) continue;
     const mine = routes[i]!.points;
     for (let j = 0; j < routes.length; j++) {
-      if (i === j) continue;
+      if (i === j || unseen(routes[j]!)) continue;
       const theirs = routes[j]!.points;
       for (let p = 0; p + 1 < mine.length; p++) {
         if (!crosses(mine[p]!, mine[p + 1]!)) continue;

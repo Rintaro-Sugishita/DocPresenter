@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseDocument, sheetsOf } from '@docpresenter/markdown';
 import { applyEdit } from '@docpresenter/base';
-import { insertSheet, moveSheet, removeSheet, renameSheet, SheetEditError } from '../src/index.js';
+import { insertSheet, movePage, moveSheet, removePage, removeSheet, renameSheet, SheetEditError } from '../src/index.js';
 
 const DOC = ['# 題名', '', '---', '', '## 二枚目', '', '本文。', '', '---', '', '## 三枚目'].join('\n');
 
@@ -70,6 +70,30 @@ describe('シートの削除', () => {
   });
 });
 
+describe('表紙を分けたときのページ操作', () => {
+  const COVERED = '# 題\n\n## 概要\n\n本文。\n\n---\n\n## 二\n\n---\n\n## 三\n';
+
+  it('表紙の次のページを後ろへ動かすと、そこは独立したシートになり表紙は残る', () => {
+    const source = run(COVERED, movePage(parseDocument(COVERED), COVERED, 1, 3));
+    expect(source).toBe('# 題\n\n## 二\n\n---\n\n## 三\n\n---\n\n## 概要\n\n本文。\n');
+  });
+
+  it('後ろのページを表紙の次へ動かすと、表紙のシートに入る', () => {
+    const source = run(COVERED, movePage(parseDocument(COVERED), COVERED, 3, 1));
+    expect(source).toBe('# 題\n\n## 三\n\n---\n\n## 概要\n\n本文。\n\n---\n\n## 二\n');
+  });
+
+  it('表紙の次のページを消しても表紙は残る', () => {
+    const source = run(COVERED, removePage(parseDocument(COVERED), COVERED, 1));
+    expect(source).toBe('# 題\n\n---\n\n## 二\n\n---\n\n## 三\n');
+  });
+
+  it('それ以外のページを消すのはシートを消すのと同じ', () => {
+    const source = run(COVERED, removePage(parseDocument(COVERED), COVERED, 2));
+    expect(titles(source)).toEqual(['題', '三']);
+  });
+});
+
 describe('シートの改名', () => {
   it('名前の出どころである見出しを書き換える', () => {
     const source = run(DOC, renameSheet(parseDocument(DOC), DOC, 2, '認証方式'));
@@ -80,6 +104,12 @@ describe('シートの改名', () => {
     const doc = '# T\n\n---\n\n## 旧 {#sec-x}';
     const source = run(doc, renameSheet(parseDocument(doc), doc, 2, '新'));
     expect(source).toContain('## 新 {#sec-x}');
+  });
+
+  it('表紙の次のページは、# ではなく最初の ## を書き換える（属性は保つ）', () => {
+    const doc = '# sample\n\n## aaaa {#sec-overview page="landscape"}\n\n### 目的\n';
+    const source = run(doc, renameSheet(parseDocument(doc), doc, 1, 'bbbb', undefined, true));
+    expect(source).toBe('# sample\n\n## bbbb {#sec-overview page="landscape"}\n\n### 目的\n');
   });
 
   it('見出しの無いシートに名前を付けると、その名前の見出しが先頭に入る', () => {

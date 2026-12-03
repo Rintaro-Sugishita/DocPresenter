@@ -10,6 +10,7 @@ import { openDrawing } from './drawing.js';
 import { registerWorkspaceProblems } from './workspace-problems.js';
 import { registerMarkdownEditing } from './markdown-editing.js';
 import { registerImportLinks } from './import-links.js';
+import { registerImageHover } from './image-hover.js';
 import { registerRenameFollow } from './rename-follow.js';
 import { registerExcel } from './excel-command.js';
 import { registerMarkdownTables } from './md-table-command.js';
@@ -96,6 +97,8 @@ export function activate(context: vscode.ExtensionContext): void {
     // Writing a document as text: lists, marks, and what goes after @.
     registerMarkdownEditing(),
     registerImportLinks(),
+    // A picture a document names, shown when the pointer rests on its path.
+    registerImageHover(),
     // A figure's file renamed anywhere: the documents that import it follow.
     registerRenameFollow(),
     // A table edited in Excel, written back each time Excel saves it.

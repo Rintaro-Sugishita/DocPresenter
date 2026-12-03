@@ -19,6 +19,8 @@
   "command.markdownTableToExcel.title": "DocPresenter: カーソルの表を Excel で開く（写し）",
   "command.pasteExcelTable.title": "DocPresenter: Excel でコピーしたセルを md の表として貼り付ける",
   "command.exportSingleMarkdown.title": "DocPresenter: 1 つの md ファイルに書き出す（図は SVG、表は md の表）",
+  "command.exportSingleMarkdownEmbedded.title": "DocPresenter: 1 つの md ファイルに書き出す（図・画像も埋め込む）",
+  "command.exportZip.title": "DocPresenter: 関連ファイルごと zip に書き出す（フォルダ構成のまま）",
   "command.exportChanges.title": "DocPresenter: この文書を、前の版からの変更箇所に印を付けて書き出す…",
   "command.readBackPptx.title": "DocPresenter: PPTX の修正を読み戻す…",
   "command.importPdfReview.title": "DocPresenter: PDF の注釈を指摘として取り込む（複数の PDF も可）…",

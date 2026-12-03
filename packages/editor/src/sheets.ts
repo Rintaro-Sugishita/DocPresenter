@@ -64,6 +64,58 @@ export function removeSheet(document: DocumentFile, source: string, index: numbe
 }
 
 /**
+ * The pages a reader sees after the cover, when the cover is on a page of its
+ * own: the first sheet from its first `##` on, then every other sheet. The
+ * cover itself (the `#` up to that `##`) stays where it is.
+ */
+function pagesAfterCover(document: DocumentFile): {
+  coverEnd: number; pages: { start: number; end: number; title: string }[];
+} {
+  const sheets = sheetsOf(document);
+  const first = at(sheets, 1);
+  const cut = first.blocks.findIndex(block => block.kind === 'heading' && block.level === 2);
+  if (cut <= 0) throw new SheetEditError(ed('editor.sheet.missing', { index: 2, count: 1 }));
+  const heading = first.blocks[cut]!;
+  return {
+    coverEnd: first.blocks[cut - 1]!.span.end,
+    pages: [
+      { start: heading.span.start, end: first.span.end, title: heading.kind === 'heading' ? heading.text : first.title },
+      ...sheets.slice(1).map(sheet => ({ ...sheet.span, title: sheet.title })),
+    ],
+  };
+}
+
+/**
+ * Moves a page with the cover apart (`from`, `to`: 1 is the page after the
+ * cover). The page after the cover is part of the first sheet, so whatever
+ * lands there joins the cover's sheet, and what leaves it becomes a sheet.
+ */
+export function movePage(document: DocumentFile, source: string, from: number, to: number): Edit {
+  const { pages } = pagesAfterCover(document);
+  const a = pages[from - 1];
+  const b = pages[to - 1];
+  if (!a || !b) throw new SheetEditError(ed('editor.sheet.missing', { index: Math.max(from, to), count: pages.length }));
+  if (from === to) return { span: a, text: sliceBytes(source, a.start, a.end), ...described(ed('editor.sheet.noMove')) };
+  const low = Math.min(from, to);
+  const high = Math.max(from, to);
+  const run = pages.slice(low - 1, high);
+  run.splice(to - low, 0, run.splice(from - low, 1)[0]!);
+  return {
+    span: { start: pages[low - 1]!.start, end: pages[high - 1]!.end },
+    text: run.map(page => sliceBytes(source, page.start, page.end)).join(JOIN),
+    ...described(ed('editor.sheet.move', { title: a.title, index: to + 1 })),
+  };
+}
+
+/** Removes a page with the cover apart (1 is the page after the cover); the cover stays. */
+export function removePage(document: DocumentFile, source: string, page: number): Edit {
+  if (page >= 2) return removeSheet(document, source, page);
+  const { coverEnd, pages } = pagesAfterCover(document);
+  const first = pages[0]!;
+  return { span: { start: coverEnd, end: first.end }, text: '', ...described(ed('editor.sheet.remove', { title: first.title })) };
+}
+
+/**
  * Renames a sheet by rewriting the heading it takes its name from — the name
  * is not stored anywhere else, so there is nothing else to rewrite.
  *
@@ -73,13 +125,22 @@ export function removeSheet(document: DocumentFile, source: string, index: numbe
  * writes its path). A sheet with no heading anywhere is given one: `## name`
  * at its top, which is what naming a sheet means in a format that stores the
  * name nowhere else.
+ *
+ * `afterCover` names the page the preview shows after the cover: the first
+ * `##` of the sheet, not its `#` (which is the cover's, and the sheet's).
  */
 export function renameSheet(
   document: DocumentFile, source: string, index: number, title: string,
   read: (path: string) => string | undefined = () => undefined,
+  afterCover = false,
 ): Edit {
   const sheet = at(sheetsOf(document), index);
   const said = (from: string) => described(ed('editor.sheet.rename', { from, to: title }));
+  if (afterCover) {
+    const second = sheet.blocks.find(block => block.kind === 'heading' && block.level === 2);
+    if (!second || second.kind !== 'heading') throw new SheetEditError(ed('editor.sheet.renameFailed'));
+    return { ...rewrite(source, second, title), ...said(second.text) };
+  }
   const heading = sheet.blocks.find(block => block.kind === 'heading');
   if (heading && heading.kind === 'heading') {
     return { ...rewrite(source, heading, title), ...said(sheet.title) };

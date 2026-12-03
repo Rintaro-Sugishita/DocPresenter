@@ -19,6 +19,8 @@
   "command.markdownTableToExcel.title": "DocPresenter: Open the Table at the Cursor in Excel (a Copy)",
   "command.pasteExcelTable.title": "DocPresenter: Paste Cells Copied from Excel as a Markdown Table",
   "command.exportSingleMarkdown.title": "DocPresenter: Write Out as One Markdown File (Drawings as SVG, Tables as Markdown)",
+  "command.exportSingleMarkdownEmbedded.title": "DocPresenter: Write Out as One Markdown File (Drawings and Pictures Embedded)",
+  "command.exportZip.title": "DocPresenter: Write Out as Zip with Its Files (Folders as They Are)",
   "command.exportChanges.title": "DocPresenter: Export This Document with Changes Since an Earlier Version Marked…",
   "command.readBackPptx.title": "DocPresenter: Read PPTX Changes Back…",
   "command.importPdfReview.title": "DocPresenter: Import PDF Annotations as Review Comments (one or more PDFs)…",

@@ -467,7 +467,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
             await write(message.path, bytes);
             if (message.bytes) {
               const uri = vscode.Uri.joinPath(root, ...message.path.split('/'));
-              post({ kind: 'image', path: message.path, url: panel.webview.asWebviewUri(uri).toString() });
+              post({ kind: 'image', path: message.path, url: freshUrl(panel.webview, uri) });
             }
           });
           return;
@@ -526,7 +526,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       if (/(^|\/)(node_modules|\.git|out|dist)\//.test(path)) return;
       try {
         if (/\.(png|jpe?g|gif|svg|webp)$/i.test(path)) {
-          post({ kind: 'image', path, url: panel.webview.asWebviewUri(uri).toString() });
+          post({ kind: 'image', path, url: freshUrl(panel.webview, uri) });
           return;
         }
         post({ kind: 'file', path, text: new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)) });
@@ -553,6 +553,16 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       this.views.delete(panel);
     });
   }
+}
+
+/**
+ * A picture's address for the screen, new each time it is written. A picture
+ * deleted and another written under the same name (a pasted screenshot is
+ * always `image.png`) would otherwise have the same address, and the webview
+ * would show the old picture from its cache.
+ */
+function freshUrl(webview: vscode.Webview, uri: vscode.Uri): string {
+  return `${webview.asWebviewUri(uri).toString()}?v=${Date.now().toString(36)}`;
 }
 
 function commitKey(): 'ctrl-enter' | 'enter' | 'shift-enter' | 'alt-enter' {
