@@ -27,3 +27,31 @@ describe('1 つの md に書き出す', () => {
     expect(result.files.get('out/a-figures/y.svg')).toContain('<svg');
   });
 });
+
+describe('1 つの md に埋め込んで書き出す', () => {
+  it('図は SVG の data URL、画像はワークスペースの data URL として本文に入る', () => {
+    const files: Record<string, string> = {
+      'docs/a.md': '---\noutput: [html]\n---\n\n# 題\n\n![絵](img/p.png) と `![](img/p.png)` と ![外](https://e.com/x.png)\n\n@import "a/y.dgm" {#fig-y caption="流れ"}\n\n@import "img/q.png"\n',
+      'docs/a/y.dgm': 'flow {\n  a --> b\n}\n',
+    };
+    const urls: Record<string, string> = {
+      'docs/img/p.png': 'data:image/png;base64,UA==',
+      'docs/img/q.png': 'data:image/png;base64,UQ==',
+    };
+    const ws: Workspace = {
+      list: () => [...Object.keys(files), ...Object.keys(urls)],
+      read: path => files[path],
+      dataUrl: path => urls[path],
+    };
+    const root = readGraph(ws).roots.find(one => one.path === 'docs/a.md')!;
+    const result = singleMarkdown(ws, root, { out: 'out/a.md', theme: '', locale: 'ja', embed: true });
+    expect(result.files.size).toBe(0);
+    expect(result.text).toContain('![絵](data:image/png;base64,UA==)');
+    expect(result.text).toContain('`![](img/p.png)`');
+    expect(result.text).toContain('![外](https://e.com/x.png)');
+    expect(result.text).toContain('](data:image/svg+xml;base64,');
+    expect(result.text).toContain('](data:image/png;base64,UQ==)');
+    const svg = /data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/.exec(result.text)![1]!;
+    expect(Buffer.from(svg, 'base64').toString('utf8')).toContain('<svg');
+  });
+});

@@ -86,6 +86,19 @@ describe('.dgm の色付け', () => {
     expect(scopeOf(file, 11, 'style')).toBe('keyword.control.section.dgm');
   });
 
+  it('複数行のグループの } で flow は閉じず、その後の行も色が付く', () => {
+    const file = 'flow {\n  a [A]\n  b [B]\n  group g "G" LR {\n    a\n    # memo\n    b }\n  a --> b\n}\nstyle {\n}';
+    expect(scopeOf(file, 3, 'group')).toBe('keyword.other.group.dgm');
+    expect(scopeOf(file, 3, 'g')).toBe('entity.name.tag.dgm');
+    expect(scopeOf(file, 3, 'LR')).toBe('keyword.other.direction.dgm');
+    expect(scopeOf(file, 4, 'a')).toBe('variable.other.dgm');
+    expect(scopeOf(file, 5, '#')).toContain('comment.line.number-sign.dgm');
+    expect(scopeOf(file, 6, 'b')).toBe('variable.other.dgm');
+    expect(scopeOf(file, 7, '-->')).toBe('keyword.operator.connector.dgm');
+    expect(scopeOf(file, 8, '}')).toBe('punctuation.section.block.end.dgm');
+    expect(scopeOf(file, 9, 'style')).toBe('keyword.control.section.dgm');
+  });
+
   it('両端の矢印も接続記号として色が付く', () => {
     const file = 'flow {\n  a [A]\n  b [B]\n  a <-.-> b "x"\n}';
     expect(scopeOf(file, 3, '<-.->')).toBe('keyword.operator.connector.dgm');

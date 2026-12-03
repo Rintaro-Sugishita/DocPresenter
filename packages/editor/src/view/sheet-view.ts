@@ -10,6 +10,7 @@ import {
   removeImportLine, renameFigure, setFenceView, setImportAttribute, sheetsOf, headingAttribute, setHeadingAttribute, viewOf, type MermaidView, type Sheet,
   enterInList, indentListItems, labelCandidates, cellAt, type TableFile, type TextChange,
   PAPER_NAMES, paperOf, paperStyle, paperValue, setFrontmatterKey, type Paper, markdownTables, tableFromTsv,
+  droppedReferences,
 } from '@docpresenter/markdown';
 import { createSuggestions } from './suggest.js';
 import {
@@ -21,7 +22,7 @@ import {
 } from '@docpresenter/base';
 import { EDITOR_MESSAGES, ed } from '../messages.js';
 import { DEFAULT_SETTINGS, isCommit, type EditorSettings } from '../settings.js';
-import { insertSheet, moveSheet, removeSheet, renameSheet, SheetEditError } from '../sheets.js';
+import { insertSheet, movePage, moveSheet, removePage, removeSheet, renameSheet, SheetEditError } from '../sheets.js';
 import { DiagramEditError } from '@docpresenter/diagram';
 import { TableEditError } from '../table.js';
 import { createCanvas } from '@docpresenter/diagram';
@@ -36,6 +37,7 @@ import { createToolbar } from '@docpresenter/base';
 import { mountPicture, type Align, type PictureControls } from './picture.js';
 import { openFigureNames, type FigureNamesForm } from './figure-names.js';
 import { openFigureDelete, type FigureDeleteForm } from './figure-delete.js';
+import { openFilesDrop, type FilesDropForm } from './files-drop.js';
 import { createHistory, redoing, undoKey, undoing, type History } from '../history.js';
 
 export interface SheetViewOptions {
@@ -214,6 +216,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   let namesForm: FigureNamesForm | undefined;
   /** The question asked before a figure is taken out, while it is open. */
   let deleteForm: FigureDeleteForm | undefined;
+  /** The question asked after text naming files was taken out, while it is open. */
+  let dropForm: FilesDropForm | undefined;
   let grid: { path: string; at: GridPosition; target: string } | undefined;
   let mounted: Grid | undefined;
   /** The diagram open for direct manipulation, and the shapes picked in it. */
@@ -489,7 +493,60 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     const file = [...data.files].find(one => one.type.startsWith('image/'));
     if (!file) return;
     event.preventDefault();
-    void bring(file, undefined);
+    // Typing in the document's own text: the picture goes where the caret is,
+    // as text pasted there would.
+    const current = editing;
+    if (current && current.path === undefined && current.area.isConnected) {
+      void bringIntoBox(file, current.area, current.area.selectionStart, current.area.selectionEnd);
+      return;
+    }
+    // Otherwise after the block last pressed on this sheet, or — with none —
+    // at the end of the sheet.
+    const host = current?.host;
+    const at = (host ? blockEnd(host) : undefined) ?? pressedEnd();
+    void bring(file, at);
+  }
+
+  /**
+   * The top-level block a node is in, as its place among the sheet's blocks:
+   * a place survives the redraw that replaces the element.
+   */
+  let lastPressed: { sheet: number; index: number } | undefined;
+
+  function topBlock(node: HTMLElement | null): HTMLElement | undefined {
+    let block = node?.closest<HTMLElement>('[data-span]') ?? null;
+    while (block && !block.parentElement?.classList.contains('dp-sheet')) {
+      block = block.parentElement?.closest<HTMLElement>('[data-span]') ?? null;
+    }
+    return block ?? undefined;
+  }
+
+  function blocksOf(section: HTMLElement | undefined): HTMLElement[] {
+    return section
+      ? [...section.children].filter((one): one is HTMLElement =>
+        one instanceof HTMLElement && one.dataset['span'] !== undefined && !one.classList.contains('dp-append'))
+      : [];
+  }
+
+  function rememberPressed(node: HTMLElement | null): void {
+    const block = topBlock(node);
+    const section = sections[active - 1];
+    if (!block || !section?.contains(block)) return;
+    const index = blocksOf(section).indexOf(block);
+    if (index >= 0) lastPressed = { sheet: active, index };
+  }
+
+  /** The end of the block a node is in. */
+  function blockEnd(node: HTMLElement): number | undefined {
+    const block = topBlock(node);
+    return block ? spanOf(block)?.end : undefined;
+  }
+
+  /** The end of the block last pressed on the sheet being looked at. */
+  function pressedEnd(): number | undefined {
+    if (!lastPressed || lastPressed.sheet !== active) return undefined;
+    const block = blocksOf(sections[active - 1])[lastPressed.index];
+    return block ? spanOf(block)?.end : undefined;
   }
 
   function onDragOver(event: DragEvent): void {
@@ -548,13 +605,38 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   }
 
   async function bring(file: File, at: number | undefined): Promise<void> {
+    const path = await made(file);
+    if (path !== undefined) place(path, at);
+  }
+
+  /** The picture made a file in the workspace: its path, or undefined when the host could not. */
+  async function made(file: File): Promise<string | undefined> {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const made = options.createImage?.({ bytes, name: file.name, type: file.type });
-    if (!made) {
+    const one = options.createImage?.({ bytes, name: file.name, type: file.type });
+    if (!one) {
       options.onError?.(t('editor.view.imageFailed'));
-      return;
+      return undefined;
     }
-    place(made.path, at);
+    return one.path;
+  }
+
+  /**
+   * Writes the `@import` line into the open box at the caret, a paragraph of
+   * its own: the blank lines it needs are added only where they are missing.
+   */
+  async function bringIntoBox(file: File, area: HTMLTextAreaElement, start: number, end: number): Promise<void> {
+    const path = await made(file);
+    if (path === undefined || !area.isConnected) return;
+    const before = area.value.slice(0, start);
+    const after = area.value.slice(end);
+    const lead = before === '' || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+    const trail = after === '' || after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
+    const text = `${lead}@import "${path}"${trail}`;
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(start, end);
+    // Through the browser's own insertion, so Ctrl+Z in the box takes it back.
+    if (!owner.execCommand('insertText', false, text)) area.setRangeText(text, start, end, 'end');
+    area.dispatchEvent(new Event('input'));
   }
 
   /** Writes the `@import` line. Where the picture came from no longer matters. */
@@ -1370,7 +1452,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       } else draw();
       return;
     }
-    commit(() => ({
+    const was = source;
+    const done = commit(() => ({
       span: current.span,
       text: current.prefix + typed,
       path: current.path,
@@ -1379,6 +1462,34 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         ? 'editor.did.source'
         : current.fresh ? 'editor.did.addText' : 'editor.did.editText')),
     }), active);
+    if (done && current.path === undefined) askDropFiles(was, source);
+  }
+
+  /**
+   * After an edit that took text out of the document: the workspace files the
+   * text named and the document now names nowhere are offered for deletion.
+   * Asked once the edit is made and whatever opens next has opened, so the
+   * question is the last thing on the screen.
+   */
+  function askDropFiles(before: string, after: string): void {
+    const remove = options.deleteResource;
+    if (!remove || readOnly) return;
+    const paths = droppedReferences(before, after).filter(path => !isAddress(path));
+    if (paths.length === 0) return;
+    setTimeout(() => {
+      dropForm?.close();
+      dropForm = openFilesDrop({
+        owner,
+        root,
+        locale: settings.locale,
+        paths,
+        onClose: () => { dropForm = undefined; },
+        onDelete: chosen => {
+          const refused = chosen.map(path => remove(path)).filter((one): one is string => one !== undefined);
+          return refused.length > 0 ? refused.join('\n') : undefined;
+        },
+      });
+    }, 0);
   }
 
   const CLICKABLE = '.dp-grid, .dp-canvas, .dp-canvas-host, .dp-block-source, .dp-format-bar, .dp-caption,'
@@ -1455,6 +1566,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     // detached node — and the editor would blur and close on the way up.
     event.preventDefault();
     press = { x: event.clientX, y: event.clientY };
+    // Where a picture pasted next lands, when no text box is open.
+    rememberPressed(target);
 
     // Remember what was pressed before closing anything, then find it again:
     // closing redraws, and the element pressed is replaced by an equal one.
@@ -2044,6 +2157,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     active = Math.min(active, sections.length || 1);
     drawTabs(sections.map((section, i) => ({
       title: section.dataset['title'] ?? t('editor.sheet.untitled', { index: i + 1 }),
+      number: section.dataset['number'],
       empty: section.textContent?.trim() === '',
     })));
     refresh('keep');
@@ -2087,16 +2201,17 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     return coverApart() && sheet >= 2 ? sheet + 1 : sheet;
   }
 
-  function drawTabs(labels: readonly { title: string; empty: boolean }[]): void {
+  function drawTabs(labels: readonly { title: string; number?: string | undefined; empty: boolean }[]): void {
     tabbar.replaceChildren();
     tabs = [];
 
     labels.forEach((label, i) => {
       const index = i + 1;
       const sheet = sheetOfTab(index);
-      // The cover and the page after it are one sheet: moving or closing
-      // either would take the other with it, so neither is offered.
-      const fixed = coverApart() && sheet === 1;
+      // With the cover on a tab of its own, every page after it is a page
+      // like any other: it can be moved and closed. Only the cover stays put.
+      const apart = coverApart();
+      const fixed = (apart && index === 1) || sections[i]?.dataset['cover'] === 'true';
       const tab = element('button', 'dp-tab') as HTMLButtonElement;
       tab.type = 'button';
       tab.setAttribute('role', 'tab');
@@ -2107,20 +2222,20 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       tab.append(owner.createTextNode(label.title));
 
       tab.addEventListener('click', () => select(index));
-      // The page after the cover is named by its `##`, which renaming the
-      // sheet would not touch: the sheet's name is its `#`, on the cover's tab.
+      // The page after the cover is named by its `##`; the sheet's own name
+      // is its `#`, on the cover's tab. Each tab renames the heading it shows.
       tab.addEventListener('dblclick', () => {
-        if (!readOnly && !(fixed && index === 2)) beginRename(tab, sheet, label.title);
+        if (!readOnly) beginRename(tab, sheet, label.title, label.number, apart && index === 2);
       });
       tab.addEventListener('dragstart', event => {
         if (readOnly || fixed) { event.preventDefault(); return; }
-        dragging = sheet;
-        event.dataTransfer?.setData('text/plain', String(sheet));
+        dragging = index;
+        event.dataTransfer?.setData('text/plain', String(index));
       });
       tab.addEventListener('dragover', event => {
         event.preventDefault();
-        if (dragging === undefined || dragging === sheet || fixed) return;
-        tab.classList.add(dragging < sheet ? 'dp-drop-after' : 'dp-drop-before');
+        if (dragging === undefined || dragging === index || fixed) return;
+        tab.classList.add(dragging < index ? 'dp-drop-after' : 'dp-drop-before');
       });
       tab.addEventListener('dragleave', () => {
         tab.classList.remove('dp-drop-before', 'dp-drop-after');
@@ -2129,8 +2244,10 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         event.preventDefault();
         const from = dragging;
         dragging = undefined;
-        if (from === undefined || from === sheet || fixed) return;
-        commit(() => moveSheet(parseDocument(source), source, from, sheet), tabOfSheet(sheet));
+        if (from === undefined || from === index || fixed) return;
+        commit(() => (apart
+          ? movePage(parseDocument(source), source, from - 1, index - 1)
+          : moveSheet(parseDocument(source), source, from, index)), index);
       });
 
       if (labels.length > 1 && !fixed) {
@@ -2141,7 +2258,11 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         close.addEventListener('click', event => {
           event.stopPropagation();
           if (readOnly) return;
-          commit(() => removeSheet(parseDocument(source), source, sheet), tabOfSheet(Math.max(1, sheet - 1)));
+          const was = source;
+          const removed = commit(() => (apart
+            ? removePage(parseDocument(source), source, index - 1)
+            : removeSheet(parseDocument(source), source, sheet)), Math.max(1, index - 1));
+          if (removed) askDropFiles(was, source);
         });
         tab.append(close);
       }
@@ -2225,13 +2346,23 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   }
 
   /** Renaming edits the heading the name comes from; there is no other name. */
-  function beginRename(tab: HTMLElement, index: number, title: string): void {
+  function beginRename(tab: HTMLElement, index: number, shown: string, number?: string, afterCover = false): void {
     // The tab keeps the width it had. Letting the box size itself shifts every
     // tab to its right while the name is being typed.
     tab.style.width = `${tab.getBoundingClientRect().width}px`;
+    // The heading's number is worked out, not written: it stays beside the
+    // box, and only the words are offered for editing. Kept in the box, it
+    // would be written into the heading and shown twice.
+    const prefix = number !== undefined && shown.startsWith(`${number} `) ? number : undefined;
+    const title = prefix === undefined ? shown : shown.slice(prefix.length + 1);
     const input = element('input', 'dp-tab-rename') as HTMLInputElement;
     input.value = title;
-    tab.replaceChildren(input);
+    if (prefix === undefined) tab.replaceChildren(input);
+    else {
+      const label = element('span', 'dp-tab-number');
+      label.textContent = prefix;
+      tab.replaceChildren(label, input);
+    }
     input.focus();
     input.select();
 
@@ -2244,7 +2375,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       const name = input.value.trim();
       tab.style.width = '';
       if (!accept || name === '' || name === title) { draw(); return; }
-      commit(() => renameSheet(parseDocument(source), source, index, name, path => options.readResource?.(path)), tabOfSheet(index));
+      commit(() => renameSheet(parseDocument(source), source, index, name, path => options.readResource?.(path), afterCover),
+        afterCover ? 2 : tabOfSheet(index));
     };
     input.addEventListener('blur', () => finish(true));
     input.addEventListener('keydown', event => {
@@ -2306,6 +2438,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         endEdit(true);
         namesForm?.close();
         deleteForm?.close();
+        dropForm?.close();
         grid = undefined;
         canvas = undefined;
         picture = undefined;
@@ -2332,6 +2465,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       pictureControls?.destroy();
       namesForm?.close();
       deleteForm?.close();
+      dropForm?.close();
       root.replaceChildren();
       root.classList.remove('dp-editor');
     },

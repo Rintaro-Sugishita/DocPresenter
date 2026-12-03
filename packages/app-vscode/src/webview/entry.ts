@@ -203,6 +203,10 @@ function mount(keep = true): void {
       const path = freeName(folder, name.replace(/\.[^.]+$/, '') || 'picture',
         extension, new Set(Object.keys(images)));
       send({ kind: 'create', path, bytes: [...picture.bytes] });
+      // Shown from the bytes at once, and the name taken: a second paste
+      // before the host answers must not be given the same name. The host's
+      // address replaces this one when the file is written.
+      images[path] = URL.createObjectURL(new Blob([picture.bytes as Uint8Array<ArrayBuffer>], { type: picture.type }));
       return { path: inDocument(documentPath, path) };
     },
     onChange: (edit, text) => {

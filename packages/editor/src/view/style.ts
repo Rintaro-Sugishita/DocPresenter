@@ -515,6 +515,10 @@ mark.dp-review-mark.dp-review-lit { background: rgba(255, 196, 0, .62); }
   font: inherit; font-weight: 600; border: 1px solid #1f5fa8; border-radius: 2px;
   padding: 0.1em 0.3em; width: 100%; min-width: 0; box-sizing: border-box;
 }
+/* 見出しの番号は計算で付くもので、名前の入力欄には入れない。欄の前に置くだけ。 */
+.dp-tab:has(.dp-tab-number) { display: inline-flex; align-items: center; gap: 0.3em; }
+.dp-tab-number { flex: none; color: #5a6270; }
+.dp-tab-number + .dp-tab-rename { flex: 1; width: auto; }
 .dp-tab-add { font-size: 15px; padding: 0.55em 0.8em; color: #5a6270; }
 /* 画像の操作。画像には開くソースが無いので、エディタの代わりにこれが立つ。
    どのボタンも、置いた取り込み行の属性 1 つを書き換えるだけである。 */

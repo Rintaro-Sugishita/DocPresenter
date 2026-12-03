@@ -179,6 +179,8 @@ describe('シート分割', () => {
     const doc = parseDocument('# 題名\n\n---\n\n## 認証方式\n\n---\n\n## 画面');
     const sheets = sheetsOf(doc, resolveDocument(doc));
     expect(sheets.map(s => s.title)).toEqual(['題名', '1 認証方式', '2 画面']);
+    // 番号は別にも持つ。名前の変更で見出しの語だけを差し出すため。
+    expect(sheets.map(s => s.number)).toEqual([undefined, '1', '2']);
   });
 
   it('末尾の --- も 1 枚と数える', () => {

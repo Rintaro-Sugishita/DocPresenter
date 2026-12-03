@@ -2,7 +2,7 @@
   "name": "docpresenter",
   "displayName": "DocPresenter",
   "description": "%extension.description%",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "rintaro-sugishita",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
@@ -52,6 +52,8 @@
       { "command": "docpresenter.markdownTableToExcel", "title": "%command.markdownTableToExcel.title%", "category": "DocPresenter" },
       { "command": "docpresenter.pasteExcelTable", "title": "%command.pasteExcelTable.title%", "category": "DocPresenter" },
       { "command": "docpresenter.exportSingleMarkdown", "title": "%command.exportSingleMarkdown.title%", "category": "DocPresenter" },
+      { "command": "docpresenter.exportSingleMarkdownEmbedded", "title": "%command.exportSingleMarkdownEmbedded.title%", "category": "DocPresenter" },
+      { "command": "docpresenter.exportZip", "title": "%command.exportZip.title%", "category": "DocPresenter" },
       { "command": "docpresenter.markdown.bold", "title": "%command.markdown.bold.title%", "category": "DocPresenter", "enablement": "editorLangId == markdown" },
       { "command": "docpresenter.markdown.italic", "title": "%command.markdown.italic.title%", "category": "DocPresenter", "enablement": "editorLangId == markdown" },
       { "command": "docpresenter.markdown.code", "title": "%command.markdown.code.title%", "category": "DocPresenter", "enablement": "editorLangId == markdown" },
@@ -90,6 +92,8 @@
         { "command": "docpresenter.newDiagram", "when": "explorerResourceIsFolder", "group": "navigation@9" },
         { "command": "docpresenter.openEditor", "when": "resourceExtname == .md", "group": "navigation@9" },
         { "command": "docpresenter.exportSingleMarkdown", "when": "resourceExtname == .md", "group": "docpresenter@3" },
+        { "command": "docpresenter.exportSingleMarkdownEmbedded", "when": "resourceExtname == .md", "group": "docpresenter@4" },
+        { "command": "docpresenter.exportZip", "when": "resourceExtname == .md", "group": "docpresenter@5" },
         { "command": "docpresenter.readBackPptx", "when": "resourceExtname == .pptx", "group": "navigation@9" },
         { "command": "docpresenter.openInExcel", "when": "resourceExtname == .table", "group": "navigation@9" },
         { "command": "docpresenter.exportTables", "when": "resourceExtname == .table || explorerResourceIsFolder", "group": "docpresenter@1" },
@@ -110,6 +114,8 @@
         { "command": "docpresenter.markdownTableToExcel", "when": "editorLangId == markdown" },
         { "command": "docpresenter.pasteExcelTable", "when": "editorLangId == markdown" },
         { "command": "docpresenter.exportSingleMarkdown", "when": "resourceExtname == .md || activeCustomEditorId == docpresenter.sheets" },
+        { "command": "docpresenter.exportSingleMarkdownEmbedded", "when": "resourceExtname == .md || activeCustomEditorId == docpresenter.sheets" },
+        { "command": "docpresenter.exportZip", "when": "resourceExtname == .md || activeCustomEditorId == docpresenter.sheets" },
         { "command": "docpresenter.openEditor", "when": "resourceExtname == .md" },
         { "command": "docpresenter.openToSide", "when": "resourceExtname == .md" },
         { "command": "docpresenter.exportHtml", "when": "activeCustomEditorId == docpresenter.sheets" },
@@ -176,6 +182,7 @@
     "@docpresenter/editor": "*",
     "@docpresenter/markdown": "*",
     "@docpresenter/pdf": "*",
-    "@docpresenter/xlsx": "*"
+    "@docpresenter/xlsx": "*",
+    "fflate": "^0.8.3"
   }
 }

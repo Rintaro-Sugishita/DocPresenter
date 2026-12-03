@@ -7,6 +7,7 @@
 // that is absolute on this machine (`C:\…`, `/home/…`) is taken as written.
 
 import * as vscode from 'vscode';
+import { fileReferences } from '@docpresenter/markdown';
 import { t } from './l10n.js';
 
 /** Where an `@import` path sits in the text: the characters inside the quotes. */
@@ -37,6 +38,9 @@ export function importLinks(text: string): ImportLink[] {
   }
   return links;
 }
+
+/** Every file a document names (see `fileReferences`). */
+export const documentReferences = fileReferences;
 
 /** What kind of path was written, which decides where it is looked for. */
 export function pathKind(path: string): 'address' | 'machine' | 'workspace' | 'relative' {

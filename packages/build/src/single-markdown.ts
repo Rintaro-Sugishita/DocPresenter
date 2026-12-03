@@ -9,10 +9,10 @@
 // (章 2.1, 図 3, 表 1) are written in as text, because no other reader would
 // work them out.
 
-import { DEFAULT_LOCALE, type Locale } from '@docpresenter/base';
+import { DEFAULT_LOCALE, utf8Bytes, type Locale } from '@docpresenter/base';
 import { parseDiagram, renderDiagram, standaloneSvg, withParts } from '@docpresenter/diagram';
 import {
-  describe, documentVariables, expandVariables, formatGrid, isAddress, joinPath, parseTable,
+  describe, documentVariables, expandVariables, formatGrid, isAddress, isWorkspacePath, joinPath, parseTable,
   relativeTo, selectRows, type NumberedElement,
 } from '@docpresenter/markdown';
 import { prepare, type PreparedDocument } from './build.js';
@@ -25,6 +25,13 @@ export interface SingleMarkdownOptions {
   /** The theme's CSS, for the drawings' look inside their SVG files. */
   readonly theme: string;
   readonly locale?: Locale;
+  /**
+   * Everything in the one file: drawings and the workspace's pictures as
+   * `data:` URLs in the text (base64), so there is no folder beside it to
+   * lose. A picture the workspace cannot hand over as a `data:` URL is linked
+   * as before. `files` is then empty.
+   */
+  readonly embed?: boolean;
 }
 
 export interface SingleMarkdown {
@@ -58,6 +65,20 @@ export function singleMarkdown(given: Workspace, root: Root, options: SingleMark
     return text === '' ? '' : `**${text}**`;
   };
   const link = (path: string): string => (isAddress(path) ? path : relativeTo(options.out, path));
+  const embed = options.embed === true;
+  /** A workspace picture as a `data:` URL, when embedding and the workspace can say it. */
+  const inline = (path: string): string | undefined =>
+    (embed && !isAddress(path) ? workspace.dataUrl?.(path) : undefined);
+  /** `![…](local)` written in the text, with the picture carried in. */
+  const pictures = (text: string, from: string): string => (!embed ? text
+    : outsideCode(text, PROSE_PICTURE, (whole, written) => {
+      const bare = written.startsWith('<') ? written.slice(1, -1) : written;
+      if (!isWorkspacePath(bare) || !PICTURE.test(bare)) return whole;
+      let path = bare;
+      try { path = decodeURI(bare); } catch { /* 書いたまま */ }
+      const url = workspace.dataUrl?.(joinPath(from, path).replace(/^\/+/, ''));
+      return url === undefined ? whole : whole.replace(written, url);
+    }));
 
   const parts: string[] = [];
   const source = workspace.read(root.path) ?? '';
@@ -72,7 +93,7 @@ export function singleMarkdown(given: Workspace, root: Root, options: SingleMark
         break;
       }
       case 'prose':
-        parts.push(words(block.text.replace(/\r/g, '')));
+        parts.push(pictures(words(block.text.replace(/\r/g, '')), root.path));
         break;
       case 'separator':
         parts.push('---');
@@ -93,6 +114,11 @@ export function singleMarkdown(given: Workspace, root: Root, options: SingleMark
           const svg = renderDiagram(drawing, picture => workspace.dataUrl?.(joinPath(path, picture)) ?? picture,
             undefined, locale);
           const stem = path.slice(path.lastIndexOf('/') + 1).replace(/\.dgm$/i, '');
+          if (embed) {
+            const url = `data:image/svg+xml;base64,${base64(utf8Bytes(standaloneSvg(svg, options.theme)))}`;
+            parts.push([`![${plain(said) || stem}](${url})`, said].filter(one => one !== '').join('\n\n'));
+            break;
+          }
           let file = `${folder}/${stem}.svg`;
           for (let n = 2; files.has(file); n++) file = `${folder}/${stem}-${n}.svg`;
           files.set(file, standaloneSvg(svg, options.theme));
@@ -101,7 +127,7 @@ export function singleMarkdown(given: Workspace, root: Root, options: SingleMark
           parts.push([`\`\`\`mermaid\n${text.replace(/\n+$/, '')}\n\`\`\``, said].filter(one => one !== '').join('\n\n'));
         } else if (PICTURE.test(path) || isAddress(path)) {
           const alt = block.attributes.get('alt') ?? plain(said);
-          parts.push([`![${alt}](${link(path)})`, said].filter(one => one !== '').join('\n\n'));
+          parts.push([`![${alt}](${inline(path) ?? link(path)})`, said].filter(one => one !== '').join('\n\n'));
         } else {
           parts.push(`[${path}](${link(path)})`);
         }
@@ -110,6 +136,24 @@ export function singleMarkdown(given: Workspace, root: Root, options: SingleMark
     }
   }
   return { text: `${parts.filter(one => one.trim() !== '').join('\n\n')}\n`, files, prepared };
+}
+
+/** `![alt](path)` in prose; the path is the second group, as `outsideCode` hands it over. */
+const PROSE_PICTURE = /!\[([^\]]*)\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+"[^"]*")?\s*\)/g;
+
+/** Bytes as base64, without the runtime's own helpers (this package runs everywhere). */
+function base64(bytes: Uint8Array): string {
+  const table = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i]!;
+    const b = bytes[i + 1];
+    const c = bytes[i + 2];
+    out += table[a >> 2]! + table[((a & 3) << 4) | ((b ?? 0) >> 4)]!
+      + (b === undefined ? '=' : table[((b & 15) << 2) | ((c ?? 0) >> 6)]!)
+      + (c === undefined ? '=' : table[c & 63]!);
+  }
+  return out;
 }
 
 /** A caption without its bold marks, for a picture's alternative text. */

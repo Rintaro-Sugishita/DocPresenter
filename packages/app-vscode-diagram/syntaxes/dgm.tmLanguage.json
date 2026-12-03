@@ -59,6 +59,7 @@
         { "include": "#rows-inline" },
         { "include": "#rows-block" },
         { "include": "#group" },
+        { "include": "#group-block" },
         { "include": "#lane-block" },
         { "include": "#line-node" },
         { "include": "#connection" },
@@ -117,6 +118,29 @@
         "6": { "patterns": [{ "include": "#members" }] },
         "7": { "name": "punctuation.section.braces.end.dgm" }
       }
+    },
+
+    "group-block": {
+      "comment": "`group id \"label\" {` with its members on the lines below and `}` closing it (spec/dgm.md §3.3, the canonical form). A region of its own, so that its closing brace does not close the section.",
+      "begin": "^\\s*(group)\\s+([A-Za-z0-9_぀-鿿]+)\\s*(\"[^\"]*\")?\\s*(?:(TB|TD|BT|LR|RL)\\s*)?(\\{)([^}]*)$",
+      "beginCaptures": {
+        "1": { "name": "keyword.other.group.dgm" },
+        "2": { "name": "entity.name.tag.dgm" },
+        "3": { "name": "string.quoted.double.label.dgm", "patterns": [{ "include": "#inline" }] },
+        "4": { "name": "keyword.other.direction.dgm" },
+        "5": { "name": "punctuation.section.braces.begin.dgm" },
+        "6": { "patterns": [{ "include": "#members" }] }
+      },
+      "end": "^([^}#]*)(\\})\\s*$",
+      "endCaptures": {
+        "1": { "patterns": [{ "include": "#members" }] },
+        "2": { "name": "punctuation.section.braces.end.dgm" }
+      },
+      "name": "meta.group.dgm",
+      "patterns": [
+        { "include": "#comments" },
+        { "include": "#members" }
+      ]
     },
 
     "lane-block": {

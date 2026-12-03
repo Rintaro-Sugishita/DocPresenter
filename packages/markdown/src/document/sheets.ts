@@ -14,6 +14,11 @@ export interface Sheet {
   readonly index: number;
   /** For the tab. Computed, never stored. */
   readonly title: string;
+  /**
+   * The heading's number at the front of `title` ("3."), when it has one.
+   * Not part of the heading's words: renaming the sheet leaves it out.
+   */
+  readonly number?: string;
   readonly blocks: readonly Block[];
   /** From the first block to the last, excluding the separators themselves. */
   readonly span: ByteSpan;
@@ -40,6 +45,7 @@ export function sheetsOf(
   return groups.map(({ blocks, at }, i) => ({
     index: i + 1,
     title: titleOf(blocks, i + 1, resolved, locale),
+    ...numberOf(blocks, resolved),
     blocks,
     span: blocks.length === 0
       ? { start: at, end: at }
@@ -67,6 +73,12 @@ export function importedHeadingOf(
     } catch { /* 読めない文書は名前を貸さない */ }
   }
   return undefined;
+}
+
+function numberOf(blocks: readonly Block[], resolved: ResolvedDocument | undefined): { number?: string } {
+  const heading = blocks.find(block => block.kind === 'heading');
+  const number = heading && resolved?.elements.find(element => element.block === heading)?.number;
+  return number ? { number } : {};
 }
 
 function titleOf(

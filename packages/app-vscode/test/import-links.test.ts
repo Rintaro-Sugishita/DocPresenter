@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { importLinks, importTarget, pathKind, registerImportLinks } from '../src/import-links.js';
-import { give, linkers, Uri } from './fake-vscode.js';
+import { documentReferences, importLinks, importTarget, pathKind, registerImportLinks } from '../src/import-links.js';
+import { pictureAt, registerImageHover } from '../src/image-hover.js';
+import { give, hovers, linkers, Uri } from './fake-vscode.js';
 
 const DOC = [
   '# 設計',
@@ -55,5 +56,52 @@ describe('@import をリンクにする', () => {
     expect(links[0]!.range.start).toMatchObject({ line: 2, character: 9 });
     expect(links[0]!.range.end).toMatchObject({ line: 2, character: 9 + 'auth/login.dgm'.length });
     expect(links[1]!.target?.fsPath).toBe('/w/shared/glossary.table');
+  });
+});
+
+describe('文書が名指すファイル', () => {
+  it('@import とリンク・画像の行き先を拾い、Web やページ内やコードの中は拾わない', () => {
+    const text = [
+      '@import "assets/a.png"',
+      '![図](img/b%20c.png "題") と [仕様](../spec.md#x) と [外](https://e.com/x.png)',
+      '[ページ内](#top) [メール](mailto:a@b) `[code](no.png)` ![](<C:\\shots\\d.png>)',
+      '```',
+      '![](in-code.png)',
+      '```',
+    ].join('\n');
+    const found = documentReferences(text);
+    expect(found.map(one => [one.kind, one.path])).toEqual([
+      ['import', 'assets/a.png'],
+      ['link', 'img/b c.png'],
+      ['link', '../spec.md'],
+      ['link', 'C:\\shots\\d.png'],
+    ]);
+    const second = found[1]!;
+    expect(text.slice(second.start, second.end)).toBe('img/b%20c.png');
+  });
+});
+
+describe('画像の参照にポインタを置くと画像を出す', () => {
+  it('画像のパスの上でだけ拾う', () => {
+    const line = '見て ![図](shots/login.png) と [表](t.table)';
+    const at = line.indexOf('login');
+    expect(pictureAt(line, at)?.path).toBe('shots/login.png');
+    expect(pictureAt(line, 0)).toBeUndefined();
+    expect(pictureAt(line, line.indexOf('t.table'))).toBeUndefined();
+    expect(pictureAt('@import "\\\\server\\share\\x.jpg"', 12)?.path).toBe('\\\\server\\share\\x.jpg');
+    expect(pictureAt('![](https://e.com/x.png)', 8)).toBeUndefined();
+  });
+
+  it('ある画像だけを、その範囲に出す', async () => {
+    give({ 'docs/shots/login.png': 'png' });
+    registerImageHover();
+    const provider = hovers[hovers.length - 1]!.provider;
+    const line = '![図](shots/login.png)';
+    const document = { uri: Uri.file('/w/docs/design.md'), lineAt: () => ({ text: line }) };
+    const shown = await provider.provideHover(document as never, { line: 0, character: 8 });
+    expect(shown?.contents.value).toContain('/w/docs/shots/login.png');
+    const missing = await provider.provideHover(
+      { ...document, lineAt: () => ({ text: '![](nothing.png)' }) } as never, { line: 0, character: 5 });
+    expect(missing).toBeUndefined();
   });
 });

@@ -113,7 +113,27 @@ export const languages = {
     renamers.push({ selector, provider });
     return { dispose: () => undefined };
   },
+  registerHoverProvider: (selector: unknown, provider: HoverProvider) => {
+    hovers.push({ selector, provider });
+    return { dispose: () => undefined };
+  },
 };
+interface HoverProvider {
+  provideHover(
+    document: { uri: Uri; lineAt(line: number): { text: string } },
+    position: { line: number; character: number },
+  ): Promise<Hover | undefined>;
+}
+/** What the extension registered to show on hover. */
+export const hovers: { selector: unknown; provider: HoverProvider }[] = [];
+export class MarkdownString {
+  supportHtml = false;
+  isTrusted = false;
+  constructor(readonly value = '') {}
+}
+export class Hover {
+  constructor(readonly contents: MarkdownString, readonly range?: Range) {}
+}
 /** What the extension registered to rename with F2. */
 export const renamers: { selector: unknown; provider: unknown }[] = [];
 
