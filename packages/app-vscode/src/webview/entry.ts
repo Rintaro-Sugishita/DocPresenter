@@ -10,7 +10,7 @@ import { followColourScheme, isLocale, toLf, useDarkStyle } from '@docpresenter/
 import { PAGE_STYLE } from '../page-style.js';
 import { VSCODE_MESSAGES } from '../messages.js';
 import { isWorkbookPath, splitWorkbookPath, withWorkbooks } from '@docpresenter/xlsx';
-import { coverFieldsFrom, coverRows, joinPath, parseDocument, renderDocument, resolveDocument } from '@docpresenter/markdown';
+import { coverFieldsFrom, coverRows, isMinutes, joinPath, parseDocument, renderDocument, resolveDocument } from '@docpresenter/markdown';
 import {
   createHistory, DEFAULT_SETTINGS, mountSheetView, starterResource,
   type EditorSettings, type Picture, type ResourceKind, type SheetView,
@@ -19,6 +19,7 @@ import { drawMermaid } from '@docpresenter/editor/mermaid';
 import { useItemSettings } from '@docpresenter/diagram';
 import { answerRenderRequest, useTheme } from './render-requests.js';
 import { createReviewUi } from './review-ui.js';
+import { createMinutesUi } from './minutes-ui.js';
 import { freeName, inDocument, inWorkspace, resourceFolder } from '../paths.js';
 import type { ExportFormat, FromView, ToView } from '../protocol.js';
 
@@ -94,9 +95,16 @@ const reviews = createReviewUi({
   locale: () => settings.locale,
   view: () => view,
   state: {
-    get: () => vscode.getState() as { mode?: 'edit' | 'view'; marks?: boolean } | undefined,
+    get: () => vscode.getState() as { mode?: 'edit' | 'view'; marks?: boolean; panel?: boolean } | undefined,
     set: state => vscode.setState(state),
   },
+});
+
+// Minutes (`kind: minutes`): the buttons that write a decision, an action, the time.
+const minutes = createMinutesUi({
+  view: () => view,
+  locale: () => settings.locale,
+  reading: () => reviews.mode === 'view',
 });
 
 const loader = {
@@ -114,8 +122,12 @@ let repository: unknown;
 const render = (text: string): string => {
   const doc = parseDocument(text);
   // The cover is shown as it will be printed, apart from the first page.
-  const coverPage = coverRows(doc.frontmatter.raw, coverFieldsFrom(repository), settings.locale);
-  return renderDocument(doc, resolveDocument(doc, settings.locale), { loader, path: documentPath, coverPage });
+  // Minutes have none, and their first sheet is shown as written.
+  const coverPage = isMinutes(doc.frontmatter.raw)
+    ? undefined : coverRows(doc.frontmatter.raw, coverFieldsFrom(repository), settings.locale);
+  return renderDocument(doc, resolveDocument(doc, settings.locale), {
+    loader, path: documentPath, ...(coverPage === undefined ? {} : { coverPage }),
+  });
 };
 
 /**
@@ -212,6 +224,7 @@ function mount(keep = true): void {
     onChange: (edit, text) => {
       if (edit.path === undefined) {
         source = text;
+        minutes.update(source);
         send({ kind: 'change', span: edit.span, description: edit.description, text: edit.text });
         return;
       }
@@ -264,6 +277,7 @@ function mount(keep = true): void {
   });
   if (at > 0) view.select(at);
   reviews.apply();
+  minutes.update(source);
   if (scroll > 0) {
     const put = (): void => {
       const now = document.querySelector<HTMLElement>('.dp-editor-pane');

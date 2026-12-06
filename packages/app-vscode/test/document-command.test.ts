@@ -73,7 +73,7 @@ describe('新しい文書', () => {
     expect(made).toMatch(/^---\ndocument: SD-AUTH-003\ntitle: 定例会 第 3 回\ndate: \d{4}-\d{2}-\d{2}\n/);
     expect(made).not.toContain('template:');
     expect(made).toContain('## 決定事項');
-    expect(made).toMatch(/^contents: false$/m);
+    expect(made).toMatch(/^kind: minutes$/m);
     expect(made).toContain('| No. | 内容 | 担当 | 期限 |');
     expect(held.has('docs/meeting-03/revision.md')).toBe(false);
   });

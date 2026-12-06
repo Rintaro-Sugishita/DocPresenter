@@ -20,7 +20,7 @@ describe('frontmatter の入力補完', () => {
     give({});
     const items = (await offered('---\ndocument: SD-001\ntitle: T\n|\npaper: A4\n---\n\n# T\n'))!;
     const labels = items.map(one => one.label);
-    expect(labels).toEqual(['version', 'status', 'author', 'updated', 'date', 'theme', 'output', 'contents', 'figures']);
+    expect(labels).toEqual(['version', 'status', 'author', 'updated', 'date', 'theme', 'output', 'contents', 'figures', 'kind']);
     expect(items[0]!.insertText).toBe('version: ');
   });
 

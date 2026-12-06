@@ -14,13 +14,23 @@ export const PAGE_STYLE = `
   .dp-modes button[aria-pressed="true"] { background: #1f5fa8 !important; color: #fff !important; }
   .dp-marks { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
   .dp-marks[hidden] { display: none; }
+  .dp-export .dp-panel-toggle[aria-pressed="true"] { background: #eef3fa; border-color: #1f5fa8; color: #1f5fa8; }
+  .dp-export .dp-panel-toggle[hidden] { display: none; }
   .dp-bar-gap { flex: 0 0 14px; }
+  /* 議事録モード。書き足すボタンは編集中だけ。 */
+  .dp-minutes { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; }
+  .dp-minutes[hidden] { display: none; }
+  .dp-minutes-badge { padding: 2px 8px; border-radius: 10px; background: #e7f0e3; color: #2f6b1f; font-weight: 600; cursor: default; }
+  .dp-minutes[data-reading] button { display: none; }
   .dp-review-panel {
     flex: 0 0 280px; overflow: auto; border-left: 1px solid #e3e6ea; background: #fafbfc;
     font: 12px/1.5 system-ui, sans-serif; color: #1f2329; padding: 8px 10px; box-sizing: border-box;
   }
   .dp-review-panel[hidden] { display: none; }
-  .dp-review-panel h2 { font-size: 13px; margin: 2px 0 8px; }
+  .dp-review-panel h2 { font-size: 13px; margin: 2px 0 8px; display: flex; align-items: center; }
+  .dp-review-panel h2 > span { flex: 1; }
+  .dp-review-close { font: 16px/1 system-ui, sans-serif; border: 0; background: none; color: #6b7280; cursor: pointer; padding: 0 4px; border-radius: 3px; }
+  .dp-review-close:hover { background: #e3e6ea; color: #1f2329; }
   .dp-review-entry { padding: 6px 8px; border: 1px solid #e3e6ea; border-radius: 4px; background: #fff; margin-bottom: 6px; cursor: pointer; }
   .dp-review-entry:hover { border-color: #e0a800; }
   .dp-review-entry .dp-review-head { color: #6b7280; }

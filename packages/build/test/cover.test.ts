@@ -59,4 +59,15 @@ describe('表紙', () => {
   it('# で始まらない文書には表紙を作らない', () => {
     expect(titlePage('<section class="dp-sheet" data-sheet="1">\n<p>本文</p>\n</section>\n')).toBeUndefined();
   });
+
+  it('議事録（kind: minutes）には表紙も目次も付けず、上から書いたとおりに出す', async () => {
+    const minutes = DOC.replace('output: [html]', 'output: [html]\nkind: minutes')
+      + ['## 二', '', '## 三', '', '## 四', '', '## 五', '', '## 六', ''].join('\n');
+    const result = await build(workspace({ 'a.md': minutes, ...THEME }));
+    const page = result.artifacts.find(one => one.format === 'html')!.text!;
+    expect(page).not.toContain('class="dp-front"');
+    expect(page).not.toContain('class="dp-title-page"');
+    expect(page).not.toContain('class="dp-index dp-index-contents"');
+    expect(page.slice(page.indexOf('<section class="dp-sheet"'))).toContain('ログイン機能');
+  });
 });

@@ -10,7 +10,7 @@ import {
   removeImportLine, renameFigure, setFenceView, setImportAttribute, sheetsOf, headingAttribute, setHeadingAttribute, viewOf, type MermaidView, type Sheet,
   enterInList, indentListItems, labelCandidates, cellAt, type TableFile, type TextChange,
   PAPER_NAMES, paperOf, paperStyle, paperValue, setFrontmatterKey, type Paper, markdownTables, tableFromTsv,
-  droppedReferences,
+  droppedReferences, toggleTaskLine, TASK_STYLE,
 } from '@docpresenter/markdown';
 import { createSuggestions } from './suggest.js';
 import {
@@ -30,6 +30,7 @@ import { createOverlayEditor } from '@docpresenter/diagram';
 import { createGrid, type CellChoices, type Grid, type GridPosition } from './grid.js';
 import { attachZoom, createMenu, fitOverlays, type MenuItem } from '@docpresenter/base';
 import { EDITOR_STYLE } from './style.js';
+import { createFind } from './find.js';
 import { injectMathStyle } from '../math.js';
 import { BASE_STYLE, useDarkStyle } from '@docpresenter/base';
 import { DIAGRAM_STYLE } from '@docpresenter/diagram';
@@ -191,6 +192,14 @@ export interface SheetView {
    * as if it were let go, so that a save straight after keeps it.
    */
   flush(): void;
+  /**
+   * One change to the document made from outside the page — a button of the
+   * host's — written as an edit on the page is: undone by Ctrl+Z, written by
+   * the host. Given `caret`, a byte offset of the document after the change,
+   * the text there is opened for typing with the caret on it. Measured on
+   * `source` after `flush`.
+   */
+  write(change: { span: { start: number; end: number }; text: string; description: string }, caret?: number): boolean;
   destroy(): void;
 }
 
@@ -288,6 +297,11 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   const tabbar = element('div', 'dp-tabbar');
   tabbar.setAttribute('role', 'tablist');
   root.append(pane, tabbar);
+  // The words selected, marked elsewhere on the page; and Ctrl+F.
+  const finder = createFind({
+    root, pane, say: () => t,
+    reveal: sheet => { const at = sections.indexOf(sheet); if (at >= 0) select(at + 1); },
+  });
   // Every sheet, one to a line, as Excel lists them: a row of tabs longer
   // than the window has no other way to reach the one at the far end.
   tabbar.addEventListener('contextmenu', event => {
@@ -1533,6 +1547,13 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     if (readOnly) return;
     // A link about to be followed opens no editor.
     if (event.button === 0 && followed(event)) { event.preventDefault(); return; }
+    // A task's box is ticked where it is, with one press; the text stays shut.
+    const task = (event.target as HTMLElement | null)?.closest<HTMLElement>('.dp-task-box');
+    if (task && pane.contains(task)) {
+      event.preventDefault();
+      if (event.button === 0) toggleTask(task);
+      return;
+    }
     // The switch on a Mermaid block is a button, not a way into the text.
     if ((event.target as HTMLElement | null)?.closest('.dp-mermaid-switch, .dp-code-copy, .dp-figure-tools, .dp-zoom-bar')) return;
     // The margin beside a ＋ is only there to keep it under the pointer.
@@ -1838,6 +1859,52 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       text: `\n\n@import "${made.path}"`,
       ...described(ed(kind === 'table' ? 'editor.did.addTable' : 'editor.did.addDiagram')),
     }), active);
+  }
+
+  /**
+   * Ticks a task's box, or clears it: the one character between its brackets.
+   * A block open for typing is written back first; the line is found again
+   * after it, moved by what that block grew or shrank by.
+   */
+  function toggleTask(box: HTMLElement): void {
+    const raw = box.dataset['task']?.split(',').map(Number);
+    if (!raw || raw.length !== 2 || raw.some(Number.isNaN)) return;
+    let span = { start: raw[0]!, end: raw[1]! };
+    const open = editing;
+    if (open) {
+      const length = byteLength(source);
+      endEdit(true);
+      const grew = byteLength(source) - length;
+      if (open.path === undefined && span.start >= open.span.end) span = { start: span.start + grew, end: span.end + grew };
+    }
+    const line = sliceBytes(source, span.start, span.end);
+    const written = toggleTaskLine(line);
+    if (written === undefined) return;
+    const ticking = /\[[xX]\]/.test(written.slice(0, written.indexOf(']') + 1));
+    commit(() => ({
+      span, text: written, ...described(ed(ticking ? 'editor.did.taskCheck' : 'editor.did.taskUncheck')),
+    }), active);
+  }
+
+  /**
+   * Opens the prose (or the heading with its prose) that holds a byte offset
+   * of the document, on whatever sheet it is, with the caret there.
+   */
+  function editAt(offset: number): void {
+    const block = [...pane.querySelectorAll<HTMLElement>('.dp-sheet > [data-span]')]
+      .filter(node => node.dataset['doc'] === undefined
+        && (node.classList.contains('dp-prose') || /^H[1-6]$/.test(node.tagName)))
+      .find(node => { const span = spanOf(node); return span !== undefined && span.start <= offset && offset <= span.end; });
+    if (!block) return;
+    const sheet = block.closest<HTMLElement>('.dp-sheet');
+    const at = sheet ? sections.indexOf(sheet) : -1;
+    if (sheet?.hidden && at >= 0) select(at + 1);
+    beginEdit(block);
+    const open = editing;
+    if (!open || open.path !== undefined || offset < open.span.start || offset > open.span.end) return;
+    const caret = sliceBytes(source, open.span.start, offset).length;
+    open.area.setSelectionRange(caret, caret);
+    open.area.focus();
   }
 
   /** Paths contain dots and slashes; an attribute selector needs them quoted. */
@@ -2162,6 +2229,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     })));
     refresh('keep');
     restore(place);
+    finder.refresh();
   }
 
   /**
@@ -2431,6 +2499,18 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       mounted?.flush();
       endEdit(true);
     },
+    write(change, caret) {
+      if (readOnly) return false;
+      endEdit(true);
+      // Nothing to write: only the place to type.
+      if (change.text === '' && change.span.start === change.span.end) {
+        if (caret !== undefined) editAt(caret);
+        return true;
+      }
+      const done = commit(() => ({ span: change.span, text: change.text, description: change.description }), active);
+      if (done && caret !== undefined) editAt(caret);
+      return done;
+    },
     setReadOnly(on) {
       if (on === readOnly) return;
       if (on) {
@@ -2462,6 +2542,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     destroy() {
       owner.removeEventListener('keydown', onKeyDown);
       owner.removeEventListener('paste', onPaste);
+      finder.destroy();
       pictureControls?.destroy();
       namesForm?.close();
       deleteForm?.close();
@@ -2485,7 +2566,7 @@ function injectStyle(document: Document): void {
   style.id = 'dp-editor-style';
   // Each package styles its own chrome; the shell puts them together. Opening
   // the drawing editor on its own needs only the first two.
-  style.textContent = [BASE_STYLE, DIAGRAM_STYLE, EDITOR_STYLE].join('\n');
+  style.textContent = [BASE_STYLE, DIAGRAM_STYLE, TASK_STYLE, EDITOR_STYLE].join('\n');
   document.head.append(style);
   // Its dark counterpart, inert until the host turns the screen dark.
   useDarkStyle(document, 'editor', style.textContent);

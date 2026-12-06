@@ -192,7 +192,7 @@ export function completionContext(text: string, at: number): CompletionContext |
  */
 export const FRONTMATTER_KEYS = [
   'document', 'title', 'version', 'status', 'author', 'updated', 'date',
-  'theme', 'paper', 'output', 'contents', 'figures',
+  'theme', 'paper', 'output', 'contents', 'figures', 'kind',
 ] as const;
 
 /** Where the cursor is in the front matter: writing a key, or the value of one. */
