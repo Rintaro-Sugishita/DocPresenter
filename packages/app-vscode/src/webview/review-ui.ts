@@ -27,7 +27,7 @@ export type Mode = 'edit' | 'view';
 /** What a new comment is about: where, how exactly, and the words, to show on the form. */
 type Found = NonNullable<ReturnType<typeof selectionAnchor>>;
 
-interface Saved { mode?: Mode; marks?: boolean }
+interface Saved { mode?: Mode; marks?: boolean; panel?: boolean }
 
 export interface ReviewUiOptions {
   readonly send: (message: FromView) => void;
@@ -45,12 +45,15 @@ export function createReviewUi(options: ReviewUiOptions) {
   const marksLabel = document.querySelector<HTMLLabelElement>('.dp-marks');
   const marksBox = marksLabel?.querySelector<HTMLInputElement>('input') ?? null;
   const panel = document.querySelector<HTMLElement>('.dp-review-panel');
+  const panelButton = document.querySelector<HTMLButtonElement>('.dp-panel-toggle');
   const editor = document.getElementById('editor')!;
   const t = () => VSCODE_MESSAGES.in(options.locale());
 
   const saved = options.state.get() ?? {};
   let mode: Mode = saved.mode === 'view' ? 'view' : 'edit';
   let marks = saved.marks !== false;
+  /** Whether the list beside the page is open, while reading with the comments shown. */
+  let panelOpen = saved.panel !== false;
   let notes: readonly ReviewNote[] = [];
   let placed: PlacedNote[] = [];
   let page: HTMLElement | undefined;
@@ -59,7 +62,7 @@ export function createReviewUi(options: ReviewUiOptions) {
   // the pointer is for when they are off.
   attachReviewCards(editor, () => (bubbles() ? [] : placed), options.locale());
 
-  const remember = (): void => options.state.set({ mode, marks });
+  const remember = (): void => options.state.set({ mode, marks, panel: panelOpen });
   const showing = (): boolean => !!bar && (mode === 'view' || marks);
   /** Whether the comments stay on the page as bubbles. The same switch as the marks. */
   const bubbles = (): boolean => !!bar && marks;
@@ -103,6 +106,8 @@ export function createReviewUi(options: ReviewUiOptions) {
   /** A bubble pressed: its entry in the list, in the review mode. */
   function pick(key: string): void {
     if (mode !== 'view' || !panel) return;
+    // Pressed while the list is shut: it opens, to show the entry.
+    if (panel.hidden && marks) { panelOpen = true; remember(); list(); }
     const index = placed.findIndex(one => one.note.key === key);
     const entry = panel.querySelectorAll<HTMLElement>('.dp-review-entry')[index];
     entry?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -111,13 +116,33 @@ export function createReviewUi(options: ReviewUiOptions) {
     entry?.classList.add('dp-review-flash');
   }
 
-  /** The panel beside the page: every comment on the document, in review mode. */
+  /**
+   * The panel beside the page: every comment on the document, in review mode,
+   * while the comments are shown. The reader can shut it and open it again
+   * from the bar.
+   */
   function list(): void {
+    if (panelButton) {
+      panelButton.hidden = mode !== 'view' || !marks;
+      panelButton.setAttribute('aria-pressed', String(panelOpen));
+    }
     if (!panel) return;
-    panel.hidden = mode !== 'view';
+    const was = panel.hidden;
+    panel.hidden = mode !== 'view' || !marks || !panelOpen;
+    // The page is narrower or wider now: the bubbles are placed again.
+    if (was !== panel.hidden) layout();
     if (panel.hidden) return;
     const heading = document.createElement('h2');
-    heading.textContent = t()('vscode.review.panel', { count: notes.length });
+    const title = document.createElement('span');
+    title.textContent = t()('vscode.review.panel', { count: notes.length });
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'dp-review-close';
+    close.textContent = '×';
+    close.title = t()('vscode.review.panelClose');
+    close.setAttribute('aria-label', t()('vscode.review.panelClose'));
+    close.addEventListener('click', () => setPanel(false));
+    heading.append(title, close);
     const items = placed.map(({ note, state, shown }) => {
       const item = document.createElement('div');
       item.className = 'dp-review-entry';
@@ -254,7 +279,14 @@ export function createReviewUi(options: ReviewUiOptions) {
     paint();
   }
 
+  function setPanel(open: boolean): void {
+    panelOpen = open;
+    remember();
+    list();
+  }
+
   for (const button of modeButtons) button.addEventListener('click', () => setMode(button.dataset['mode'] as Mode));
+  panelButton?.addEventListener('click', () => setPanel(!panelOpen));
   marksBox?.addEventListener('change', () => { marks = marksBox.checked; remember(); paint(); });
   if (marksBox) marksBox.checked = marks;
 

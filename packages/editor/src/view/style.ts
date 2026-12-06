@@ -559,4 +559,27 @@ mark.dp-review-mark.dp-review-lit { background: rgba(255, 196, 0, .62); }
    and text selection would open on top of it. */
 .dp-grid, .dp-tabbar, .dp-figure { -webkit-touch-callout: none; }
 .dp-grid, .dp-tabbar { -webkit-user-select: none; user-select: none; }
+/* A task's box is ticked with one press while editing; reading, it only shows. */
+.dp-editor:not(.dp-readonly) .dp-task-box[data-task] { cursor: pointer; }
+.dp-editor:not(.dp-readonly) .dp-task-box[data-task]:hover { box-shadow: 0 0 0 2px rgba(31, 95, 168, .25); }
+/* Words like those selected, everywhere on the page; and what a search found. */
+::highlight(dp-same) { background-color: rgba(173, 214, 255, .55); }
+::highlight(dp-find) { background-color: rgba(255, 200, 0, .45); }
+::highlight(dp-find-current) { background-color: rgba(255, 140, 0, .8); }
+.dp-editor { position: relative; }
+.dp-find {
+  position: absolute; top: 8px; right: 22px; z-index: 40; display: flex; align-items: center; gap: 2px;
+  padding: 4px 6px; background: #fff; border: 1px solid #c9ced6; border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18); font: 12px system-ui, sans-serif; color: #1f2329;
+}
+.dp-find-input { width: 200px; font: inherit; padding: 3px 6px; border: 1px solid #c9ced6; border-radius: 3px; outline: none; }
+.dp-find-input:focus { border-color: #1f5fa8; }
+.dp-find button {
+  font: inherit; min-width: 24px; height: 22px; padding: 0 4px; border: 1px solid transparent; border-radius: 3px;
+  background: none; color: #3a4048; cursor: pointer;
+}
+.dp-find button:hover { background: #eef1f5; }
+.dp-find .dp-find-case[aria-pressed="true"] { border-color: #1f5fa8; background: #eef3fa; color: #1f5fa8; }
+.dp-find-count { min-width: 64px; padding: 0 6px; color: #5a6270; text-align: center; white-space: nowrap; }
+.dp-find-count.dp-find-nothing { color: #b42318; }
 `;

@@ -18,6 +18,7 @@ export * from './document/variables.js';
 export * from './document/paper.js';
 export * from './document/settings.js';
 export * from './document/cover.js';
+export * from './document/kind.js';
 export * from './review.js';
 export * from './numbering/model.js';
 export * from './numbering/resolve.js';
@@ -28,6 +29,7 @@ export * from './html/path.js';
 export * from './html/span.js';
 export * from './html/math.js';
 export * from './html/katex-style.js';
+export { TASK_STYLE, toggleTaskLine } from './html/task.js';
 export {
   MERMAID_VIEWS, fenceInfo, fencesOf, mermaidFigure, setFenceView, viewOf,
   type Fence, type MermaidView,

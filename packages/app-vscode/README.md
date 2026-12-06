@@ -342,8 +342,18 @@ The templates and theme set up by the command are **files in your repository**: 
   and `https://…` links work too.
 - **Table of contents**: HTML and PDF exports open (after the cover) with contents made from the `##` and `###` headings; in a
   PDF each line has its page number after a dotted leader. The new-document template has `contents: true` in its
-  frontmatter, so a document has contents however few its sections (`false` leaves them out; the minutes template says
-  `false`). Without the line, five headings or more make contents. Add `contents: true` to a team's own template if wanted.
+  frontmatter, so a document has contents however few its sections (`false` leaves them out; minutes have none).
+  Without the line, five headings or more make contents. Add `contents: true` to a team's own template if wanted.
+- **Checkboxes**: `- [ ] to do` / `- [x] done` are drawn as items with a box (in HTML and PDF too). While editing, one
+  click on the box switches the line between `[ ]` and `[x]`.
+- **Find**: **Ctrl+F** opens a find box. Enter / Shift+Enter (F3 / Shift+F3) go to the next or previous match, onto
+  another sheet when that is where it is. Selecting words marks the same words lightly everywhere else on the page
+  (words selected in the paragraph being typed, too).
+- **Minutes mode**: a document with `kind: minutes` in its frontmatter (one made from the minutes template) opens in
+  the minutes mode. It has no cover (on screen, in HTML or in PDF) and no contents unless asked for. The bar's **Time**
+  puts the time where you are writing, **+ Decision** adds a line under the decisions heading and **+ Action** a row to
+  the action items, and starts you writing there; Ctrl+Z takes each back. Add `kind: minutes` to minutes made from the
+  earlier template.
 - **Paper turned**: a figure or table set to landscape paper (`{page="landscape"}`) is shown at the width of that paper on
   the screen too, when the document names its paper (a PDF prints it alone on a page turned that way).
   Set on a **heading** (`## Screen items {#sec-items page="landscape"}`, or right-click the heading → Paper), it turns the

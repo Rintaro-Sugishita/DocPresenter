@@ -435,8 +435,9 @@ function minutes(answers: TemplateValues, words: Words): string {
     'author: ""',
     'theme: default',
     'output: [html, pdf]',
-    // Minutes are read from the top: no table of contents, however many headings.
-    'contents: false',
+    // Minutes are read from the top: no cover, no table of contents, however
+    // many headings — and the editor opens them in its minutes mode.
+    'kind: minutes',
     '---',
     '',
     `# ${answers.title}`,

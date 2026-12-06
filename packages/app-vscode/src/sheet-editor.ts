@@ -600,6 +600,13 @@ ${exportBar ? `<div class="dp-export" role="toolbar" aria-label="${t('vscode.exp
     <button type="button" data-mode="view" aria-pressed="false">${t('vscode.mode.view')}</button>
   </span>
   <label class="dp-marks" title="${t('vscode.mode.marksTitle')}"><input type="checkbox" checked> ${t('vscode.mode.marks')}</label>
+  <button type="button" class="dp-panel-toggle" aria-pressed="true" title="${t('vscode.mode.panelTitle')}" hidden>${t('vscode.mode.panel')}</button>
+  <span class="dp-minutes" role="group" aria-label="${t('vscode.minutes.badge')}" hidden>
+    <span class="dp-minutes-badge" title="${t('vscode.minutes.badgeTitle')}">${t('vscode.minutes.badge')}</span>
+    <button type="button" data-minutes="time" title="${t('vscode.minutes.timeTitle')}">${t('vscode.minutes.time')}</button>
+    <button type="button" data-minutes="decision" title="${t('vscode.minutes.decisionTitle')}">${t('vscode.minutes.decision')}</button>
+    <button type="button" data-minutes="action" title="${t('vscode.minutes.actionTitle')}">${t('vscode.minutes.action')}</button>
+  </span>
   <span class="dp-bar-gap"></span>
   <span class="dp-export-label">${t('vscode.exportBar')}</span>
   <button type="button" data-format="html">HTML</button>

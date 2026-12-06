@@ -97,7 +97,7 @@ function offsets(editor: vscode.TextEditor): { start: number; end: number } {
 }
 
 /** Keys whose values are offered once the key is written. */
-const VALUED = new Set(['paper', 'theme', 'output', 'contents', 'figures', 'status', 'updated', 'date']);
+const VALUED = new Set(['paper', 'theme', 'output', 'contents', 'figures', 'status', 'updated', 'date', 'kind']);
 
 /**
  * What goes in the front matter: at a line's start, the keys DocPresenter reads
@@ -154,6 +154,7 @@ async function valueChoices(document: vscode.TextDocument, key: string): Promise
           return item;
         });
     case 'contents': case 'figures': return values(['true', 'false']);
+    case 'kind': return values(['minutes']);
     case 'output': return values(['[html, pdf]', '[html, pdf, pptx]', '[pdf]', '[html]', '[pptx]']);
     case 'status': return values(['draft', 'review', 'approved']);
     case 'updated': case 'date': return values([localDate(new Date())], vscode.CompletionItemKind.Value);

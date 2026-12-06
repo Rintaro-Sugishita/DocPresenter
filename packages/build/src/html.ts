@@ -6,9 +6,9 @@
 // Nothing about the result depends on where it is put.
 
 import {
-  coverFieldsFrom, describe, headingsOf, isAddress, renderDocument, paperOf, paperStyle,
+  coverFieldsFrom, describe, headingsOf, isAddress, isMinutes, renderDocument, paperOf, paperStyle,
   type DiffMarks, type DocumentFile,
-  type ResolvedDocument, type ResourceLoader, hasMath, KATEX_STYLE, MATH_RULES,
+  type ResolvedDocument, type ResourceLoader, hasMath, KATEX_STYLE, MATH_RULES, TASK_STYLE,
 } from '@docpresenter/markdown';
 import { parse as parseYaml } from 'yaml';
 import { asLf, type Workspace } from './workspace.js';
@@ -35,6 +35,8 @@ export const BASE_PAGE_STYLE = [
   '  :where(:root:not(.dp-paged)) :where(.dp-front > .dp-cover-page > dl) {'
     + ' width: 62%; margin: 10vh 0 0 auto; }',
   '}',
+  // `- [ ]`: the box a task is shown with.
+  TASK_STYLE,
 ].join('\n');
 
 export interface PageOptions {
@@ -85,7 +87,8 @@ export function renderPage(options: PageOptions): string {
     ...(options.diagramNotes === false ? { diagramNotes: false } : {}),
   });
   // What comes before the first `##` is the title page; the body starts there.
-  const titled = titlePage(rendered);
+  // Minutes have none: they are read from the top, as they were written.
+  const titled = isMinutes(raw) ? undefined : titlePage(rendered);
   const body = titled?.body ?? rendered;
 
   return [
@@ -228,7 +231,9 @@ function cover(options: PageOptions, page?: string): string {
  * body's "12 / 13" counts the body alone.
  */
 function front(options: PageOptions, title?: string): string {
-  const parts = [cover(options, title), contents(options), figures(options)]
+  // Minutes carry no cover: what they are is in their own table at the top.
+  const minutes = isMinutes(options.document.frontmatter.raw);
+  const parts = [minutes ? '' : cover(options, title), contents(options), figures(options)]
     .filter(part => part !== '');
   if (parts.length === 0) return '';
   return `<section class="dp-front">\n${parts.join('\n')}\n</section>`;
@@ -248,6 +253,8 @@ function wanted(options: PageOptions, name: string, count: number): boolean {
   const asked = options.document.frontmatter.raw[name];
   if (asked === true) return count > 0;
   if (asked === false) return false;
+  // Minutes are read from the top: a list at the front only when asked for.
+  if (isMinutes(options.document.frontmatter.raw)) return false;
   return count >= LIST_LEAST;
 }
 
