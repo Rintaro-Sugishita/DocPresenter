@@ -14,6 +14,8 @@ export const EDITOR_STYLE = `
 .dp-editor { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; contain: inline-size; background: #f4f5f7; }
 .dp-editor-pane { flex: 1; overflow: auto; padding: 2.5em 0; }
 .dp-editor-pane > .dp-page {
+  /* Ctrl+wheel: see attachPageZoom. */
+  zoom: var(--dp-page-zoom, 1);
   background: #fff; max-width: 48em; margin: 0 auto 2em;
   /* The left margin is wider: heading numbers hang in it, and the ＋ that adds
      between blocks sits in it. The width of the text is the same. */
@@ -257,9 +259,9 @@ export const EDITOR_STYLE = `
 /* The zoom bar would sit where these buttons are, over them; on a figure in
    the editor it goes to the bottom corner instead. */
 .dp-figure > .dp-figure-body > .dp-zoom-bar { top: auto; bottom: 4px; }
-/* While a drawing or a table is open, its own bar runs along the top, where
-   these buttons would sit over its buttons: they move just above the figure. */
-.dp-figure:has(.dp-canvas, .dp-canvas-host, .dp-grid) > .dp-figure-tools { top: auto; bottom: 100%; margin-bottom: 4px; }
+/* While a drawing or a table is open, its own bar is laid over the top edge,
+   where these buttons would sit over its buttons: they move just below the figure. */
+.dp-figure:has(.dp-canvas, .dp-canvas-host, .dp-grid) > .dp-figure-tools { top: 100%; bottom: auto; margin-top: 4px; }
 .dp-figure-names, .dp-figure-delete {
   font: 11px system-ui, sans-serif; color: #3a4048; cursor: pointer;
   background: #fff; border: 1px solid #c9ced6; border-radius: 3px; padding: 2px 8px;
@@ -388,6 +390,21 @@ mark.dp-review-mark.dp-review-lit { background: rgba(255, 196, 0, .62); }
 /* The grid editor. It is editor chrome, not the document: the printed table
    is styled by the theme, and this is the thing you type into. */
 .dp-grid { font-family: system-ui, sans-serif; font-size: 13px; }
+/* On the page, a table or a drawing opened for editing stays where it was:
+   its bars are laid over what is above it, as the bar over a paragraph is,
+   instead of pushing it down. The drawing editor on its own keeps its bar
+   in line. */
+.dp-figure-body > .dp-grid, .dp-figure-body > .dp-canvas { position: relative; }
+.dp-figure-body > .dp-grid > .dp-grid-bars,
+.dp-figure-body > .dp-canvas > .dp-canvas-bar,
+.dp-figure-body > .dp-canvas-bar {
+  position: absolute; left: 0; bottom: 100%; z-index: 4; margin: 0 0 6px;
+  box-sizing: border-box; max-width: 100%; width: max-content;
+  background: #fff; border: 1px solid #d3d7dd; border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.15);
+}
+.dp-figure-body > .dp-grid > .dp-grid-bars { padding: 4px 4px 0; }
+.dp-figure-body > .dp-canvas > .dp-canvas-bar, .dp-figure-body > .dp-canvas-bar { padding: 4px; }
 .dp-grid .dp-format-bar { position: static; margin-bottom: 0.5em; width: fit-content; }
 .dp-grid-table { table-layout: fixed; }
 .dp-grid-bar {
@@ -437,23 +454,31 @@ mark.dp-review-mark.dp-review-lit { background: rgba(255, 196, 0, .62); }
 }
 .dp-grid-bar button:disabled { opacity: 0.4; cursor: default; }
 
+/* The grid is also a .dp-table, so on a page the theme draws it as it draws
+   the printed table: the same padding, rules and heading, and the rows at the
+   same height. What follows under :where() weighs nothing, and is only how the
+   grid looks where no theme is (the drawing editor's item table). */
 .dp-grid-table { border-collapse: collapse; width: 100%; }
-.dp-grid-table th, .dp-grid-table td {
+:where(.dp-grid-table) :is(th, td) {
   border: 1px solid #c8ccd2; padding: 0.3em 0.5em; vertical-align: top;
-  font-weight: 400; text-align: left; outline: none; position: relative;
   /* A row added with nothing in it would otherwise be a line too thin to aim
      at. On a table cell, height is a minimum. */
   height: 1.7em;
 }
-.dp-grid-table th { background: #eef0f3; font-weight: 600; }
+:where(.dp-grid-table) td { font-weight: 400; }
+:where(.dp-grid-table) th { background: #eef0f3; font-weight: 600; }
+.dp-grid-table :is(th, td) { outline: none; position: relative; }
+/* A heading's width is its column's share of the table, padding and rule
+   included, as it was measured on the printed table. */
+.dp-grid-table th { box-sizing: border-box; }
 .dp-grid-table .dp-align-left { text-align: left; }
 .dp-grid-table .dp-align-center { text-align: center; }
 .dp-grid-table .dp-align-right { text-align: right; }
 /* The grid wears the document's own style classes, so the theme's tokens have
    to reach it. The selection outline must still win over a fill. */
-.dp-grid-table .dp-bottom-thick { border-bottom: 2px solid #2d3138; }
-.dp-grid-table .dp-bottom-double { border-bottom: 3px double #2d3138; }
-.dp-grid-table .dp-right-thick { border-right: 2px solid #2d3138; }
+:where(.dp-grid-table) .dp-bottom-thick { border-bottom: 2px solid #2d3138; }
+:where(.dp-grid-table) .dp-bottom-double { border-bottom: 3px double #2d3138; }
+:where(.dp-grid-table) .dp-right-thick { border-right: 2px solid #2d3138; }
 /* A picked rectangle. The cell the keyboard is on keeps its own outline. */
 .dp-grid-table .dp-grid-picked { background: rgba(31, 95, 168, .10); }
 .dp-grid-table .dp-grid-at { box-shadow: inset 0 0 0 2px #1f5fa8; }
@@ -474,11 +499,27 @@ mark.dp-review-mark.dp-review-lit { background: rgba(255, 196, 0, .62); }
    the cell's own text shows through; typing into it flips the cell to editing,
    which is the only way IME input can be caught from the first keystroke. */
 .dp-grid-input {
-  position: absolute; inset: 0; width: 100%; box-sizing: border-box;
+  position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box;
   font: inherit; text-align: inherit; border: none; outline: none;
-  padding: 0.3em 0.5em; margin: 0;
+  /* The cell's own padding, whatever the theme makes it: the text typed
+     sits where the text shown was. */
+  padding: inherit; margin: 0; display: block;
+  resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
   background: transparent; color: transparent; caret-color: transparent;
 }
+/* How far the pages are zoomed, while they are not at 100%; pressed, back to 100%. */
+.dp-editor { position: relative; }
+.dp-page-zoom {
+  position: absolute; right: 1.2em; bottom: 3em; z-index: 5;
+  font: 12px system-ui, sans-serif; padding: 0.3em 0.7em;
+  border: 1px solid #c8ccd2; border-radius: 999px; background: #fff; color: #3a4048;
+  box-shadow: 0 1px 3px rgba(0,0,0,.15); cursor: pointer; opacity: .9;
+}
+.dp-page-zoom:hover { opacity: 1; background: #f0f3f7; }
+.dp-page-zoom[hidden] { display: none; }
+/* The open cell's label holds the box's text, line breaks and all, so the
+   cell grows with what is typed. */
+.dp-grid-text-raw { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dp-grid-editing .dp-grid-text { visibility: hidden; }
 .dp-grid-editing .dp-grid-input { background: #fff; color: inherit; caret-color: auto; }
 

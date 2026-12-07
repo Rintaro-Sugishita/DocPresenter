@@ -143,6 +143,7 @@ style {
 ![A .table open as a grid, with fill and text colour](https://raw.githubusercontent.com/Rintaro-Sugishita/DocPresenter/HEAD/packages/app-vscode/images/en/3-table.png)
 
 - It works like a spreadsheet: click to select, move with the arrow keys, type to overwrite, Enter or Tab to commit and move on.
+  **Alt+Enter** (or Shift+Enter) breaks the line inside a cell. The file has it as `<br>`; an open cell shows it as a line break.
 - Select a range with Shift+arrows or by dragging. Copy and paste to and from Excel and other spreadsheets.
 - Right-click to add or delete rows and columns, and to merge or unmerge cells.
 - Drag a column's edge to set its width. Set fill, text colour and alignment for a cell, a row, a column or the header.
@@ -335,7 +336,7 @@ The templates and theme set up by the command are **files in your repository**: 
 - A `.dgm` on its own opens on DocPresenter Diagram's canvas: right-click it → **"Open in DocPresenter Diagram"**.
 - Every edit is written back as **one byte range per action**. Undo, the unsaved dot and the Git diff all work as usual,
   because edits are handed to VS Code as a `WorkspaceEdit`.
-- **Ctrl+S** saves with the paragraph or table cell being typed in written back first.
+- **Ctrl+S** saves with the paragraph or table cell being typed in written back first. It stays open, the caret where it was.
 - **Links**: **Ctrl+click** a link in the text (a plain click while reading) to follow it. A link within the document
   (`[Background](#background)`) goes to that heading's sheet, `https://…` opens in the browser, and `other.md` opens in
   DocPresenter. Every heading has an anchor made as GitHub makes them, `{#…}` or not. In a PDF, links within the document
@@ -365,6 +366,8 @@ The templates and theme set up by the command are **files in your repository**: 
 - **Zooming a diagram:** **Ctrl+wheel** (or pinch on a touchpad) over a diagram, or the buttons that appear at its top right
   on hover (− / scale / + / fit to width). Pressing the scale goes back to 100%. A zoomed diagram scrolls in its frame;
   move it with **Space+drag** (or a middle-button drag). This is the screen only: files and exports are unaffected.
+- **Zooming the pages:** **Ctrl+wheel** (or pinch) anywhere but over a diagram. While not at 100%, the scale shows at the
+  bottom right; pressing it goes back to 100%. This is the screen only: files and exports are unaffected.
 
 ### Writing a document as text
 

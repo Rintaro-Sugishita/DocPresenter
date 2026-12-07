@@ -37,6 +37,26 @@ export interface GridPosition {
   readonly column: number;
 }
 
+/** Where the caret was in an open cell, as offsets into its text box. */
+export interface GridCaret {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * A cell is one line of the file, so a line break in it is written `<br>`
+ * (spec/table.md §2). The box shows it as the line break it is: nobody should
+ * have to type the tag, or read it, to put two lines in a cell.
+ */
+export function cellToBox(text: string): string {
+  return text.replace(/<br\s*\/?>/gi, '\n');
+}
+
+/** The box's text as the cell writes it: every line break a `<br>`. */
+export function boxToCell(text: string): string {
+  return text.replace(/\r?\n/g, '<br>');
+}
+
 export interface GridOptions {
   readonly owner: Document;
   readonly table: TableFile;
@@ -47,7 +67,13 @@ export interface GridOptions {
    *  survives the rebuild after every edit. */
   readonly target: string;
   /** Runs one operation as an edit on the table's file. */
-  readonly apply: (make: () => Edit, at: GridPosition) => void;
+  readonly apply: (make: () => Edit, at: GridPosition, reopen?: GridCaret) => void;
+  /**
+   * Opens the cell at `at` for typing as the grid is built, the caret here:
+   * the grid is rebuilt after every edit, and a save made while typing (Ctrl+S)
+   * is not the author leaving the cell.
+   */
+  readonly reopen?: GridCaret | undefined;
   /** Tells the host where the selection went, so a redraw can restore it. */
   readonly move: (at: GridPosition) => void;
   readonly onTarget: (target: string) => void;
@@ -72,6 +98,39 @@ export interface GridOptions {
    * author was typing. It takes it when a cell is pressed.
    */
   readonly takeFocus?: boolean | undefined;
+  /**
+   * How the table looks where it is printed on the page, measured just before
+   * the grid takes its place: each column's share of the width, in percent,
+   * and the type. The grid takes both, so opening a table to edit it does not
+   * move its columns. Without it the grid works its widths out itself.
+   */
+  readonly shown?: ShownTable | undefined;
+}
+
+/** The printed table's columns and type, as measured on the page. */
+export interface ShownTable {
+  readonly widths: readonly number[];
+  readonly fontFamily: string;
+  readonly fontSize: string;
+}
+
+/**
+ * Measures a table as the page prints it, for {@link GridOptions.shown}.
+ * Undefined when it is not laid out (on a sheet not showing) or its columns
+ * are not the grid's.
+ */
+export function measureShownTable(table: HTMLTableElement, columns: number): ShownTable | undefined {
+  const heads = [...(table.tHead?.rows[0]?.cells ?? [])];
+  if (heads.length !== columns) return undefined;
+  const sizes = heads.map(cell => cell.getBoundingClientRect().width);
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  if (!(total > 0)) return undefined;
+  const style = table.ownerDocument.defaultView?.getComputedStyle(table);
+  return {
+    widths: sizes.map(size => Math.round(size / total * 1000) / 10),
+    fontFamily: style?.fontFamily ?? '',
+    fontSize: style?.fontSize ?? '',
+  };
 }
 
 /** The words one cell is offered, and whether anything else belongs there. */
@@ -102,6 +161,12 @@ export interface Grid {
    * arriving after the grid is gone would put it back on screen.
    */
   flush(): void;
+  /**
+   * Writes back the open cell and keeps it open, the caret where it was. The
+   * grid is rebuilt from the file, so it is the host that opens the cell
+   * again, from `reopen`.
+   */
+  save(): void;
 }
 
 export function createGrid(options: GridOptions): Grid {
@@ -123,9 +188,14 @@ export function createGrid(options: GridOptions): Grid {
   // A target the host remembers from an older build may no longer exist.
   let target = TARGETS.some(one => one === options.target) ? options.target : 'cell';
   const nodes = new Map<string, HTMLElement>();
-  const input = owner.createElement('input');
+  // A text area, not an input: a cell can hold more than one line.
+  const input = owner.createElement('textarea');
   input.className = 'dp-grid-input';
   input.spellcheck = false;
+  input.rows = 1;
+  // The open cell's label shows the box's text while it is typed in, so the
+  // cell grows with the lines; what it showed before is put back on leaving.
+  let mirrored: { label: HTMLElement; html: string } | undefined;
 
   // What the open cell is offered, under it, and the button that opens it on
   // a cell that is only picked — the pointer's way in, as a spreadsheet's
@@ -158,16 +228,35 @@ export function createGrid(options: GridOptions): Grid {
 
   const root = owner.createElement('div');
   root.className = 'dp-grid';
-  root.append(createBar(), createStyleBar(), toolbar.element, createTable());
+  // The bars in one box of their own, so a page can lay them over what is
+  // above the table rather than push the table down (the editor's style).
+  const bars = element('div', 'dp-grid-bars');
+  bars.append(createBar(), createStyleBar(), toolbar.element);
+  root.append(bars, createTable());
   root.addEventListener('paste', onPaste);
   root.addEventListener('copy', onCopy);
   root.addEventListener('cut', onCut);
   owner.addEventListener('mouseup', () => { dragging = false; });
   wireInput();
-  queueMicrotask(() => place(at, false, options.takeFocus !== false));
+  queueMicrotask(() => {
+    const reopen = options.reopen;
+    place(at, false, options.takeFocus !== false || reopen !== undefined);
+    if (!reopen) return;
+    startEditing('');
+    input.setSelectionRange(reopen.start, reopen.end);
+    toolbar.sync(input.value, input.selectionStart, input.selectionEnd);
+  });
   return {
     element: root,
     flush() { if (editing) commit(at); },
+    save() {
+      if (!editing || input.value === cellToBox(textOf(at))) return;
+      const caret = { start: input.selectionStart, end: input.selectionEnd };
+      const target = at;
+      const written = boxToCell(input.value);
+      editing = false;
+      options.apply(() => setCell(table, target.row, target.column, written), target, caret);
+    },
   };
 
   function element(tag: string, className: string): HTMLElement {
@@ -209,7 +298,10 @@ export function createGrid(options: GridOptions): Grid {
 
   function createTable(): HTMLElement {
     const grid = owner.createElement('table');
-    grid.className = 'dp-grid-table';
+    // The printed table's class as well: the theme's rules for it (padding,
+    // rules, the heading's line and alignment, stripes) are the grid's too,
+    // so a table opened to edit keeps its rows where they were.
+    grid.className = 'dp-grid-table dp-table';
 
     const head = owner.createElement('thead');
     const headRow = owner.createElement('tr');
@@ -230,6 +322,16 @@ export function createGrid(options: GridOptions): Grid {
     // word; those keep their room, and the given ones give way, on screen only.
     const floors = table.columns.map((column, c) => columnFloor(column.header, table.rows.flatMap(row =>
       row.cells.filter(cell => cell.column === c && cell.colspan === 1).map(shownText))));
+    // The page's own layout, when there was one to measure: the same columns,
+    // in the same type, as the table had a moment ago.
+    const shown = options.shown?.widths.length === columns ? options.shown : undefined;
+    if (shown) {
+      if (shown.fontFamily) grid.style.fontFamily = shown.fontFamily;
+      if (shown.fontSize) grid.style.fontSize = shown.fontSize;
+      heads.forEach((node, c) => { node.style.width = `${shown.widths[c]}%`; });
+      grid.append(head, createBody());
+      return grid;
+    }
     const fit = (): void => {
       const total = grid.clientWidth;
       if (total <= 0) return;
@@ -241,6 +343,11 @@ export function createGrid(options: GridOptions): Grid {
     const Observer = owner.defaultView?.ResizeObserver;
     if (Observer) new Observer(fit).observe(grid);
 
+    grid.append(head, createBody());
+    return grid;
+  }
+
+  function createBody(): HTMLElement {
     const tbody = owner.createElement('tbody');
     table.rows.forEach((row, r) => {
       const line = owner.createElement('tr');
@@ -250,9 +357,7 @@ export function createGrid(options: GridOptions): Grid {
       }
       tbody.append(line);
     });
-
-    grid.append(head, tbody);
-    return grid;
+    return tbody;
   }
 
   function cellNode(
@@ -347,6 +452,7 @@ export function createGrid(options: GridOptions): Grid {
     const same = resolved.row === at.row && resolved.column === at.column
       && input.parentElement === nodes.get(key(at));
 
+    unmirror();
     const was = nodes.get(key(at));
     was?.classList.remove('dp-grid-editing');
     if (!same) was?.classList.remove('dp-grid-at');
@@ -374,14 +480,35 @@ export function createGrid(options: GridOptions): Grid {
   function startEditing(initial: string): void {
     if (editing) return;
     editing = true;
-    input.value = initial === '' ? textOf(at) : initial;
+    input.value = initial === '' ? cellToBox(textOf(at)) : initial;
     nodes.get(key(at))?.classList.add('dp-grid-editing');
+    mirror();
     if (initial === '') input.select();
     else input.setSelectionRange(input.value.length, input.value.length);
     toolbar.element.hidden = false;
     toolbar.sync(input.value, input.selectionStart ?? 0, input.selectionEnd ?? 0);
     typed = initial !== '';
     showChoices();
+  }
+
+  /** Makes the open cell's label hold the box's text, so the cell is as tall as its lines. */
+  function mirror(): void {
+    const label = nodes.get(key(at))?.querySelector<HTMLElement>('.dp-grid-text');
+    if (!label) return;
+    if (mirrored?.label !== label) {
+      unmirror();
+      mirrored = { label, html: label.innerHTML };
+    }
+    // A last empty line has no height of its own; a zero-width space gives it one.
+    label.textContent = input.value.endsWith('\n') || input.value === '' ? `${input.value}\u200b` : input.value;
+    label.classList.add('dp-grid-text-raw');
+  }
+
+  function unmirror(): void {
+    if (!mirrored) return;
+    mirrored.label.innerHTML = mirrored.html;
+    mirrored.label.classList.remove('dp-grid-text-raw');
+    mirrored = undefined;
   }
 
   /** Shows what the open cell is offered, as far as it fits what is typed. */
@@ -477,11 +604,12 @@ export function createGrid(options: GridOptions): Grid {
   /** Writes the box back and moves on. */
   function commit(then: GridPosition): void {
     if (!editing) { place(then); return; }
-    const written = input.value;
+    const written = boxToCell(input.value);
     const before = textOf(at);
     const target = at;
     editing = false;
-    if (written === before) { place(then); return; }
+    // Compared as the box shows it: a `<br/>` the file has is not rewritten `<br>` unasked.
+    if (input.value === cellToBox(before)) { place(then); return; }
     options.apply(() => setCell(table, target.row, target.column, written), clamp(then));
   }
 
@@ -497,6 +625,7 @@ export function createGrid(options: GridOptions): Grid {
     input.addEventListener('input', () => {
       if (!editing && input.value !== '') startEditing(input.value);
       else if (editing) {
+        mirror();
         toolbar.sync(input.value, input.selectionStart ?? 0, input.selectionEnd ?? 0);
         typed = true;
         showChoices();
@@ -551,6 +680,21 @@ export function createGrid(options: GridOptions): Grid {
         // Alt+Down opens the list, as it does on a spreadsheet's list cell.
         if (event.key === 'ArrowDown' && event.altKey) { event.preventDefault(); return startEditing(''); }
         if (event.key === ' ' && offered.closed && single()) { event.preventDefault(); return cycle(); }
+      }
+
+      // Alt+Enter breaks the line, as it does in a spreadsheet's cell, and so
+      // does Shift+Enter; a plain Enter still commits and moves down. A cell
+      // that takes only the words on its list has no second line.
+      if (editing && event.key === 'Enter' && (event.altKey || event.shiftKey)
+        && !event.ctrlKey && !event.metaKey && !offered?.closed) {
+        event.preventDefault();
+        closeChoices();
+        // Through the browser's own insertion, so Ctrl+Z in the box takes it back.
+        if (!owner.execCommand('insertText', false, '\n')) {
+          input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
+          input.dispatchEvent(new Event('input'));
+        }
+        return;
       }
 
       switch (event.key) {
