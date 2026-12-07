@@ -27,7 +27,9 @@ import { DiagramEditError } from '@docpresenter/diagram';
 import { TableEditError } from '../table.js';
 import { createCanvas } from '@docpresenter/diagram';
 import { createOverlayEditor } from '@docpresenter/diagram';
-import { createGrid, type CellChoices, type Grid, type GridPosition } from './grid.js';
+import {
+  createGrid, measureShownTable, type CellChoices, type Grid, type GridCaret, type GridPosition,
+} from './grid.js';
 import { attachZoom, createMenu, fitOverlays, type MenuItem } from '@docpresenter/base';
 import { EDITOR_STYLE } from './style.js';
 import { createFind } from './find.js';
@@ -123,6 +125,13 @@ export interface SheetViewOptions {
    * top of it (the comments beside its shapes) has moved.
    */
   readonly onZoom?: (figure: HTMLElement) => void;
+  /** How large the pages are shown, 1 for as written: the zoom the page last had. */
+  readonly pageZoom?: number | undefined;
+  /**
+   * Called when Ctrl+wheel zooms the pages, with the new zoom: the host keeps
+   * it for the next mount, and whatever it put on the pages has moved.
+   */
+  readonly onPageZoom?: (zoom: number) => void;
   /**
    * More lines for the menu on a figure, from whoever shows comments: what
    * the press was on (a shape of a drawing, say) decides what they offer.
@@ -193,6 +202,11 @@ export interface SheetView {
    */
   flush(): void;
   /**
+   * Writes back whatever is being typed, as `flush` does, but leaves it open
+   * with the caret where it was: what Ctrl+S does while typing.
+   */
+  save(): void;
+  /**
    * One change to the document made from outside the page — a button of the
    * host's — written as an edit on the page is: undone by Ctrl+Z, written by
    * the host. Given `caret`, a byte offset of the document after the change,
@@ -227,7 +241,11 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   let deleteForm: FigureDeleteForm | undefined;
   /** The question asked after text naming files was taken out, while it is open. */
   let dropForm: FilesDropForm | undefined;
-  let grid: { path: string; at: GridPosition; target: string } | undefined;
+  let grid: {
+    path: string; at: GridPosition; target: string;
+    /** The cell to open again once the grid is rebuilt, after a save made while typing in it. */
+    reopen?: GridCaret | undefined;
+  } | undefined;
   let mounted: Grid | undefined;
   /** The diagram open for direct manipulation, and the shapes picked in it. */
   let canvas: {
@@ -297,6 +315,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   const tabbar = element('div', 'dp-tabbar');
   tabbar.setAttribute('role', 'tablist');
   root.append(pane, tabbar);
+  attachPageZoom();
   // The words selected, marked elsewhere on the page; and Ctrl+F.
   const finder = createFind({
     root, pane, say: () => t,
@@ -350,18 +369,25 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   interface BlockEdit {
     readonly host: HTMLElement;
     readonly original: string;
-    readonly span: { start: number; end: number };
+    /** Moved on by a save that keeps the box open (`saveOpen`), as are the next three. */
+    span: { start: number; end: number };
     readonly area: HTMLTextAreaElement;
     /** Written before the text. A new block needs the blank line that separates it. */
-    readonly prefix: string;
+    prefix: string;
     /** A new block, so an empty box means "never mind" rather than "delete this". */
-    readonly fresh: boolean;
+    fresh: boolean;
     /** The referenced file being edited, or undefined for the document. */
     readonly path: string | undefined;
     /** The text the box opened with: the range of the file, as it is in the file. */
-    readonly initial: string;
+    initial: string;
     /** The blocks after the host that the box holds too, hidden while it is open. */
     readonly merged: readonly HTMLElement[];
+    /**
+     * True once the box was written back while it stayed open: the markup it
+     * replaced shows the text from before, and the page around it measures
+     * its ranges on the file from before, so closing it draws the page again.
+     */
+    saved: boolean;
   }
 
   let toolbar = createToolbar(owner, applyFormat, settings.locale);
@@ -1083,20 +1109,27 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       return;
     }
 
+    // The table as the page printed it, still in the body: measured before
+    // the grid takes its place, so the grid opens with the same columns.
+    const printed = body.querySelector<HTMLTableElement>('table.dp-table');
+    const shown = printed ? measureShownTable(printed, table.columns.length) : undefined;
+
     mounted = createGrid({
       locale: settings.locale,
       owner,
       table,
+      shown,
       source: text,
       at: current.at,
       target: current.target,
-      apply: (make, next) => {
+      reopen: current.reopen,
+      apply: (make, next, reopen) => {
         // Only move the selection if the grid is still open. A write-back that
         // arrives as the grid is closing must still be applied, but it must
         // not bring the grid back.
         // Spread the live state, not the one captured when the grid was
         // built: the target may have been changed since.
-        if (grid?.path === current.path) grid = { ...grid, at: next };
+        if (grid?.path === current.path) grid = { ...grid, at: next, reopen };
         commit(() => {
           try {
             return { ...make(), path: current.path };
@@ -1119,6 +1152,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       },
     });
     body.replaceChildren(mounted.element);
+    // Opened again once; a later rebuild leaves the cell shut.
+    if (grid?.reopen) grid = { ...grid, reopen: undefined };
   }
 
   /**
@@ -1357,7 +1392,9 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       });
     }
 
-    const edit: BlockEdit = { host, original: host.innerHTML, span, area, prefix, fresh, path, initial, merged };
+    const edit: BlockEdit = {
+      host, original: host.innerHTML, span, area, prefix, fresh, path, initial, merged, saved: false,
+    };
     // What the box holds besides the block it opened in is not shown twice.
     for (const node of merged) node.hidden = true;
     host.classList.add('dp-editing');
@@ -1442,6 +1479,69 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     });
   }
 
+  /**
+   * Ctrl+wheel (and a pinch, which arrives as one) makes the pages larger or
+   * smaller, in the steps a browser takes. A drawing zooms itself under the
+   * pointer, as it always has; the pages zoom everywhere else. While they are
+   * not at 100% a badge says how far, and pressing it puts them back.
+   */
+  function attachPageZoom(): void {
+    const STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+    let zoom = options.pageZoom !== undefined && options.pageZoom > 0 ? options.pageZoom : 1;
+    // A trackpad sends many small deltas; a step is taken once they add up to a notch.
+    let gathered = 0;
+    const badge = owner.createElement('button');
+    badge.type = 'button';
+    badge.className = 'dp-page-zoom';
+    badge.addEventListener('mousedown', event => event.preventDefault());
+    badge.addEventListener('click', () => set(1, undefined));
+    root.append(badge);
+    show();
+
+    function show(): void {
+      pane.style.setProperty('--dp-page-zoom', String(zoom));
+      const percent = String(Math.round(zoom * 100));
+      badge.textContent = `${percent}%`;
+      badge.title = t('editor.view.zoomReset', { percent });
+      badge.hidden = zoom === 1;
+      // Over the pages, just above the sheet tabs, however tall they are.
+      badge.style.bottom = `${tabbar.offsetHeight + 12}px`;
+    }
+
+    function set(next: number, around: { x: number; y: number } | undefined): void {
+      if (next === zoom) return;
+      const box = pane.getBoundingClientRect();
+      const x = (around?.x ?? box.left + box.width / 2) - box.left;
+      const y = (around?.y ?? box.top) - box.top;
+      const ratio = next / zoom;
+      const left = pane.scrollLeft;
+      const top = pane.scrollTop;
+      zoom = next;
+      show();
+      // The point under the pointer stays under it.
+      pane.scrollLeft = (left + x) * ratio - x;
+      pane.scrollTop = (top + y) * ratio - y;
+      options.onPageZoom?.(zoom);
+    }
+
+    pane.addEventListener('wheel', event => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      // A drawing under the pointer has zoomed itself already.
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      gathered += event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      if (Math.abs(gathered) < 50) return;
+      const larger = gathered < 0;
+      gathered = 0;
+      const index = STEPS.findIndex(step => step >= zoom - 0.001);
+      const here = index < 0 ? STEPS.length - 1 : index;
+      const next = larger
+        ? STEPS[Math.min(STEPS.length - 1, STEPS[here]! > zoom + 0.001 ? here : here + 1)]!
+        : STEPS[Math.max(0, here - 1)]!;
+      set(next, { x: event.clientX, y: event.clientY });
+    }, { passive: false });
+  }
+
   /** Commits the open block, if any. `keep` false throws the changes away. */
   function endEdit(keep: boolean): void {
     const current = editing;
@@ -1460,7 +1560,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       // figure's body may have held a live grid, and restoring its HTML would
       // leave a picture of a grid with nothing wired to it — every button
       // clickable and dead. Draw it again instead.
-      if (current.path === undefined) {
+      if (current.path === undefined && !current.saved) {
         current.host.innerHTML = current.original;
         for (const node of current.merged) node.hidden = false;
       } else draw();
@@ -1477,6 +1577,43 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         : current.fresh ? 'editor.did.addText' : 'editor.did.editText')),
     }), active);
     if (done && current.path === undefined) askDropFiles(was, source);
+  }
+
+  /**
+   * Writes the open block back while it stays open, the caret where it is:
+   * a save in the middle of typing is not the author being done. Nothing is
+   * drawn — drawing replaces the box — so the box takes over the range its
+   * text now has, and closing it draws the page (`saved`). A file that would
+   * no longer read is let go as before, where the error is shown.
+   */
+  function saveOpen(): void {
+    const current = editing;
+    if (!current || readOnly) return;
+    const typed = current.area.value;
+    const whole = current.path === undefined ? source : options.readResource?.(current.path);
+    if (whole === undefined) { endEdit(true); return; }
+    const before = sliceBytes(whole, current.span.start, current.span.end);
+    if (current.fresh ? typed.trim() === '' : typed === before) return;
+    const edit: Edit = {
+      span: current.span,
+      text: current.prefix + typed,
+      path: current.path,
+      ...described(ed(current.path !== undefined
+        ? 'editor.did.source'
+        : current.fresh ? 'editor.did.addText' : 'editor.did.editText')),
+    };
+    const written = applyEdit(whole, edit);
+    if (current.path !== undefined && !readable(current.path, written)) { endEdit(true); return; }
+    if (current.path === undefined) source = written;
+    const said = localizeEdit(edit, settings.locale);
+    options.onChange?.(said, written);
+    history.record({ path: edit.path, before: whole, after: written, description: said.description, sheet: active });
+    const start = current.span.start + byteLength(current.prefix);
+    current.span = { start, end: start + byteLength(typed) };
+    current.prefix = '';
+    current.fresh = false;
+    current.initial = typed;
+    current.saved = true;
   }
 
   /**
@@ -2498,6 +2635,11 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     flush() {
       mounted?.flush();
       endEdit(true);
+    },
+    save() {
+      if (readOnly) return;
+      mounted?.save();
+      saveOpen();
     },
     write(change, caret) {
       if (readOnly) return false;

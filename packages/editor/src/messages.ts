@@ -112,6 +112,7 @@ export const EDITOR_MESSAGES = defineMessages({
 
   // --- the sheet view ----------------------------------------------------------------
   'editor.view.cannotOpen': '{path} を開けません',
+  'editor.view.zoomReset': '{percent}% で表示中。押すと 100% に戻ります（Ctrl+ホイールで拡大・縮小）',
   'editor.view.imageFailed': '画像を置けませんでした',
   'editor.did.refer': '{path} を参照',
   'editor.did.pasteImage': '{path} を貼り付け',
@@ -324,6 +325,7 @@ export const EDITOR_MESSAGES = defineMessages({
   'editor.did.width.set': 'Set the width to {value}',
 
   'editor.view.cannotOpen': 'Cannot open {path}',
+  'editor.view.zoomReset': 'Shown at {percent}%. Press to go back to 100% (Ctrl+wheel zooms)',
   'editor.view.imageFailed': 'Could not place the image',
   'editor.did.refer': 'Refer to {path}',
   'editor.did.pasteImage': 'Paste {path}',

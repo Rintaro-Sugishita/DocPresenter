@@ -42,6 +42,8 @@ let files: Record<string, string> = {};
 let images: Record<string, string> = {};
 let settings: EditorSettings = DEFAULT_SETTINGS;
 let view: SheetView | undefined;
+/** How large the pages are shown (Ctrl+wheel), kept across a mount. */
+let pageZoom = 1;
 /**
  * What Ctrl+Z takes back. Kept out here because the view is mounted again
  * whenever a file changes or a picture arrives, and the history must outlive
@@ -249,6 +251,9 @@ function mount(keep = true): void {
     },
     // A zoomed drawing moved the shapes its comments point at.
     onZoom: () => reviews.layout(),
+    // Kept here, so a page mounted again (a file changed under it) keeps it.
+    pageZoom,
+    onPageZoom: zoom => { pageZoom = zoom; reviews.layout(); },
     // A table written in the prose: into a file of its own, or to Excel.
     tableMenu: table => {
       const say = VSCODE_MESSAGES.in(settings.locale);
@@ -290,12 +295,13 @@ function mount(keep = true): void {
 }
 
 // Ctrl+S saves what is on screen, a block still being typed in included:
-// it is written back first, and the host saves once that edit is in. VS Code
-// saves as well, from the same keys; a save of the text before the edit is
-// followed by this one.
+// it is written back first, and the host saves once that edit is in. The
+// block (or the table's cell) stays open with the caret where it was — a save
+// is not the author being done. VS Code saves as well, from the same keys; a
+// save of the text before the edit is followed by this one.
 window.addEventListener('keydown', event => {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
-  view?.flush();
+  view?.save();
   send({ kind: 'save' });
 }, true);
 
