@@ -124,36 +124,39 @@ CI で出力したい人、別のエディタに組み込みたい人、AI に�
 
 ## 8. コマンドラインの npm 配布
 
-`docpresenter` コマンドを npm に出す（2026-12-08）。
+`docpresenter` コマンドと、作図側だけの `dgm` コマンドを npm に出す（2026-12-08）。
 
 ### 8.1 何を出すか
 
 - **出すのはバンドルであって、ワークスペースのパッケージではない。** `packages/cli` は `@docpresenter/*` に依存するが、
   それらは npm に無い（§6 のライブラリ公開はまだ）。[`tools/build-cli.mjs`](../tools/build-cli.mjs) が自前のコードを
   1 本にまとめ、外に残る依存は `playwright-core` だけ。その `media/` に package.json・README・LICENSE.md を添えて
-  [`tools/pack-npm.mjs`](../tools/pack-npm.mjs) が `out/npm/docpresenter/` に組む。ワークスペースのパッケージは
+  [`tools/pack-npm.mjs`](../tools/pack-npm.mjs) が `out/npm/<パッケージ名>/` に組む。`packages/dgm` も同じ形で組む。ワークスペースのパッケージは
   `private` のままなので、誤ってそちらを publish することはない。
 - **ブラウザは同梱しない。** PDF・PNG・Mermaid はこの機械の Chrome / Edge で描く（`--chromium` / `DOCPRESENTER_CHROMIUM`）。
   playwright のブラウザ一式（数百 MB）を落とさせない。
 - **同梱物のライセンス**は `media/THIRD-PARTY-NOTICES.md`（build-cli.mjs がバンドルの中身から生成）。Mermaid の
   ページスクリプトは自分のバナーに持つ。
-- **名前。** `docpresenter` は空いていた。`dgm` は npm に既にあるので、作図側単独のコマンドは名前が決まるまで出さない
-  （`docpresenter export a.dgm` が同じものを書く）。決めたら pack-npm.mjs の `name` に入れる。
+- **名前。** 文書側は `docpresenter`。作図側は `dgm` が npm に既にあるので、パッケージ名を `docpresenter-dgm` とし、
+  入るコマンドは `dgm` のままにする（2026-12-08）。
 
 ### 8.2 手順
 
 ```sh
-npm run pack:npm            # ビルドして out/npm/docpresenter/ と .tgz を作る
+npm run pack:npm            # ビルドして out/npm/docpresenter/・out/npm/docpresenter-dgm/ と各 .tgz を作る
 npm install -g out/npm/docpresenter-<版>.tgz   # 公開前に手元で入れて試す
 ```
 
-版は `packages/cli/package.json` の `version`。**公開した番号は取り消しても再利用できない**ので、上げてから出す。
+版は `docpresenter` が `packages/cli/package.json`、`docpresenter-dgm` が `packages/dgm/package.json` の `version`。
+**公開した番号は取り消しても再利用できない**ので、上げてから出す。
 
 ### 8.3 公開
 
-- **初回だけ手で出す。** Trusted Publishing は npmjs.com 上のパッケージの設定画面で登録するため、パッケージが
-  まだ無いうちは設定できない。`npm login` してから `npm publish out/npm/docpresenter --access public`。
-- **2 回目からは CI。** npmjs.com の docpresenter → Settings → Trusted publishing に GitHub Actions を登録する
+- **初回だけ手で出す（パッケージごとに）。** Trusted Publishing は npmjs.com 上のパッケージの設定画面で登録するため、
+  パッケージがまだ無いうちは設定できない。`npm login` してから
+  `npm publish out/npm/docpresenter --access public`（作図側は `out/npm/docpresenter-dgm`）。
+- **2 回目からは CI。** npmjs.com の各パッケージ → Settings → Trusted publishing に GitHub Actions を登録する
   （Organization or user: `Rintaro-Sugishita`、Repository: `DocPresenter`、Workflow filename: `npm.yml`、Environment: 空欄）。
-  以後 `cli-v<版>` のタグを push すると [`.github/workflows/npm.yml`](../.github/workflows/npm.yml) が版とタグの一致を
-  確かめて publish する。リポジトリが public なので provenance も付く。トークンは保存しない。
+  以後 `cli-v<版>`（docpresenter）か `dgm-v<版>`（docpresenter-dgm）のタグを push すると
+  [`.github/workflows/npm.yml`](../.github/workflows/npm.yml) が版とタグの一致を確かめて publish する。手動で動かすと、
+  npm にまだ無い版のほうを出す。リポジトリが public なので provenance も付く。トークンは保存しない。

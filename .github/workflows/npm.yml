@@ -1,21 +1,25 @@
-# Publishes the command line to npm as `docpresenter` when a tag cli-v<version>
-# is pushed. See design/packaging.md §8.
+# Publishes the commands to npm. See design/packaging.md §8.
+#
+#   tag cli-v<version>  -> docpresenter      (packages/cli)
+#   tag dgm-v<version>  -> docpresenter-dgm  (packages/dgm, the `dgm` command)
+#   run by hand         -> each of the two whose version is not on npm yet
 #
 # The package is laid out by tools/pack-npm.mjs from the bundle tools/build-cli.mjs
 # makes, not from the workspace folder: the workspace packages stay private.
 #
 # Authentication is npm's Trusted Publishing (OIDC); no token is stored. The
-# package's settings on npmjs.com must name this repository and this workflow
-# file (npm.yml) as a trusted publisher. That can only be set on a package that
-# exists, so the first version is published by hand (§8.3).
+# settings of each package on npmjs.com must name this repository and this
+# workflow file (npm.yml) as a trusted publisher. That can only be set on a
+# package that exists, so each package's first version is published by hand
+# (§8.3).
 #
 # Run on ubuntu: npm keeps file modes in the tarball, and a checkout on Windows
 # has no execute bit to keep.
-name: Publish CLI to npm
+name: Publish the commands to npm
 
 on:
   push:
-    tags: ['cli-v*']
+    tags: ['cli-v*', 'dgm-v*']
   workflow_dispatch:
 
 permissions:
@@ -40,20 +44,24 @@ jobs:
       - run: npx vitest run packages/cli packages/dgm
       - run: npm run pack:npm
 
-      - name: The tag names the version being published
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          VERSION=$(node -p "require('./out/npm/docpresenter/package.json').version")
-          if [ "cli-v$VERSION" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::The tag is $GITHUB_REF_NAME but packages/cli/package.json is $VERSION"
-            exit 1
-          fi
-
       - name: Publish
         run: |
-          VERSION=$(node -p "require('./out/npm/docpresenter/package.json').version")
-          if npm view "docpresenter@$VERSION" version >/dev/null 2>&1; then
-            echo "docpresenter@$VERSION is on npm already; nothing to publish."
-            exit 0
-          fi
-          npm publish out/npm/docpresenter --access public --provenance
+          publish() {
+            local name=$1
+            local version
+            version=$(node -p "require('./out/npm/$name/package.json').version")
+            if [ -n "$2" ] && [ "$2" != "$version" ]; then
+              echo "::error::The tag is $GITHUB_REF_NAME but $name is $version"
+              exit 1
+            fi
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is on npm already; nothing to publish."
+              return
+            fi
+            npm publish "out/npm/$name" --access public --provenance
+          }
+          case "$GITHUB_REF_NAME" in
+            cli-v*) publish docpresenter "${GITHUB_REF_NAME#cli-v}" ;;
+            dgm-v*) publish docpresenter-dgm "${GITHUB_REF_NAME#dgm-v}" ;;
+            *) publish docpresenter "" && publish docpresenter-dgm "" ;;
+          esac

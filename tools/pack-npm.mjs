@@ -30,9 +30,9 @@ const PACKAGES = [
   },
   {
     from: 'packages/dgm',
-    // `dgm` is taken on npm. The drawing side's own command waits for a name;
-    // until then, `docpresenter` does everything `dgm` does to a .dgm file.
-    name: undefined,
+    // `dgm` is taken on npm, so the package has a name of its own; the
+    // command it installs is still `dgm`.
+    name: 'docpresenter-dgm',
     bin: { dgm: 'media/dgm.mjs' },
     description: 'Export, check and format DocPresenter .dgm drawings from the command line: SVG and PNG.',
     keywords: ['docpresenter', 'dgm', 'diagram', 'svg', 'cli'],
@@ -43,10 +43,6 @@ const OUT = 'out/npm';
 mkdirSync(OUT, { recursive: true });
 
 for (const one of PACKAGES) {
-  if (one.name === undefined) {
-    console.log(`${one.from}: npm の名前が決まっていないので飛ばします`);
-    continue;
-  }
   const workspace = JSON.parse(readFileSync(join(one.from, 'package.json'), 'utf8'));
   for (const file of Object.values(one.bin)) {
     if (!existsSync(join(one.from, file))) throw new Error(`${join(one.from, file)} がありません。先に npm run build:cli を実行してください`);
