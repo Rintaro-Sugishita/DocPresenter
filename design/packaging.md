@@ -121,3 +121,39 @@ CI で出力したい人、別のエディタに組み込みたい人、AI に�
   **DocPresenter Diagram**（`packages/app-vscode-diagram`、base ＋ diagram だけで作る）に切り出し、設計書の拡張 **DocPresenter** は
   それを**拡張パック**で一緒に入れる。作図だけを使う人は少ないと見て、公開する拡張は 2 つに留めた（文書だけの拡張は作らない）。
 - **バージョンの進め方。** 設計書製品が作図の古い版に固定される事態をどう避けるか。
+
+## 8. コマンドラインの npm 配布
+
+`docpresenter` コマンドを npm に出す（2026-12-08）。
+
+### 8.1 何を出すか
+
+- **出すのはバンドルであって、ワークスペースのパッケージではない。** `packages/cli` は `@docpresenter/*` に依存するが、
+  それらは npm に無い（§6 のライブラリ公開はまだ）。[`tools/build-cli.mjs`](../tools/build-cli.mjs) が自前のコードを
+  1 本にまとめ、外に残る依存は `playwright-core` だけ。その `media/` に package.json・README・LICENSE.md を添えて
+  [`tools/pack-npm.mjs`](../tools/pack-npm.mjs) が `out/npm/docpresenter/` に組む。ワークスペースのパッケージは
+  `private` のままなので、誤ってそちらを publish することはない。
+- **ブラウザは同梱しない。** PDF・PNG・Mermaid はこの機械の Chrome / Edge で描く（`--chromium` / `DOCPRESENTER_CHROMIUM`）。
+  playwright のブラウザ一式（数百 MB）を落とさせない。
+- **同梱物のライセンス**は `media/THIRD-PARTY-NOTICES.md`（build-cli.mjs がバンドルの中身から生成）。Mermaid の
+  ページスクリプトは自分のバナーに持つ。
+- **名前。** `docpresenter` は空いていた。`dgm` は npm に既にあるので、作図側単独のコマンドは名前が決まるまで出さない
+  （`docpresenter export a.dgm` が同じものを書く）。決めたら pack-npm.mjs の `name` に入れる。
+
+### 8.2 手順
+
+```sh
+npm run pack:npm            # ビルドして out/npm/docpresenter/ と .tgz を作る
+npm install -g out/npm/docpresenter-<版>.tgz   # 公開前に手元で入れて試す
+```
+
+版は `packages/cli/package.json` の `version`。**公開した番号は取り消しても再利用できない**ので、上げてから出す。
+
+### 8.3 公開
+
+- **初回だけ手で出す。** Trusted Publishing は npmjs.com 上のパッケージの設定画面で登録するため、パッケージが
+  まだ無いうちは設定できない。`npm login` してから `npm publish out/npm/docpresenter --access public`。
+- **2 回目からは CI。** npmjs.com の docpresenter → Settings → Trusted publishing に GitHub Actions を登録する
+  （Organization or user: `Rintaro-Sugishita`、Repository: `DocPresenter`、Workflow filename: `npm.yml`、Environment: 空欄）。
+  以後 `cli-v<版>` のタグを push すると [`.github/workflows/npm.yml`](../.github/workflows/npm.yml) が版とタグの一致を
+  確かめて publish する。リポジトリが public なので provenance も付く。トークンは保存しない。

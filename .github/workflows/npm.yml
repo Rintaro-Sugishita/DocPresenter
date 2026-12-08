@@ -1,0 +1,59 @@
+# Publishes the command line to npm as `docpresenter` when a tag cli-v<version>
+# is pushed. See design/packaging.md §8.
+#
+# The package is laid out by tools/pack-npm.mjs from the bundle tools/build-cli.mjs
+# makes, not from the workspace folder: the workspace packages stay private.
+#
+# Authentication is npm's Trusted Publishing (OIDC); no token is stored. The
+# package's settings on npmjs.com must name this repository and this workflow
+# file (npm.yml) as a trusted publisher. That can only be set on a package that
+# exists, so the first version is published by hand (§8.3).
+#
+# Run on ubuntu: npm keeps file modes in the tarball, and a checkout on Windows
+# has no execute bit to keep.
+name: Publish CLI to npm
+
+on:
+  push:
+    tags: ['cli-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # npm Trusted Publishing (OIDC), and provenance
+
+concurrency:
+  group: npm
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # Trusted Publishing needs npm 11.5.1 or later
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run packages/cli packages/dgm
+      - run: npm run pack:npm
+
+      - name: The tag names the version being published
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VERSION=$(node -p "require('./out/npm/docpresenter/package.json').version")
+          if [ "cli-v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but packages/cli/package.json is $VERSION"
+            exit 1
+          fi
+
+      - name: Publish
+        run: |
+          VERSION=$(node -p "require('./out/npm/docpresenter/package.json').version")
+          if npm view "docpresenter@$VERSION" version >/dev/null 2>&1; then
+            echo "docpresenter@$VERSION is on npm already; nothing to publish."
+            exit 0
+          fi
+          npm publish out/npm/docpresenter --access public --provenance
