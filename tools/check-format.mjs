@@ -16,13 +16,13 @@ const check = (name, ok, detail = '') => {
 // 本文をクリックすると、その段落の markdown が開く。
 await page.click('.dp-prose p');
 await page.waitForTimeout(200);
-const opened = await page.inputValue('.dp-block-source');
+const opened = await page.$eval('.dp-block-source', el => el.value);
 check('本文をクリックすると markdown が開く', opened.startsWith('本書は、会員向け'), opened.slice(0, 20));
 check('書式バーが出る', await page.isVisible('.dp-format-bar'));
 
 // 「認証機能」を選んで太字にする。
 const select = async word => {
-  const value = await page.inputValue('.dp-block-source');
+  const value = await page.$eval('.dp-block-source', el => el.value);
   const at = value.indexOf(word);
   await page.$eval('.dp-block-source', (el, [s, e]) => {
     el.setSelectionRange(s, e);
@@ -33,24 +33,24 @@ const select = async word => {
 await select('認証機能');
 await page.click('.dp-format-bold', { force: true });
 await page.waitForTimeout(100);
-check('太字が入る', (await page.inputValue('.dp-block-source')).includes('**認証機能**'));
+check('太字が入る', (await page.$eval('.dp-block-source', el => el.value)).includes('**認証機能**'));
 check('入れた直後はボタンが点く',
   await page.getAttribute('.dp-format-bold', 'aria-pressed') === 'true');
 
 await page.click('.dp-format-bold', { force: true });
 await page.waitForTimeout(100);
-check('もう一度押すと外れる', !(await page.inputValue('.dp-block-source')).includes('**認証機能**'));
+check('もう一度押すと外れる', !(await page.$eval('.dp-block-source', el => el.value)).includes('**認証機能**'));
 
 // 文字色
 await select('認証機能');
 await page.click('.dp-format-swatch[title*="青"]', { force: true });
 await page.waitForTimeout(100);
 check('選んだ色が付く',
-  (await page.inputValue('.dp-block-source')).includes('[認証機能]{color=#0000ff}'));
+  (await page.$eval('.dp-block-source', el => el.value)).includes('[認証機能]{color=#0000ff}'));
 
 await page.click('.dp-format-swatch[title*="赤"]', { force: true });
 await page.waitForTimeout(100);
-const swapped = await page.inputValue('.dp-block-source');
+const swapped = await page.$eval('.dp-block-source', el => el.value);
 check('別の色で置き換わる（二重にならない）',
   swapped.includes('[認証機能]{color=#ff0000}') && !swapped.includes('#0000ff'));
 
@@ -58,7 +58,7 @@ check('別の色で置き換わる（二重にならない）',
 await select('設計');
 await page.keyboard.press('Control+b');
 await page.waitForTimeout(100);
-check('Ctrl+B でも効く', (await page.inputValue('.dp-block-source')).includes('**設計**'));
+check('Ctrl+B でも効く', (await page.$eval('.dp-block-source', el => el.value)).includes('**設計**'));
 
 // 確定（blur）→ ソースに書き戻る
 // 編集を閉じるのは「外を叩く」動作。叩く先はタブバーの余白ではなくペインの余白に

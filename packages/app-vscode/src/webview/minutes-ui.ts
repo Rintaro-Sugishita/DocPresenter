@@ -7,7 +7,7 @@
 
 import { byteLength, type Locale } from '@docpresenter/base';
 import { isMinutes, parseDocument } from '@docpresenter/markdown';
-import type { SheetView } from '@docpresenter/editor';
+import { typeInto, type SheetView, type TextBox } from '@docpresenter/editor';
 import { addAction, addDecision, addTime, clockTime, SECTION_NAMES, type MinutesChange } from '../minutes.js';
 import { VSCODE_MESSAGES } from '../messages.js';
 
@@ -52,12 +52,8 @@ export function createMinutesUi(options: MinutesUiOptions) {
       const time = clockTime(new Date());
       // A box open for typing: the time goes where its caret is.
       const box = document.activeElement;
-      if (box instanceof HTMLTextAreaElement && box.classList.contains('dp-block-source')) {
-        const text = `${time} `;
-        if (!document.execCommand('insertText', false, text)) {
-          box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end');
-          box.dispatchEvent(new Event('input'));
-        }
+      if (box instanceof HTMLElement && box.classList.contains('dp-block-source')) {
+        typeInto(document, box as TextBox, `${time} `);
         return;
       }
       view.flush();

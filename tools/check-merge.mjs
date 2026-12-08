@@ -42,11 +42,11 @@ await page.$eval('.dp-block-source', el => {
 await page.click('.dp-prose .dp-format-swatch[title*="赤"]', { force: true });
 await page.waitForTimeout(150);
 check('はっきりした赤が入る',
-  (await page.inputValue('.dp-block-source')).includes('{color=#ff0000}'));
+  (await page.$eval('.dp-block-source', el => el.value)).includes('{color=#ff0000}'));
 await page.click('.dp-prose .dp-format-swatch-reset', { force: true });
 await page.waitForTimeout(150);
 check('解除で色が外れる',
-  !(await page.inputValue('.dp-block-source')).includes('{color='));
+  !(await page.$eval('.dp-block-source', el => el.value)).includes('{color='));
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 

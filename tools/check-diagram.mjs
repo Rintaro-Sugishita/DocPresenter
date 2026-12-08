@@ -63,7 +63,7 @@ const reading = async () => {
 const source = async () => {
   await page.click('.dp-sheet:not([hidden]) .dp-canvas-bar button:text("ソース")');
   await page.waitForSelector('.dp-block-source');
-  const text = await page.inputValue('.dp-block-source');
+  const text = await page.$eval('.dp-block-source', el => el.value);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(250);
   // Opening the source closed the canvas. Put it back, so what follows is
@@ -197,7 +197,7 @@ await page.click('.dp-sheet:not([hidden]) .dp-figure-body');
 await page.waitForTimeout(300);
 await page.click('.dp-canvas-bar button:text("ソース")');
 await page.waitForSelector('.dp-block-source');
-check('ソースは直接編集できる', (await page.inputValue('.dp-block-source')).startsWith('#'));
+check('ソースは直接編集できる', (await page.$eval('.dp-block-source', el => el.value)).startsWith('#'));
 await page.keyboard.press('Escape');
 await page.waitForTimeout(250);
 

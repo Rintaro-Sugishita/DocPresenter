@@ -34,7 +34,7 @@ const openSheet = async (index, figure = undefined) => {
 const source = async () => {
   await page.click('.dp-sheet:not([hidden]) .dp-canvas-bar button:text("ソース")');
   await page.waitForSelector('.dp-block-source');
-  const text = await page.inputValue('.dp-block-source');
+  const text = await page.$eval('.dp-block-source', el => el.value);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(250);
   await reopen();

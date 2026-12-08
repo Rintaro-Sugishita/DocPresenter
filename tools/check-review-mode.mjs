@@ -158,9 +158,9 @@ check('付け直すと、また出る',
 await page.evaluate(() => { window.__sent.length = 0; });
 const lockParagraph = page.locator('.dp-sheet:not([hidden]) p', { hasText: '管理者による手動操作' }).first();
 await lockParagraph.click();
-await page.waitForSelector('textarea.dp-block-source');
+await page.waitForSelector('.dp-block-source');
 await page.evaluate(() => {
-  const area = document.querySelector('textarea.dp-block-source');
+  const area = document.querySelector('.dp-block-source');
   const at = area.value.indexOf('管理者による手動操作');
   area.setSelectionRange(at, at + '管理者による手動操作'.length);
   area.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));

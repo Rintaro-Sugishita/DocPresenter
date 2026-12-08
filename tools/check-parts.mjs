@@ -143,7 +143,7 @@ check('部品の見本が画面にも出る',
 await view.locator('.dp-sheet:not([hidden]) .dp-figure[data-path$="ui-parts.dgm"] .dp-figure-body')
   .first().click();
 await view.waitForSelector('.dp-block-source');
-const before = await view.inputValue('.dp-block-source');
+const before = await view.$eval('.dp-block-source', el => el.value);
 check('部品のファイルが開く', before.includes('parts {'), before.slice(0, 12));
 await view.$eval('.dp-block-source', el => {
   // 同梱の既定にある frame を、この作業場のものとして上書きする
@@ -182,7 +182,7 @@ await view.waitForSelector('.dp-canvas-bar');
 const screenSource = async () => {
   await view.click('.dp-sheet:not([hidden]) .dp-canvas-bar button:text("ソース")');
   await view.waitForSelector('.dp-block-source');
-  const text = await view.inputValue('.dp-block-source');
+  const text = await view.$eval('.dp-block-source', el => el.value);
   await view.keyboard.press('Escape');
   await view.waitForTimeout(250);
   await view.locator('.dp-sheet:not([hidden]) .dp-figure[data-path$="login-screen.dgm"] .dp-figure-body')
@@ -279,7 +279,7 @@ const rowMark = () => view.evaluate(() =>
 const detailSource = async () => {
   await view.click('.dp-sheet:not([hidden]) .dp-canvas-bar button:text("ソース")');
   await view.waitForSelector('.dp-block-source');
-  const text = await view.inputValue('.dp-block-source');
+  const text = await view.$eval('.dp-block-source', el => el.value);
   await view.keyboard.press('Escape');
   await view.waitForTimeout(250);
   await detail.first().click();
@@ -384,7 +384,7 @@ await view.waitForSelector('.dp-canvas-bar');
 const searchSource = async () => {
   await view.click('.dp-sheet:not([hidden]) .dp-canvas-bar button:text("ソース")');
   await view.waitForSelector('.dp-block-source');
-  const text = await view.inputValue('.dp-block-source');
+  const text = await view.$eval('.dp-block-source', el => el.value);
   await view.keyboard.press('Escape');
   await view.waitForTimeout(250);
   await screen.first().click();

@@ -13,6 +13,7 @@ import {
   droppedReferences, toggleTaskLine, TASK_STYLE,
 } from '@docpresenter/markdown';
 import { createSuggestions } from './suggest.js';
+import { createMarkdownBox, typeInto, type BoxLayout, type HeadingType, type TextBox } from './markdown-box.js';
 import {
   itemCellChoices, itemColumns, itemTableName, itemTypes, parseDiagram, withParts, type DiagramFile,
 } from '@docpresenter/diagram';
@@ -371,7 +372,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     readonly original: string;
     /** Moved on by a save that keeps the box open (`saveOpen`), as are the next three. */
     span: { start: number; end: number };
-    readonly area: HTMLTextAreaElement;
+    readonly area: TextBox;
     /** Written before the text. A new block needs the blank line that separates it. */
     prefix: string;
     /** A new block, so an empty box means "never mind" rather than "delete this". */
@@ -664,7 +665,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
    * Writes the `@import` line into the open box at the caret, a paragraph of
    * its own: the blank lines it needs are added only where they are missing.
    */
-  async function bringIntoBox(file: File, area: HTMLTextAreaElement, start: number, end: number): Promise<void> {
+  async function bringIntoBox(file: File, area: TextBox, start: number, end: number): Promise<void> {
     const path = await made(file);
     if (path === undefined || !area.isConnected) return;
     const before = area.value.slice(0, start);
@@ -674,9 +675,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     const text = `${lead}@import "${path}"${trail}`;
     area.focus({ preventScroll: true });
     area.setSelectionRange(start, end);
-    // Through the browser's own insertion, so Ctrl+Z in the box takes it back.
-    if (!owner.execCommand('insertText', false, text)) area.setRangeText(text, start, end, 'end');
-    area.dispatchEvent(new Event('input'));
+    // So Ctrl+Z in the box takes it back.
+    typeInto(owner, area, text);
   }
 
   /** Writes the `@import` line. Where the picture came from no longer matters. */
@@ -1352,8 +1352,12 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     press = undefined;
     const share = pressed ? pressShare(host, before, pressed) : undefined;
 
-    const area = owner.createElement('textarea');
-    area.className = 'dp-block-source';
+    // Prose is written in a box that shows what its marks do; the source of a
+    // drawing or a table is not Markdown, and is written in a plain one.
+    const area: TextBox = path === undefined
+      ? createMarkdownBox(owner, measureLayout(host.closest<HTMLElement>('.dp-sheet')))
+      : owner.createElement('textarea');
+    area.classList.add('dp-block-source');
     area.value = initial;
     area.spellcheck = false;
     // The box takes the type of what it is in, so prose is written in prose
@@ -1384,11 +1388,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         event.preventDefault();
         const before = area.value.slice(0, area.selectionStart);
         const lead = before === '' || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
-        // Through the browser's own insertion, so Ctrl+Z in the box takes it back.
-        if (!owner.execCommand('insertText', false, `${lead}${table}\n`)) {
-          area.setRangeText(`${lead}${table}\n`, area.selectionStart, area.selectionEnd, 'end');
-        }
-        area.dispatchEvent(new Event('input'));
+        // So Ctrl+Z in the box takes it back.
+        typeInto(owner, area, `${lead}${table}\n`);
       });
     }
 
@@ -2075,7 +2076,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
    * Puts the block back where it was on screen once its source has replaced
    * it, then makes sure the caret's line is showing.
    */
-  function keepInView(host: HTMLElement, before: DOMRect, area: HTMLTextAreaElement, share: number): void {
+  function keepInView(host: HTMLElement, before: DOMRect, area: TextBox, share: number): void {
     pane.scrollTop += host.getBoundingClientRect().top - before.top;
     const view = pane.getBoundingClientRect();
     const box = area.getBoundingClientRect();
@@ -2083,7 +2084,86 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     if (y < view.top + 24 || y > view.bottom - 24) pane.scrollTop += y - (view.top + view.height / 2);
   }
 
-  function resize(area: HTMLTextAreaElement): void {
+  /**
+   * How the sheet lays headings and paragraphs out, for the box to lay its
+   * lines out the same way. Measured rather than read from the theme, which
+   * is the workspace's to write: a heading of each level and paragraphs
+   * around it are put on the sheet as the page puts them, measured, and taken
+   * off again before anything is drawn.
+   */
+  function measureLayout(sheet: HTMLElement | null): BoxLayout | undefined {
+    if (!sheet || sheet.hidden || sheet.getClientRects().length === 0) return undefined;
+    const view = owner.defaultView;
+    if (!view) return undefined;
+    const gapBlock = (): HTMLElement => {
+      const gap = owner.createElement('div');
+      gap.className = 'dp-append dp-append-gap';
+      return gap;
+    };
+    const prose = (): HTMLElement => {
+      const block = owner.createElement('div');
+      block.className = 'dp-prose';
+      const paragraph = owner.createElement('p');
+      paragraph.textContent = 'X';
+      block.append(paragraph);
+      return block;
+    };
+    const parts: HTMLElement[] = [];
+    const headings: HTMLElement[] = [];
+    const paragraphs: HTMLElement[] = [prose()];
+    parts.push(paragraphs[0]!, gapBlock());
+    for (let level = 1; level <= 6; level++) {
+      const heading = owner.createElement(`h${level}`);
+      const number = owner.createElement('span');
+      number.className = 'dp-number';
+      number.textContent = '1.1';
+      heading.append(number, 'X');
+      const after = prose();
+      headings.push(heading);
+      paragraphs.push(after);
+      parts.push(heading, gapBlock(), after, gapBlock());
+    }
+    // One paragraph more, a paragraph break after the last.
+    const last = prose();
+    parts.push(last);
+    for (const part of parts) part.style.visibility = 'hidden';
+    sheet.append(...parts);
+    try {
+      const rect = (node: HTMLElement): DOMRect => node.getBoundingClientRect();
+      const type: HeadingType[] = [];
+      const above = new Map<string, number>();
+      const below = new Map<string, number>();
+      const margins = new Map<string, { top: number; bottom: number }>();
+      headings.forEach((heading, index) => {
+        const kind = `h${index + 1}`;
+        const style = view.getComputedStyle(heading);
+        type.push({
+          fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight,
+          fontStyle: style.fontStyle, lineHeight: style.lineHeight, letterSpacing: style.letterSpacing,
+          paddingTop: style.paddingTop, paddingBottom: style.paddingBottom,
+          borderBottom: `${style.borderBottomWidth} ${style.borderBottomStyle} ${style.borderBottomColor}`,
+        });
+        above.set(kind, rect(heading).top - rect(paragraphs[index]!).bottom);
+        below.set(kind, rect(paragraphs[index + 1]!).top - rect(heading).bottom);
+        margins.set(kind, { top: parseFloat(style.marginTop) || 0, bottom: parseFloat(style.marginBottom) || 0 });
+      });
+      const paragraph = Math.max(0, rect(last).top - rect(paragraphs[6]!).bottom);
+      return {
+        headings: type,
+        gap(top, bottom) {
+          if (top === 'p' && bottom === 'p') return paragraph;
+          if (top === 'p') return Math.max(0, above.get(bottom) ?? paragraph);
+          if (bottom === 'p') return Math.max(0, below.get(top) ?? paragraph);
+          // Two headings in a row: their margins, collapsed into one.
+          return Math.max(margins.get(top)?.bottom ?? 0, margins.get(bottom)?.top ?? 0);
+        },
+      };
+    } finally {
+      for (const part of parts) part.remove();
+    }
+  }
+
+  function resize(area: TextBox): void {
     // Measuring at `auto` makes a long box short for a moment, and the page
     // with it: the browser pulls the scroll back to fit, and the reader is
     // sent to the top. The scroll is put back once the box has its height.

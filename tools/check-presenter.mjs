@@ -81,7 +81,7 @@ await page.waitForTimeout(300);
 const changes = await page.evaluate(() => window.__sent.filter(m => m.kind === 'change'));
 check('箱を 1 回押すと、その行の [ ] が [x] に書き換わる', changes.length === 1 && changes[0].text === '- [x] 画面を描く',
   JSON.stringify(changes));
-check('　押しても段落は開かない', await page.locator('textarea.dp-block-source').count() === 0);
+check('　押しても段落は開かない', await page.locator('.dp-block-source').count() === 0);
 check('　描き直した箱は付いている', await page.locator('.dp-task-box').first().getAttribute('data-checked') === 'true');
 await page.locator('.dp-task-box').nth(1).click();
 await page.waitForTimeout(300);
@@ -146,7 +146,7 @@ check('　表紙のタブが無い', !tabs.some(tab => tab.includes('表紙')), 
 await page.evaluate(() => { window.__sent = []; });
 await page.click('.dp-minutes button[data-minutes="decision"]');
 await page.waitForTimeout(300);
-const box = page.locator('textarea.dp-block-source');
+const box = page.locator('.dp-block-source');
 check('＋決定事項で、ひな形の行が空けられ、そこから書き始められる',
   await box.count() === 1 && await box.evaluate(area => area.value.slice(0, area.selectionStart).endsWith('## 決定事項\n\n- ')),
   await box.count() === 1 ? await box.evaluate(area => JSON.stringify(area.value.slice(0, area.selectionStart))) : 'no box');
@@ -159,14 +159,14 @@ await page.waitForTimeout(300);
 await page.click('.dp-minutes button[data-minutes="action"]');
 await page.waitForTimeout(300);
 check('＋宿題で、宿題の表の空いた行に入る',
-  await page.locator('textarea.dp-block-source').evaluate(area => area.value.slice(0, area.selectionStart).endsWith('| 1 | ')));
+  await page.locator('.dp-block-source').evaluate(area => area.value.slice(0, area.selectionStart).endsWith('| 1 | ')));
 await page.keyboard.type('資料');
 await page.keyboard.press('Control+Enter');
 await page.waitForTimeout(300);
 await page.click('.dp-minutes button[data-minutes="action"]');
 await page.waitForTimeout(300);
 check('　次は番号を振った行を足す',
-  await page.locator('textarea.dp-block-source').evaluate(area => area.value.slice(0, area.selectionStart).endsWith('| 1 | 資料 |  |  |\n| 2 | ')));
+  await page.locator('.dp-block-source').evaluate(area => area.value.slice(0, area.selectionStart).endsWith('| 1 | 資料 |  |  |\n| 2 | ')));
 await page.keyboard.press('Escape');
 await page.click('.dp-modes button[data-mode="view"]');
 check('閲覧中は議事録の書き足しボタンを隠す', !(await page.locator('.dp-minutes button[data-minutes="decision"]').isVisible())

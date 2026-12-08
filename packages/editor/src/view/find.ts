@@ -7,6 +7,7 @@
 // review comment is anchored to. A browser without it simply shows no marks.
 
 import type { EDITOR_MESSAGES } from '../messages.js';
+import { isMarkdownBox, type TextBox } from './markdown-box.js';
 
 type Say = ReturnType<typeof EDITOR_MESSAGES.in>;
 
@@ -138,8 +139,10 @@ export function createFind(options: FindOptions): Find {
   /** What is selected: in the box being typed in, or on the page. */
   function selected(): string | undefined {
     const active = owner.activeElement;
-    if (active instanceof (window?.HTMLTextAreaElement ?? HTMLTextAreaElement) && root.contains(active)) {
-      return active.value.slice(active.selectionStart, active.selectionEnd);
+    if (active && root.contains(active)
+      && (active instanceof (window?.HTMLTextAreaElement ?? HTMLTextAreaElement) || isMarkdownBox(active))) {
+      const box = active as TextBox;
+      return box.value.slice(box.selectionStart, box.selectionEnd);
     }
     if (active && root.contains(active) && (active as HTMLElement).closest('.dp-find')) return undefined;
     const selection = owner.getSelection();

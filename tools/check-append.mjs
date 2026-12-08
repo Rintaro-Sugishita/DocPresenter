@@ -22,7 +22,7 @@ check('空のシートには書き出しの案内が出る',
 
 await page.click('.dp-sheet:not([hidden]) .dp-append');
 await page.waitForTimeout(200);
-check('案内をクリックすると空の入力欄が開く', await page.inputValue('.dp-block-source') === '');
+check('案内をクリックすると空の入力欄が開く', await page.$eval('.dp-block-source', el => el.value) === '');
 
 await page.fill('.dp-block-source', '## 付録\n\n参考にした資料を並べる。');
 // 編集を閉じるのは「外を叩く」動作。叩く先はタブバーの余白ではなくペインの余白に
