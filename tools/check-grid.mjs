@@ -91,7 +91,7 @@ check('整形は独立した操作として出る', (await status()).includes('�
 // ソースへの逃げ道
 await page.click('.dp-grid-bar button[title*="ソースを直接"]');
 await page.waitForTimeout(300);
-const source = await page.inputValue('.dp-block-source');
+const source = await page.$eval('.dp-block-source', el => el.value);
 check('ソースにも切り替えられる', source.includes('|'));
 // 桁は表示幅で揃う。和文は 2 桁なので JS の文字数では揃わない。
 const width = text => [...text].reduce((w, c) =>

@@ -27,7 +27,7 @@ await page.waitForTimeout(500);
 // A paragraph of 60 lines, taller than the screen.
 await page.click('.dp-sheet:not([hidden]) .dp-prose');
 await page.evaluate(() => {
-  const area = document.querySelector('textarea.dp-block-source');
+  const area = document.querySelector('.dp-block-source');
   area.value = Array.from({ length: 60 }, (_, i) => `長い段落の ${i + 1} 行目`).join('\n');
   area.dispatchEvent(new Event('input', { bubbles: true }));
 });
@@ -47,11 +47,11 @@ const before = await pane.evaluate(node => node.scrollTop);
 await page.mouse.click(box.x + 30, box.y + 40);
 await page.waitForTimeout(300);
 const after = await pane.evaluate(node => node.scrollTop);
-const area = await page.locator('textarea.dp-block-source').boundingBox();
+const area = await page.locator('.dp-block-source').boundingBox();
 check('長い段落を開いても、画面の位置は変わらない', Math.abs(after - before) < 40, `${before} → ${after}`);
 check('　開いた欄は画面の中にある', area.y > -50 && area.y < 700, String(Math.round(area.y)));
 const line = await page.evaluate(() => {
-  const a = document.querySelector('textarea.dp-block-source');
+  const a = document.querySelector('.dp-block-source');
   return a.value.slice(0, a.selectionStart).split('\n').length;
 });
 check('　カーソルは押した行の辺りに来る（末尾ではない）', line <= 4, `${line} 行目`);

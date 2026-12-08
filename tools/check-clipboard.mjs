@@ -97,7 +97,7 @@ await page.waitForTimeout(200);
 // ソースを読んで、書かれた形を確かめる
 await page.click('.dp-grid-bar button[title*="ソースを直接"]');
 await page.waitForSelector('.dp-block-source');
-const source = await page.inputValue('.dp-block-source');
+const source = await page.$eval('.dp-block-source', el => el.value);
 check('貼り付けた値がファイルにある', source.includes('| 1 ') && source.includes('| 6 '),
   source.split('\n').filter(l => l.includes('| 1 ')).join(' / '));
 check('グリッドの形は保たれている', /^\| *\S+ *\|/m.test(source));

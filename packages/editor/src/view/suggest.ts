@@ -4,6 +4,7 @@
 // text box. What is being typed is worked out in @docpresenter/markdown.
 
 import { completionContext, type LabelCandidate } from '@docpresenter/markdown';
+import type { TextBox } from './markdown-box.js';
 
 export interface Suggestions {
   /** The list, placed under the text box; hidden while there is nothing to offer. */
@@ -26,7 +27,7 @@ interface Item { readonly text: string; readonly detail: string; readonly insert
 const MAX = 40;
 
 export function createSuggestions(
-  owner: Document, area: HTMLTextAreaElement, sources: SuggestionSources, changed: () => void,
+  owner: Document, area: TextBox, sources: SuggestionSources, changed: () => void,
 ): Suggestions {
   const list = owner.createElement('ul');
   list.className = 'dp-suggest';

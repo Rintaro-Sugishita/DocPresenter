@@ -345,7 +345,7 @@ export function createReviewUi(options: ReviewUiOptions) {
         if (found && selection) offer(found, selection.getRangeAt(0).getBoundingClientRect());
         return;
       }
-      const box = (event.target as Element | null)?.closest?.('textarea.dp-block-source');
+      const box = (event.target as Element | null)?.closest?.('.dp-block-source');
       const found = box ? sourceFound() : undefined;
       if (box && found) offer(found, box.getBoundingClientRect());
     }, 0);

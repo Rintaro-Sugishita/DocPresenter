@@ -99,7 +99,7 @@ check('ヘッダの塗りが描画に効く',
 await openGrid();
 await page.click('.dp-grid-bar button[title*="ソースを直接"]');
 await page.waitForSelector('.dp-block-source');
-const source = await page.inputValue('.dp-block-source');
+const source = await page.$eval('.dp-block-source', el => el.value);
 check('セルは行と列の名前で指される（今は解除済みなので残っていない）',
   !source.includes('cell:リフレッシュトークン'), source.split('\n').filter(l => l.includes('cell:')).join(' / '));
 check('列の規則は既存の行に足されている',

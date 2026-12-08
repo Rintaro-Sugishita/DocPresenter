@@ -371,6 +371,8 @@ The templates and theme set up by the command are **files in your repository**: 
 
 ### Writing a document as text
 
+DocPresenter's text box keeps the Markdown as it is written and shows what its marks do: a `###` line is set as that heading, `**bold**` is bold, `[red]{color=#c00}` is red, and the marks stay, dimmed. Headings and paragraphs are spaced as on the printed page, so opening a block leaves its text where it was.
+
 The same help in DocPresenter's text box (click a paragraph) and in VS Code's own editor for a `.md`:
 
 | Key | What it does |

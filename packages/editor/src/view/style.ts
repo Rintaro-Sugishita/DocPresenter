@@ -131,6 +131,47 @@ export const EDITOR_STYLE = `
   padding: 0.4em 0.6em; resize: none; overflow: hidden;
 }
 .dp-block-source:focus { outline: 2px solid #d8b96b; outline-offset: -1px; }
+/* The box prose is written in. The Markdown stays as it is written; what its
+   marks apply to takes their look, and the marks are dimmed (markdown-box.ts). */
+.dp-md-box { white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; min-height: 1.6em; }
+.dp-md-box .dp-md-line { min-height: 1lh; }
+/* The frame is drawn outside the words rather than around them: the box
+   reaches out by its padding and border, so opening a block leaves its text
+   where it was printed. It grows with its text, so no height is set on it. */
+.dp-block-source.dp-md-box {
+  width: auto; height: auto !important;
+  margin: calc(-0.4em - 1px) calc(-0.6em - 1px);
+}
+.dp-md-box .dp-md-mark { color: #a3aab4; font-weight: normal; font-style: normal; text-decoration: none; }
+.dp-md-box .dp-md-b { font-weight: bold; }
+.dp-md-box .dp-md-i { font-style: italic; }
+.dp-md-box .dp-md-s { text-decoration: line-through; }
+.dp-md-box .dp-md-u { text-decoration: underline; }
+.dp-md-box .dp-md-s.dp-md-u { text-decoration: underline line-through; }
+.dp-md-box .dp-md-sup { vertical-align: super; font-size: 0.8em; }
+.dp-md-box .dp-md-sub { vertical-align: sub; font-size: 0.8em; }
+.dp-md-box .dp-md-code {
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.9em;
+  background: #efebe0; border-radius: 3px;
+}
+.dp-md-box .dp-md-link, .dp-md-box .dp-md-ref { color: #2d62b8; }
+.dp-md-box .dp-md-link { text-decoration: underline; }
+.dp-md-box .dp-md-picture { color: #8a6d2c; }
+.dp-md-box .dp-md-list { color: #b07d16; font-weight: bold; }
+.dp-md-box .dp-md-h1, .dp-md-box .dp-md-h2, .dp-md-box .dp-md-h3,
+.dp-md-box .dp-md-h4, .dp-md-box .dp-md-h5, .dp-md-box .dp-md-h6 {
+  font-family: var(--font-heading, inherit); font-weight: bold; line-height: 1.4;
+}
+.dp-md-box .dp-md-h1 { font-size: 1.6em; }
+.dp-md-box .dp-md-h2 { font-size: 1.4em; }
+.dp-md-box .dp-md-h3 { font-size: 1.25em; }
+.dp-md-box .dp-md-h4 { font-size: 1.12em; }
+.dp-md-box .dp-md-h5 { font-size: 1.05em; }
+.dp-md-box .dp-md-quote { color: #5c6878; }
+.dp-md-box .dp-md-fence, .dp-md-box .dp-md-code-block, .dp-md-box .dp-md-import {
+  font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.9em;
+}
+.dp-md-box .dp-md-import { color: #8a929c; }
 
 /* What @ and @import "…" can be followed by, under the text box being written. */
 .dp-suggest {

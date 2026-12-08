@@ -24,7 +24,7 @@ await page.waitForTimeout(200);
 check('図をクリックすると図そのものが開く', await page.isVisible('.dp-canvas-stage svg'));
 await page.click('.dp-canvas-bar button:text("ソース")');
 await page.waitForTimeout(200);
-const opened = await page.inputValue('.dp-block-source');
+const opened = await page.$eval('.dp-block-source', el => el.value);
 check('ソースは .dgm の中身', opened.includes('free {'), opened.slice(0, 12));
 check('開くのはファイル全体', opened.trimEnd().endsWith('}'));
 
@@ -67,7 +67,7 @@ check('ほかのシートは無事',
 await page.click('.dp-sheet:not([hidden]) .dp-figure-body');
 await page.waitForTimeout(300);
 check('読めない図はソースで開いて直せる',
-  (await page.inputValue('.dp-block-source')).includes('a ?? b'));
+  (await page.$eval('.dp-block-source', el => el.value)).includes('a ?? b'));
 await page.$eval('.dp-block-source', el => { el.value = 'free {\n  a [A]\n}'; });
 await page.click('.dp-editor-pane', { position: { x: 12, y: 6 } });
 await page.waitForTimeout(400);
@@ -76,7 +76,7 @@ check('直せば図として戻る', await page.isVisible('.dp-sheet:not([hidden
 // --- キャプション（= @import 行）------------------------------------------
 await page.click('.dp-sheet:not([hidden]) .dp-caption');
 await page.waitForTimeout(200);
-const line = await page.inputValue('.dp-block-source');
+const line = await page.$eval('.dp-block-source', el => el.value);
 check('キャプションをクリックすると @import 行が開く', line.startsWith('@import'), line.slice(0, 20));
 await page.keyboard.press('Escape');
 

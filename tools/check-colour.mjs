@@ -35,7 +35,7 @@ await page.$eval('.dp-block-source', el => {
 await page.click('.dp-format-swatch[title*="赤"]', { force: true });
 await page.waitForTimeout(150);
 check('選んだ色が記法として入る',
-  (await page.inputValue('.dp-block-source')).includes('[認証機能]{color=#ff0000}'));
+  (await page.$eval('.dp-block-source', el => el.value)).includes('[認証機能]{color=#ff0000}'));
 // 編集を閉じるのは「外を叩く」動作。叩く先はタブバーの余白ではなくペインの余白に
 // する——シートが増えるとタブが並びきって余白は幅 0 になり、叩けなくなるので。
 await page.click('.dp-editor-pane', { position: { x: 12, y: 6 } });
@@ -103,7 +103,7 @@ check('ドラッグが 1 回の変更として記録される',
   (await page.textContent('#status')).includes('列幅を変更'), await page.textContent('#status'));
 await page.click('.dp-grid-bar button[title*="ソースを直接"]');
 await page.waitForSelector('.dp-block-source');
-const source = await page.inputValue('.dp-block-source');
+const source = await page.$eval('.dp-block-source', el => el.value);
 check('列幅は割合で書かれる', /col:用語 \{[^}]*width: \d+(\.\d+)?%/.test(source),
   source.split('\n').filter(l => l.includes('width')).join(' / '));
 check('塗りと文字色は直値で書かれる',
