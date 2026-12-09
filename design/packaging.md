@@ -160,3 +160,42 @@ npm install -g out/npm/docpresenter-<版>.tgz   # 公開前に手元で入れて
   以後 `cli-v<版>`（docpresenter）か `dgm-v<版>`（docpresenter-dgm）のタグを push すると
   [`.github/workflows/npm.yml`](../.github/workflows/npm.yml) が版とタグの一致を確かめて publish する。手動で動かすと、
   npm にまだ無い版のほうを出す。リポジトリが public なので provenance も付く。トークンは保存しない。
+- **プレリリース。** 版に `-` 付きの部分を持たせる（`0.2.0-rc.1`、タグは `cli-v0.2.0-rc.1`）と、CI は dist-tag
+  `latest` ではなく **`next`** で publish する。`npm install docpresenter` は最後の正式版のままで、
+  `npm install docpresenter@next`（または `@0.2.0-rc.1`）と明示した人だけが入れる。確かめ終えたら `-rc` を外した版で出し直す。
+
+## 9. VS Code 拡張の Marketplace 公開
+
+DocPresenter と DocPresenter Diagram は**同じ版**で出す（2026-12-09）。
+
+### 9.1 正式版とプレリリース
+
+Marketplace の版は **major.minor.patch だけ**で、`-rc.1` のような後ろ書きを受け付けない。正式版とプレリリースは
+同じ番号を使えないので、**minor の偶奇**で分ける（VS Code の公式の推奨どおり）。
+
+| minor | 例 | 出し方 | 届く人 |
+|---|---|---|---|
+| 偶数 | `0.2.8`、`0.4.0` | 正式版 | 全員 |
+| 奇数 | `0.3.0`、`0.3.1` | プレリリース（`vsce --pre-release`） | 拡張の画面で「Switch to Pre-Release Version」を選んだ人だけ |
+
+- プレリリースを選んだ人には、**正式版とプレリリースのうち番号の大きいほう**が入る。
+  なので確かめ終えたら、次の偶数（`0.3.x` を試したなら `0.4.0`）で正式版を出す。
+- 自分（会社の機械）で試すだけなら、Marketplace を通さずに、CI の実行結果に残る `.vsix`（成果物、14 日保持）を
+  「Install from VSIX...」で入れてもよい。
+
+### 9.2 手順
+
+1. 2 つの `package.json`（`packages/app-vscode`・`packages/app-vscode-diagram`）の `version` を同じ番号に上げてコミットする。
+2. `ext-v<版>` のタグを push する。[`.github/workflows/vscode.yml`](../.github/workflows/vscode.yml) が
+   タグと両方の版の一致・書式を確かめ、テスト・ビルド・`.vsix` 化をして、作図側 → 文書側の順に publish する
+   （文書側の拡張パックが作図側を名指しするため）。minor が奇数ならプレリリースになる。
+   途中で落ちても `--skip-duplicate` なので、そのまま再実行できる。
+
+手元で `.vsix` を作るだけなら従来どおり `tools\package-vscode.bat`。
+
+### 9.3 Trusted Publishing の設定（初回だけ）
+
+トークンは保存しない。CI は GitHub の OIDC トークンを Marketplace の短命な資格情報に交換して publish する（`vsce publish --oidc`、
+`@vscode/vsce` 4.1 以降）。Marketplace の発行者管理ページ（publisher `rintaro-sugishita`）→ Trusted Publishing に GitHub Actions を登録する
+（Owner: `Rintaro-Sugishita`、Repository: `DocPresenter`、Workflow: `vscode.yml`、Environment: 空欄）。
+拡張はどちらも既に Marketplace にあるので、npm（§8.3）と違って初回を手で出す必要はない。

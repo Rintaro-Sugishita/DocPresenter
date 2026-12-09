@@ -4,6 +4,10 @@
 #   tag dgm-v<version>  -> docpresenter-dgm  (packages/dgm, the `dgm` command)
 #   run by hand         -> each of the two whose version is not on npm yet
 #
+# A version with a pre-release part (0.2.0-rc.1, so the tag cli-v0.2.0-rc.1) goes
+# out under the dist-tag `next`, not `latest`: `npm install docpresenter` keeps
+# the last release, and only `npm install docpresenter@next` takes it.
+#
 # The package is laid out by tools/pack-npm.mjs from the bundle tools/build-cli.mjs
 # makes, not from the workspace folder: the workspace packages stay private.
 #
@@ -58,7 +62,11 @@ jobs:
               echo "$name@$version is on npm already; nothing to publish."
               return
             fi
-            npm publish "out/npm/$name" --access public --provenance
+            # A pre-release part ("-rc.1") keeps it off `latest`.
+            local dist=latest
+            case "$version" in *-*) dist=next ;; esac
+            echo "publishing $name@$version as $dist"
+            npm publish "out/npm/$name" --access public --provenance --tag "$dist"
           }
           case "$GITHUB_REF_NAME" in
             cli-v*) publish docpresenter "${GITHUB_REF_NAME#cli-v}" ;;
