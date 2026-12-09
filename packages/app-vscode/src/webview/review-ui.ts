@@ -244,7 +244,13 @@ export function createReviewUi(options: ReviewUiOptions) {
       area.focus();
     };
     show();
-    box.append(label, answer);
+    // The host asks before it deletes; a click here only asks it to ask.
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'dp-review-delete';
+    remove.textContent = t()('vscode.review.delete');
+    remove.addEventListener('click', () => options.send({ kind: 'review-delete', round: note.round, id: note.id }));
+    box.append(label, answer, remove);
     return box;
   }
 

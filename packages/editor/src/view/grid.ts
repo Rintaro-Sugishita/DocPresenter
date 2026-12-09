@@ -80,6 +80,11 @@ export interface GridOptions {
   /** Leaves the grid and shows the source instead. */
   readonly showSource: () => void;
   /**
+   * Puts the grid away: Esc on one cell that is not being typed in. Without
+   * it, the keyboard could open a table and never leave it.
+   */
+  readonly leave?: (() => void) | undefined;
+  /**
    * Undo (or redo, with true). The grid's selection lives in a text box, so the
    * keys reach the box first; while no cell is open they are the host's.
    */
@@ -700,6 +705,9 @@ export function createGrid(options: GridOptions): Grid {
       switch (event.key) {
         case 'Escape':
           event.preventDefault();
+          // A cell being typed in is put back, a range drops to its cell, and
+          // only then does Esc leave the table.
+          if (!editing && anchor.row === at.row && anchor.column === at.column && options.leave) return options.leave();
           return place(at);
         case 'Enter':
           if (!editing) { event.preventDefault(); return startEditing(''); }

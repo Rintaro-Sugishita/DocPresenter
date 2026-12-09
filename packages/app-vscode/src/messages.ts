@@ -178,6 +178,10 @@ export const VSCODE_MESSAGES = defineMessages({
   'vscode.review.writeReply': '回答を書く',
   'vscode.review.editReply': '回答を直す',
   'vscode.review.save': '保存',
+  'vscode.review.delete': '指摘を削除',
+  'vscode.review.deleteAsk': '{path} の #{id} の指摘を削除しますか？',
+  'vscode.review.deleteDetail': '回答や返信も一緒に消えます。レビューファイルへの書き込みなので、元に戻すにはエディタの取り消しか Git を使います。',
+  'vscode.review.deleteDo': '削除する',
 
   'vscode.newDoc.step': 'DocPresenter: 新しい文書を作る（{step}/{steps}）',
   'vscode.newDoc.template': 'どのひな形から作りますか（.docpresenter/templates/ に .md を置くと増やせます）',
@@ -440,6 +444,10 @@ export const VSCODE_MESSAGES = defineMessages({
   'vscode.review.writeReply': 'Write an answer',
   'vscode.review.editReply': 'Edit the answer',
   'vscode.review.save': 'Save',
+  'vscode.review.delete': 'Delete comment',
+  'vscode.review.deleteAsk': 'Delete comment #{id} from {path}?',
+  'vscode.review.deleteDetail': 'Its answer and replies go with it. It is a write to the review file; undo it in the editor, or restore it with Git.',
+  'vscode.review.deleteDo': 'Delete',
   'vscode.review.repliesDone': p => `Put ${p['count']} repl${p['count'] === '1' ? 'y' : 'ies'} under the comments they answer`,
 
   'vscode.newDoc.step': 'DocPresenter: New Document ({step}/{steps})',

@@ -121,6 +121,10 @@ export interface SheetViewOptions {
    * — Mermaid, which needs a library the editor does not carry.
    */
   readonly decorate?: (page: HTMLElement) => void;
+  /** The block chosen with the keyboard, as the view before this one left it. */
+  readonly chosen?: BlockKey | undefined;
+  /** Called when the block chosen with the keyboard changes, so the host can hand it to the next view. */
+  readonly onChoose?: (key: BlockKey | undefined) => void;
   /**
    * Called when a drawing is zoomed, with its figure: whatever the host put on
    * top of it (the comments beside its shapes) has moved.
@@ -215,7 +219,21 @@ export interface SheetView {
    * `source` after `flush`.
    */
   write(change: { span: { start: number; end: number }; text: string; description: string }, caret?: number): boolean;
+  /**
+   * Opens the block at a byte offset of the document's LF text for typing,
+   * the caret there; on a figure, chooses it.
+   */
+  editAt(offset: number): void;
   destroy(): void;
+}
+
+/**
+ * A block of the page as the keyboard chooses it: a figure by its file, the
+ * rest by where it starts. A start that has moved finds the next block.
+ */
+export interface BlockKey {
+  readonly start?: number;
+  readonly path?: string;
 }
 
 export function mountSheetView(options: SheetViewOptions): SheetView {
@@ -231,6 +249,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   let sections: HTMLElement[] = [];
   let tabs: HTMLElement[] = [];
   let editing: BlockEdit | undefined;
+  /** The block chosen with the keyboard (see `units`). */
+  let chosen: BlockKey | undefined = options.chosen;
   /** Where the pointer went down to open what opens next, so the caret starts there. */
   let press: { x: number; y: number } | undefined;
   /** The table whose grid is open, and where the selection sits in it. */
@@ -1145,6 +1165,14 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       onTarget: target => { if (grid) grid = { ...grid, target }; },
       undo: travel,
       choices: itemChoicesFor(current.path, table),
+      // As a press anywhere else would: what the cell holds is written, and
+      // the table is left chosen, for the keyboard to go on from.
+      leave: () => {
+        const open = mounted;
+        grid = undefined;
+        open?.flush();
+        draw();
+      },
       showSource: () => {
         grid = undefined;
         const source = options.readResource?.(current.path) ?? '';
@@ -1448,6 +1476,21 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       event.stopPropagation();
       // An open list of suggestions has the arrows, Enter, Tab and Escape first.
       if (!event.isComposing && suggestions?.key(event)) { event.preventDefault(); return; }
+      // ↑ on the first row, ↓ on the last: the box is written, and the block
+      // beside it opens — the page is typed through as one text.
+      if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && path === undefined && !fresh
+        && !event.defaultPrevented && !event.isComposing
+        && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
+        && area.selectionStart === area.selectionEnd) {
+        const up = event.key === 'ArrowUp';
+        const list = units();
+        const here = list.indexOf(host);
+        if (here >= 0 && list[here + (up ? -1 : 1)] && atEdge(area, up)) {
+          event.preventDefault();
+          stepOut(up);
+          return;
+        }
+      }
       if (event.key === 'Escape') { event.preventDefault(); endEdit(false); }
       if (event.key === 'Enter') {
         // Enter that confirms a conversion belongs to the input method.
@@ -1543,6 +1586,16 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     }, { passive: false });
   }
 
+  /**
+   * What is written of what was typed. Blank lines at the end of a block mean
+   * nothing in Markdown, so they are not written: the file would hold
+   * lines the page never shows. A file's own text (a figure's source) is its own.
+   */
+  function settled(typed: string, path: string | undefined): string {
+    if (path !== undefined || typed.trim() === '') return typed;
+    return typed.replace(/(?:\r?\n[ \t]*)+$/, '');
+  }
+
   /** Commits the open block, if any. `keep` false throws the changes away. */
   function endEdit(keep: boolean): void {
     const current = editing;
@@ -1550,12 +1603,18 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     editing = undefined;
     current.host.classList.remove('dp-editing');
 
-    const typed = current.area.value;
+    const typed = settled(current.area.value, current.path);
     const whole = current.path === undefined
       ? source
       : options.readResource?.(current.path) ?? '';
     const before = sliceBytes(whole, current.span.start, current.span.end);
     const abandoned = current.fresh ? typed.trim() === '' : typed === before;
+    // The block written in stays chosen, so the keyboard goes on from it. A
+    // new block thrown away leaves the choice where it was.
+    if (current.path === undefined && !(current.fresh && (!keep || abandoned))) {
+      chosen = { start: current.span.start + byteLength(current.prefix) };
+      options.onChoose?.(chosen);
+    }
     if (!keep || abandoned) {
       // Putting the saved markup back is only safe for a block of prose. A
       // figure's body may have held a live grid, and restoring its HTML would
@@ -1564,6 +1623,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       if (current.path === undefined && !current.saved) {
         current.host.innerHTML = current.original;
         for (const node of current.merged) node.hidden = false;
+        paintChosen();
       } else draw();
       return;
     }
@@ -1590,7 +1650,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   function saveOpen(): void {
     const current = editing;
     if (!current || readOnly) return;
-    const typed = current.area.value;
+    const typed = settled(current.area.value, current.path);
     const whole = current.path === undefined ? source : options.readResource?.(current.path);
     if (whole === undefined) { endEdit(true); return; }
     const before = sliceBytes(whole, current.span.start, current.span.end);
@@ -1727,7 +1787,11 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     press = { x: event.clientX, y: event.clientY };
     // Where a picture pasted next lands, when no text box is open.
     rememberPressed(target);
+    openPressed(target);
+  }
 
+  /** Opens what was pressed — or chosen with the keyboard, which is the same. */
+  function openPressed(target: HTMLElement): void {
     // Remember what was pressed before closing anything, then find it again:
     // closing redraws, and the element pressed is replaced by an equal one.
     const wanted = {
@@ -1766,6 +1830,12 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
 
     const again = resolve(wanted);
     if (!again) return;
+    // What is opened is what is chosen when it is put away.
+    if (!wanted.append) {
+      chosen = keyOf(again);
+      options.onChoose?.(chosen);
+      paintChosen();
+    }
     if (wanted.caption) {
       const figure = again.closest<HTMLElement>('.dp-figure');
       if (figure) beginEdit2(again, figure);
@@ -2447,6 +2517,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     refresh('keep');
     restore(place);
     finder.refresh();
+    paintChosen();
   }
 
   /**
@@ -2676,6 +2747,172 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     refresh();
   }
 
+  // --- the block chosen with the keyboard -------------------------------------
+  //
+  // Choosing and writing are two states, as a spreadsheet's cell is chosen
+  // before it is typed in: ↑ ↓ choose, Enter (or F2) opens what is chosen,
+  // and putting the box away — written or thrown away — leaves it chosen, so
+  // ↓ goes on to the next. A heading and the prose under it open as one box,
+  // so they are one block to choose.
+
+  /** The blocks the keyboard steps through, in the order of the page. */
+  function units(): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    for (const sheet of sections) {
+      for (const node of sheet.querySelectorAll<HTMLElement>(':scope > :is(h1, h2, h3, h4, h5, h6, .dp-prose, .dp-figure)')) {
+        if (node.dataset['doc'] !== undefined) continue;
+        if (node.classList.contains('dp-figure')) { if (node.dataset['path']) out.push(node); continue; }
+        if (!spanOf(node)) continue;
+        const section = sectionOf(node);
+        if (section && section.heading !== node) continue;
+        out.push(node);
+      }
+    }
+    return out;
+  }
+
+  /** The block a node of the page is part of, as the keyboard knows it. */
+  function keyOf(node: HTMLElement): BlockKey | undefined {
+    const figure = node.closest<HTMLElement>('.dp-figure');
+    if (figure?.dataset['path']) return { path: figure.dataset['path'] };
+    const head = sectionOf(node)?.heading ?? node;
+    const span = spanOf(head);
+    return span ? { start: span.start } : undefined;
+  }
+
+  /** The block a key names on the page as it is now: the same one, or the next after where it was. */
+  function unitOf(key: BlockKey, list = units()): HTMLElement | undefined {
+    if (key.path !== undefined) return list.find(node => node.dataset['path'] === key.path);
+    const start = key.start ?? 0;
+    let after: HTMLElement | undefined;
+    for (const node of list) {
+      const at = spanOf(node)?.start;
+      if (at === undefined) continue;
+      if (at === start) return node;
+      if (at > start && after === undefined) after = node;
+    }
+    return after ?? list[list.length - 1];
+  }
+
+  /** Marks the chosen block. Nothing is marked while reading. */
+  function paintChosen(): void {
+    for (const node of pane.querySelectorAll('.dp-chosen')) node.classList.remove('dp-chosen');
+    if (!chosen || readOnly) return;
+    const node = unitOf(chosen);
+    if (!node) return;
+    node.classList.add('dp-chosen');
+    for (const below of sectionOf(node)?.body ?? []) below.classList.add('dp-chosen');
+  }
+
+  /** Shows the sheet a block is on, when the sheets are shown one at a time. */
+  function bringSheet(node: HTMLElement): void {
+    const sheet = node.closest<HTMLElement>('.dp-sheet');
+    const at = sheet ? sections.indexOf(sheet) : -1;
+    if (sheet?.hidden && at >= 0) select(at + 1);
+  }
+
+  function choose(node: HTMLElement | undefined, show = true): void {
+    chosen = node ? keyOf(node) : undefined;
+    options.onChoose?.(chosen);
+    paintChosen();
+    if (!node || !show) return;
+    bringSheet(node);
+    node.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The first block that shows in the pane, for a choice where there was none. */
+  function firstInView(list: readonly HTMLElement[]): HTMLElement | undefined {
+    const top = pane.getBoundingClientRect().top;
+    const shown = list.filter(node => !node.closest<HTMLElement>('.dp-sheet')?.hidden);
+    return shown.find(node => node.getBoundingClientRect().bottom > top) ?? shown[0];
+  }
+
+  /** Opens a block as a press on it would. */
+  function openUnit(node: HTMLElement): void {
+    bringSheet(node);
+    rememberPressed(node);
+    openPressed(node);
+  }
+
+  /** Moves to the block above or below the open box, and opens it with the caret at the near end. */
+  function stepOut(up: boolean): void {
+    endEdit(true);
+    const list = units();
+    const here = chosen ? unitOf(chosen, list) : undefined;
+    const next = here ? list[list.indexOf(here) + (up ? -1 : 1)] : undefined;
+    if (!next) return;
+    if (next.classList.contains('dp-figure')) { choose(next); return; }
+    openUnit(next);
+    const open = editing;
+    if (!open) return;
+    const caret = up ? open.area.value.length : 0;
+    open.area.setSelectionRange(caret, caret);
+    open.area.dispatchEvent(new Event('select'));
+  }
+
+  /**
+   * Whether the caret of a box is on its first row (or its last): where ↑
+   * (or ↓) has nowhere left to go inside it. A line that wraps is more than
+   * one row, so the rows are measured; the text answers when they cannot be.
+   */
+  function atEdge(area: TextBox, up: boolean): boolean {
+    const value = area.value;
+    const at = up ? area.selectionStart : area.selectionEnd;
+    if (up ? value.lastIndexOf('\n', at - 1) >= 0 : value.indexOf('\n', at) >= 0) return false;
+    const selection = owner.getSelection();
+    if (!selection || selection.rangeCount === 0 || !area.contains(selection.focusNode)) return true;
+    const range = selection.getRangeAt(0);
+    const caret = range.getClientRects()[0] ?? range.getBoundingClientRect();
+    if (caret.height === 0) return true;
+    const whole = owner.createRange();
+    whole.selectNodeContents(area);
+    const rows = [...whole.getClientRects()].filter(rect => rect.height > 0);
+    if (rows.length === 0) return true;
+    return up
+      ? caret.top - Math.min(...rows.map(rect => rect.top)) < caret.height * 0.8
+      : Math.max(...rows.map(rect => rect.bottom)) - caret.bottom < caret.height * 0.8;
+  }
+
+  /** The keys that choose and open blocks. True when the key was taken. */
+  function chooseKey(event: KeyboardEvent): boolean {
+    if (readOnly || editing || grid || canvas || event.isComposing) return false;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+    if (takesText(event.target)) return false;
+    const list = units();
+    if (list.length === 0) return false;
+    const now = chosen ? unitOf(chosen, list) : undefined;
+    const sheetOf = (node: HTMLElement | undefined): Element | null | undefined => node?.closest('.dp-sheet');
+    const here = (now ? sheetOf(now) : sections[active - 1]) ?? undefined;
+    const inSheet = list.filter(node => sheetOf(node) === here);
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        const down = event.key === 'ArrowDown';
+        choose(now ? list[list.indexOf(now) + (down ? 1 : -1)] ?? now : firstInView(list));
+        break;
+      }
+      case 'Home': choose(inSheet[0] ?? list[0]); break;
+      case 'End': choose(inSheet[inSheet.length - 1] ?? list[list.length - 1]); break;
+      case 'Enter':
+      case 'F2': {
+        // Enter on a button or a link is that button's.
+        if ((event.target as Element | null)?.closest?.('button, a[href], select, summary')) return false;
+        if (!now) return false;
+        openUnit(now);
+        break;
+      }
+      case 'Escape':
+        if (!chosen) return false;
+        choose(undefined);
+        break;
+      default:
+        return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
+
   // Ctrl+PageUp / PageDown move between sheets, as in a spreadsheet.
   // Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) undo and redo — unless a box that takes
   // text has the keyboard, where they belong to what is being typed.
@@ -2690,11 +2927,19 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       travel(step === 'redo');
       return;
     }
+    if (chooseKey(event)) return;
     if (!event.ctrlKey || editing) return;
     if (event.key === 'PageDown') { event.preventDefault(); select(active + 1); }
     if (event.key === 'PageUp') { event.preventDefault(); select(active - 1); }
   };
   owner.addEventListener('keydown', onKeyDown);
+  // The keyboard has somewhere to start the moment the page has it: the block
+  // last written in, or the first one in view.
+  const onFocus = (): void => {
+    if (chosen || readOnly || editing) return;
+    choose(firstInView(units()), false);
+  };
+  owner.defaultView?.addEventListener('focus', onFocus);
 
   draw();
 
@@ -2761,8 +3006,25 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       toolbar = createToolbar(owner, applyFormat, settings.locale);
       draw();
     },
+    editAt(offset) {
+      if (readOnly) return;
+      endEdit(true);
+      editAt(offset);
+      if (editing) {
+        chosen = keyOf(editing.host);
+        options.onChoose?.(chosen);
+        paintChosen();
+        return;
+      }
+      // Not prose: the block there (a figure) is chosen instead.
+      const list = units();
+      const there = list.find(node => { const span = spanOf(node); return span !== undefined && span.start <= offset && offset <= span.end; })
+        ?? list.find(node => (spanOf(node)?.start ?? -1) >= offset);
+      if (there) choose(there);
+    },
     destroy() {
       owner.removeEventListener('keydown', onKeyDown);
+      owner.defaultView?.removeEventListener('focus', onFocus);
       owner.removeEventListener('paste', onPaste);
       finder.destroy();
       pictureControls?.destroy();

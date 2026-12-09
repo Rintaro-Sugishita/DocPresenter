@@ -44,6 +44,7 @@ export const PAGE_STYLE = `
   .dp-review-answer textarea { width: 100%; box-sizing: border-box; min-height: 60px; font: inherit; padding: 4px; }
   .dp-review-answer button { font: inherit; padding: 2px 10px; border: 1px solid #c9ced6; border-radius: 3px; background: #fff; cursor: pointer; }
   .dp-review-answer .dp-review-buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+  .dp-review-controls .dp-review-delete { margin-top: 6px; background: none; border: none; padding: 0; color: #b3261e; text-decoration: underline; cursor: pointer; font-size: 11px; }
   .dp-review-answer .dp-review-save { background: #1f5fa8; border-color: #1f5fa8; color: #fff; }
   .dp-review-add {
     position: fixed; z-index: 55; font: 12px system-ui, sans-serif; padding: 4px 10px; cursor: pointer;

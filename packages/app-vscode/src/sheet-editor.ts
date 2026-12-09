@@ -20,7 +20,8 @@ import type { FromView, ToView } from './protocol.js';
 import { hostLocale, t } from './l10n.js';
 import { exportDocument, type OpenView } from './export-command.js';
 import { exportChanges } from './changes-command.js';
-import { addNote, loadNotes, updateNote, watchReviews } from './review-host.js';
+import { excludeGlob, isExcluded } from './watch-exclude.js';
+import { addNote, deleteNote, loadNotes, updateNote, watchReviews } from './review-host.js';
 import { documentNumberOf, parseDocument } from '@docpresenter/markdown';
 import { themePaths } from '@docpresenter/build';
 import { PAGE_STYLE } from './page-style.js';
@@ -45,6 +46,8 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
 
   /** Every open editor, so a command can act on the one in front. */
   private readonly views = new Map<vscode.WebviewPanel, OpenView>();
+  /** A place to open for typing, by document, for an editor still on its way. */
+  private readonly pendingEdit = new Map<string, number>();
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -55,6 +58,46 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
   activeView(): OpenView | undefined {
     for (const [panel, view] of this.views) if (panel.active) return view;
     return undefined;
+  }
+
+  /**
+   * Opens, in the DocPresenter editor, the block where the caret of the text
+   * editor in front is — the editor beside it, or a new one opened beside it.
+   */
+  async editAtCursor(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || !/\.md$/i.test(editor.document.uri.path)) {
+      void vscode.window.showInformationMessage(`DocPresenter: ${t('vscode.noDocument')}`);
+      return;
+    }
+    const { document } = editor;
+    // The screen counts bytes of the LF text (protocol.ts).
+    const before = document.getText(new vscode.Range(new vscode.Position(0, 0), editor.selection.active));
+    const offset = Buffer.byteLength(before.replace(/\r\n/g, '\n'), 'utf8');
+    const key = document.uri.toString();
+    for (const [panel, view] of this.views) {
+      if (view.documentUri !== key) continue;
+      panel.reveal(panel.viewColumn, false);
+      view.post({ kind: 'edit-at', offset });
+      return;
+    }
+    this.pendingEdit.set(key, offset);
+    await vscode.commands.executeCommand('vscode.openWith', document.uri, SheetEditorProvider.viewType,
+      { viewColumn: vscode.ViewColumn.Beside });
+  }
+
+  /**
+   * Draws the editor in front again from the files as they are on disk. The
+   * screen follows changes as they are reported; this is for when it has not
+   * (a folder left unwatched, a change made while the editor was away).
+   */
+  reload(): void {
+    const view = this.activeView();
+    if (!view?.reload) {
+      void vscode.window.showInformationMessage(`DocPresenter: ${t('vscode.openFirst')}`);
+      return;
+    }
+    view.reload();
   }
 
   /** Writes the document in the editor in front as HTML, PDF or PPTX. */
@@ -106,7 +149,9 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     const waiting = new Map<number, (message: FromView) => void>();
     const view: OpenView = {
       documentPath,
+      documentUri: document.uri.toString(),
       post,
+      reload: () => { panel.webview.html = page(panel.webview, this.context.extensionUri, true); },
       ask: (make, answer) => new Promise((resolve, reject) => {
         const id = ++asked;
         const timer = setTimeout(() => {
@@ -153,7 +198,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     const open = async (): Promise<void> => {
       const files: Record<string, string> = {};
       // Read side by side: one at a time, each read waits a round trip.
-      await inParallel(await vscode.workspace.findFiles(TEXT_FILES, IGNORED), READ_WIDTH, async uri => {
+      await inParallel(await vscode.workspace.findFiles(TEXT_FILES, excludeGlob()), READ_WIDTH, async uri => {
         try {
           files[pathOf(uri)] = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
         } catch { /* 読めないものは無いものとして扱う（診断は描画側が出す） */ }
@@ -162,7 +207,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       const documents = await importedDocuments(documentPath, document.getText(), readWorkspaceText);
       for (const [path, text] of documents) files[path] = text;
       const images: Record<string, string> = {};
-      for (const uri of await vscode.workspace.findFiles(IMAGE_FILES, IGNORED)) {
+      for (const uri of await vscode.workspace.findFiles(IMAGE_FILES, excludeGlob())) {
         images[pathOf(uri)] = panel.webview.asWebviewUri(uri).toString();
       }
       // Only the workbooks a sheet is taken in from: a project's every `.xlsx`,
@@ -192,6 +237,11 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       });
       await sendReviews();
       await sendTheme();
+      const wanted = this.pendingEdit.get(document.uri.toString());
+      if (wanted !== undefined) {
+        this.pendingEdit.delete(document.uri.toString());
+        post({ kind: 'edit-at', offset: wanted });
+      }
     };
 
     /**
@@ -449,6 +499,14 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
           });
           return;
         }
+        if (message.kind === 'review-delete') {
+          await inTurn(async () => {
+            const refused = await deleteNote(root, message.round, message.id);
+            if (refused !== undefined) void vscode.window.showWarningMessage(`DocPresenter: ${refused}`);
+            await sendReviews();
+          });
+          return;
+        }
         if (message.kind === 'review-add') {
           await inTurn(async () => {
             const refused = await addNote(root, documentPath, message, reviewFile, documentNumberOf(document.getText()));
@@ -509,7 +567,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     // A workbook saved in Excel is redrawn where a sheet of it is imported.
     const workbookWatcher = vscode.workspace.createFileSystemWatcher(WORKBOOK_FILES);
     const workbookChanged = [workbookWatcher.onDidChange, workbookWatcher.onDidCreate].map(on => on(async uri => {
-      if (/(^|\/)~\$/.test(uri.path)) return;
+      if (/(^|\/)~\$/.test(uri.path) || isExcluded(pathOf(uri))) return;
       try {
         post({ kind: 'workbook', path: pathOf(uri), data: Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('base64') });
       } catch { /* 保存の途中。次の知らせで読む */ }
@@ -523,7 +581,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     const arrivals = vscode.workspace.createFileSystemWatcher('**/*.{dgm,table,mmd,ermlx,png,jpg,jpeg,gif,svg,webp}');
     const arrived = arrivals.onDidCreate(async uri => {
       const path = pathOf(uri);
-      if (/(^|\/)(node_modules|\.git|out|dist)\//.test(path)) return;
+      if (/(^|\/)(node_modules|\.git|out|dist)\//.test(path) || isExcluded(path)) return;
       try {
         if (/\.(png|jpe?g|gif|svg|webp)$/i.test(path)) {
           post({ kind: 'image', path, url: freshUrl(panel.webview, uri) });

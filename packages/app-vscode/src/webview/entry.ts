@@ -13,7 +13,7 @@ import { isWorkbookPath, splitWorkbookPath, withWorkbooks } from '@docpresenter/
 import { coverFieldsFrom, coverRows, isMinutes, joinPath, parseDocument, renderDocument, resolveDocument } from '@docpresenter/markdown';
 import {
   createHistory, DEFAULT_SETTINGS, mountSheetView, starterResource,
-  type EditorSettings, type Picture, type ResourceKind, type SheetView,
+  type BlockKey, type EditorSettings, type Picture, type ResourceKind, type SheetView,
 } from '@docpresenter/editor';
 import { drawMermaid } from '@docpresenter/editor/mermaid';
 import { useItemSettings } from '@docpresenter/diagram';
@@ -44,6 +44,15 @@ let settings: EditorSettings = DEFAULT_SETTINGS;
 let view: SheetView | undefined;
 /** How large the pages are shown (Ctrl+wheel), kept across a mount. */
 let pageZoom = 1;
+/**
+ * The block chosen with the keyboard, kept across the redraws a file arriving
+ * makes and, in the page's saved state, across the page being made again.
+ */
+let chosen = (vscode.getState() as { chosen?: BlockKey } | undefined)?.chosen;
+/** The page's saved state with some of it changed; the rest is kept. */
+const keepState = (change: object): void => {
+  vscode.setState({ ...((vscode.getState() as Record<string, unknown> | undefined) ?? {}), ...change });
+};
 /**
  * What Ctrl+Z takes back. Kept out here because the view is mounted again
  * whenever a file changes or a picture arrives, and the history must outlive
@@ -98,7 +107,7 @@ const reviews = createReviewUi({
   view: () => view,
   state: {
     get: () => vscode.getState() as { mode?: 'edit' | 'view'; marks?: boolean; panel?: boolean } | undefined,
-    set: state => vscode.setState(state),
+    set: state => keepState(state),
   },
 });
 
@@ -253,6 +262,8 @@ function mount(keep = true): void {
     onZoom: () => reviews.layout(),
     // Kept here, so a page mounted again (a file changed under it) keeps it.
     pageZoom,
+    chosen,
+    onChoose: key => { chosen = key; keepState({ chosen: key }); },
     onPageZoom: zoom => { pageZoom = zoom; reviews.layout(); },
     // A table written in the prose: into a file of its own, or to Excel.
     tableMenu: table => {
@@ -366,6 +377,10 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
     // The dark screen's colours, made from whichever theme is on screen.
     const shown = message.css ?? message.shipped;
     if (shown !== undefined) useDarkStyle(document, 'theme', shown);
+    return;
+  }
+  if (message.kind === 'edit-at') {
+    view?.editAt(message.offset);
     return;
   }
   if (message.kind === 'reviews') {

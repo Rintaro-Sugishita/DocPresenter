@@ -59,6 +59,8 @@ export function activate(context: vscode.ExtensionContext): void {
     // menu hands over the file that was right-clicked.
     vscode.commands.registerCommand('docpresenter.openEditor', (uri?: vscode.Uri) => openInDocPresenter(uri)),
     vscode.commands.registerCommand('docpresenter.openToSide', (uri?: vscode.Uri) => openInDocPresenter(uri, true)),
+    vscode.commands.registerCommand('docpresenter.reload', () => provider.reload()),
+    vscode.commands.registerCommand('docpresenter.editAtCursor', () => provider.editAtCursor()),
     vscode.commands.registerCommand('docpresenter.exportHtml', () => provider.export('html')),
     vscode.commands.registerCommand('docpresenter.exportPdf', () => provider.export('pdf')),
     vscode.commands.registerCommand('docpresenter.exportPptx', () => provider.export('pptx')),

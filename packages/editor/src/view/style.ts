@@ -124,6 +124,10 @@ export const EDITOR_STYLE = `
 /* Editing a block shows the Markdown that produced it, in the document's own
    type so the shape of what you are writing does not change under you. */
 .dp-editing { position: relative; }
+/* The block chosen with the keyboard: Enter opens it. A heading and the prose
+   under it are one block, and are marked together. */
+.dp-chosen:not(.dp-editing) { outline: 2px solid #4a8fd9; outline-offset: 3px; border-radius: 2px; }
+.dp-chosen.dp-editing { outline: none; }
 .dp-block-source {
   display: block; width: 100%; box-sizing: border-box;
   font: inherit; line-height: inherit; color: inherit;

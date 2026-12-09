@@ -26,6 +26,10 @@ import { gitState, outDirOf, readWorkspace } from './workspace-files.js';
 export interface OpenView {
   readonly documentPath: string;
   post(message: ToView): void;
+  /** The document, as a URI string; only an editor on the screen has it. */
+  readonly documentUri?: string;
+  /** Draws the screen again from the files on disk; only an editor on the screen has it. */
+  reload?(): void;
   /** Sends a request and waits for the WebView's answer to it. */
   ask<K extends FromView['kind']>(
     make: (id: number) => ToView, answer: K,

@@ -13,8 +13,8 @@ import type { Locale } from '@docpresenter/base';
 import * as vscode from 'vscode';
 import { unitsBefore } from './bytes.js';
 import { hostLocale, t } from './l10n.js';
+import { excludeGlob, isExcluded } from './watch-exclude.js';
 
-const IGNORED = '**/{node_modules,out,dist,.git}/**';
 /** The files whose text a check reads: documents, drawings and tables. */
 const READ = /\.(md|dgm|table)$/i;
 const SETTLE_MS = 500;
@@ -68,13 +68,15 @@ export function registerWorkspaceProblems(output: vscode.OutputChannel): vscode.
       texts.delete(path);
     }
   };
-  const scanned = (async () => {
-    for (const uri of await vscode.workspace.findFiles('**/*', IGNORED)) await readFromDisk(uri);
+  const scan = async (): Promise<void> => {
+    for (const uri of await vscode.workspace.findFiles('**/*', excludeGlob())) await readFromDisk(uri);
     later();
-  })();
+  };
+  let scanned = scan();
 
   const watcher = vscode.workspace.createFileSystemWatcher('**/*');
-  const ignored = (uri: vscode.Uri): boolean => /(^|\/)(node_modules|out|dist|\.git)\//.test(pathOf(uri));
+  const ignored = (uri: vscode.Uri): boolean =>
+    /(^|\/)(node_modules|out|dist|\.git)\//.test(pathOf(uri)) || isExcluded(pathOf(uri));
   return vscode.Disposable.from(
     collection, watcher,
     vscode.commands.registerCommand('docpresenter.check', async () => {
@@ -91,6 +93,13 @@ export function registerWorkspaceProblems(output: vscode.OutputChannel): vscode.
       files.delete(path);
       texts.delete(path);
       later();
+    }),
+    // A place added to, or taken off, the left-out list: what is held is read again.
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (!event.affectsConfiguration('docpresenter.watchExclude')) return;
+      files.clear();
+      texts.clear();
+      scanned = scan();
     }),
     // Typed and unsaved: the editor's text is read in place of the file's.
     vscode.workspace.onDidChangeTextDocument(event => { if (READ.test(event.document.uri.path)) later(); }),

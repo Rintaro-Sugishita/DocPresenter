@@ -69,6 +69,32 @@ export const markdown = new MarkdownIt({
   highlight,
 }).use(bracketedSpan).use(superSub).use(math).use(taskList);
 
+// A blank line parts two blocks, and says no more. Blank lines past the first
+// are the author asking for room, and each is a line's height of it: a gap
+// before the block that follows. Only between the blocks of a prose block —
+// a blank line inside a code block or a list is part of that block.
+markdown.core.ruler.push('dp_blank_lines', state => {
+  const out: typeof state.tokens = [];
+  let end: number | undefined;
+  for (const token of state.tokens) {
+    if (token.level === 0 && token.nesting >= 0 && token.map) {
+      const extra = end === undefined ? 0 : token.map[0] - end - 1;
+      for (let i = 0; i < extra; i += 1) {
+        const gap = new state.Token('html_block', '', 0);
+        // The style is on the element: a project's own theme, copied when it was made, has never heard of it.
+        // The first takes back the space the paragraph above it already leaves.
+        const pull = i === 0 ? 'margin:-1em 0 0;' : 'margin:0;';
+        gap.content = `<div class="dp-gap" style="height:1.9em;${pull}"></div>\n`;
+        gap.block = true;
+        out.push(gap);
+      }
+      end = token.map[1];
+    }
+    out.push(token);
+  }
+  state.tokens = out;
+});
+
 // `hljs` on every highlighted block, so the theme can colour it as one.
 const plainFence = markdown.renderer.rules.fence!;
 markdown.renderer.rules.fence = (tokens, index, options, env, self) => {
