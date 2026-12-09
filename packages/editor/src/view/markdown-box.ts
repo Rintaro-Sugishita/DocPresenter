@@ -46,6 +46,15 @@ export interface BoxLayout {
   gap(above: string, below: string): number;
 }
 
+/**
+ * A composition that begins on an empty line, right after a line break, is
+ * moved by the browser to the end of the line above whenever it is updated
+ * (the text it wrote is taken out, and the caret left with nothing to stand
+ * in settles on the nearest place). An invisible character on the line gives
+ * the caret somewhere to stay; it is never part of the text.
+ */
+const MARK = '​';
+
 /** Undo steps closer together than this, of the same kind, are one step. */
 const MERGE_MS = 800;
 const UNDO_LIMIT = 500;
@@ -65,6 +74,8 @@ export function createMarkdownBox(owner: Document, layout?: BoxLayout): TextBox 
   let start = 0;
   let end = 0;
   let composing = false;
+  /** The mark put at the start of a line a composition begins on; see `compositionstart`. */
+  let hold: Text | undefined;
   const undo: Snapshot[] = [];
   const redo: Snapshot[] = [];
   let lastKind = '';
@@ -133,7 +144,10 @@ export function createMarkdownBox(owner: Document, layout?: BoxLayout): TextBox 
     let out = '';
     const walk = (node: Node): void => {
       for (const child of node.childNodes) {
-        if (child.nodeType === 3) out += (child as Text).data;
+        if (child.nodeType === 3) {
+          const data = (child as Text).data;
+          out += child === hold ? data.replace(MARK, '') : data;
+        }
         else if (child.nodeName === 'BR') { if (!(child as HTMLElement).hasAttribute('data-end')) out += '\n'; }
         else {
           // A block the browser made on its own starts a line.
@@ -333,18 +347,50 @@ export function createMarkdownBox(owner: Document, layout?: BoxLayout): TextBox 
     composing = true;
     readSelection();
     remember('other');
+    if (start !== end || !(start === 0 || text[start - 1] === '\n')) return;
+    const selection = owner.getSelection();
+    if (!selection) return;
+    const at = pointOf(start);
+    let mark: Text;
+    if (at.node.nodeType === 3) {
+      mark = at.node as Text;
+      mark.insertData(at.at, MARK);
+    } else {
+      mark = owner.createTextNode(MARK);
+      at.node.insertBefore(mark, at.node.childNodes[at.at] ?? null);
+    }
+    hold = mark;
+    const caret = at.node.nodeType === 3 ? at.at + 1 : 1;
+    selection.setBaseAndExtent(mark, caret, mark, caret);
   });
   box.addEventListener('compositionend', () => {
     composing = false;
     // The browser has written the composed text into the DOM; it is the text now.
     const written = readDom();
+    // Where the caret goes is worked out on the text, not asked of the DOM: at
+    // this moment some browsers still hold the caret where it was before the
+    // composition. What was composed took the place of the selection at its
+    // start, so the caret is after it.
+    const kept = text.length - (end - start);
+    const composed = written.length - kept;
+    const intact = composed >= 0 && written.startsWith(text.slice(0, start)) && written.endsWith(text.slice(end));
     const selection = owner.getSelection();
-    const caret = selection && selection.rangeCount > 0 ? offsetOf(selection.focusNode!, selection.focusOffset) : undefined;
+    const asked = selection && selection.rangeCount > 0 ? offsetOf(selection.focusNode!, selection.focusOffset) : undefined;
+    hold = undefined;
     text = written;
-    start = end = Math.min(caret ?? text.length, text.length);
+    start = end = Math.min(intact ? start + composed : asked ?? text.length, text.length);
     draw();
     showSelection();
     box.dispatchEvent(new Event('input', { bubbles: true }));
+    // The browser may still move the caret as it closes the composition; once
+    // it has, the caret goes where the text says, unless the reader has moved on.
+    const settled = text;
+    const caret = start;
+    setTimeout(() => {
+      if (composing || text !== settled || !focused()) return;
+      start = end = caret;
+      showSelection();
+    }, 0);
   });
   // Anything that reached the DOM some other way (a command run on the page)
   // is taken in the same way, and drawn again.
@@ -365,6 +411,32 @@ export function createMarkdownBox(owner: Document, layout?: BoxLayout): TextBox 
     if (event.isComposing) return;
     const key = event.key.toLowerCase();
     const command = (event.ctrlKey || event.metaKey) && !event.altKey;
+    // The browser's own up and down skips the empty lines (a line that is only
+    // its break); across them the caret is moved on the text.
+    if ((key === 'arrowup' || key === 'arrowdown') && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      readSelection();
+      if (start === end) {
+        const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+        const next = text.indexOf('\n', start);
+        let to: number | undefined;
+        if (key === 'arrowup' && lineStart > 0) {
+          const above = lineStart < 2 ? 0 : text.lastIndexOf('\n', lineStart - 2) + 1;
+          // Onto an empty line, or from the start of a line (which is the first row of it).
+          if (above === lineStart - 1 || start === lineStart) to = above;
+        } else if (key === 'arrowdown' && next >= 0) {
+          const below = next + 1;
+          const after = text.indexOf('\n', below);
+          if (below === (after < 0 ? text.length : after)) to = below;
+        }
+        if (to !== undefined) {
+          event.preventDefault();
+          start = end = to;
+          showSelection();
+          box.dispatchEvent(new Event('select', { bubbles: true }));
+          return;
+        }
+      }
+    }
     if (command && key === 'z') {
       event.preventDefault();
       if (event.shiftKey) restore(redo, undo); else restore(undo, redo);

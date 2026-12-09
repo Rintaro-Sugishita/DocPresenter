@@ -7,7 +7,7 @@
 // screen is appended to a review file the author picks, once per editor.
 
 import * as vscode from 'vscode';
-import { appendScreenComment, updateReviewEntry } from '@docpresenter/pdf';
+import { appendScreenComment, removeReviewEntry, updateReviewEntry } from '@docpresenter/pdf';
 import { difference } from './pptx-back-command.js';
 import { anchorFileOf, documentNumberOf, isAbout, parseReviewFile } from '@docpresenter/markdown';
 import type { Anchor, Precision } from '@docpresenter/base';
@@ -138,6 +138,32 @@ export async function updateNote(
   if (next === undefined) return t('vscode.review.noEntry', { path: round, id });
   const written = /\r\n/.test(now) ? next.replace(/\n/g, '\r\n') : next;
   if (written === now) return undefined;
+  const { start, end, text } = difference(now, written);
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(uri, new vscode.Range(document.positionAt(start), document.positionAt(end)), text);
+  if (!await vscode.workspace.applyEdit(edit)) return t('vscode.review.writeFailed', { path: round });
+  await document.save();
+  return undefined;
+}
+
+/**
+ * Takes a comment out of its review file, after asking: a comment is the
+ * record of what a reviewer said, and one click is too near to a slip. Returns
+ * why it could not, or undefined when it did (or when the author said no).
+ */
+export async function deleteNote(root: vscode.Uri, round: string, id: number): Promise<string | undefined> {
+  const uri = vscode.Uri.joinPath(root, ...round.split('/'));
+  let document: vscode.TextDocument;
+  try { document = await vscode.workspace.openTextDocument(uri); } catch { return t('vscode.move.missing', { path: round }); }
+  if (document.isDirty) return t('vscode.review.dirty', { path: round });
+  const now = document.getText();
+  const next = removeReviewEntry(now.replace(/\r\n/g, '\n'), id);
+  if (next === undefined) return t('vscode.review.noEntry', { path: round, id });
+  const yes = t('vscode.review.deleteDo');
+  const answer = await vscode.window.showWarningMessage(
+    t('vscode.review.deleteAsk', { path: round, id }), { modal: true, detail: t('vscode.review.deleteDetail') }, yes);
+  if (answer !== yes) return undefined;
+  const written = /\r\n/.test(now) ? next.replace(/\n/g, '\r\n') : next;
   const { start, end, text } = difference(now, written);
   const edit = new vscode.WorkspaceEdit();
   edit.replace(uri, new vscode.Range(document.positionAt(start), document.positionAt(end)), text);

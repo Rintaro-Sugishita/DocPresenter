@@ -2,7 +2,7 @@
   "name": "docpresenter",
   "displayName": "DocPresenter",
   "description": "%extension.description%",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "publisher": "rintaro-sugishita",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
@@ -38,6 +38,8 @@
       { "command": "docpresenter.build", "title": "%command.build.title%", "category": "DocPresenter" },
       { "command": "docpresenter.buildAs", "title": "%command.buildAs.title%", "category": "DocPresenter" },
       { "command": "docpresenter.check", "title": "%command.check.title%", "category": "DocPresenter" },
+      { "command": "docpresenter.editAtCursor", "title": "%command.editAtCursor.title%", "category": "DocPresenter", "enablement": "editorLangId == markdown" },
+      { "command": "docpresenter.reload", "title": "%command.reload.title%", "category": "DocPresenter" },
       { "command": "docpresenter.exportHtml", "title": "%command.exportHtml.title%", "category": "DocPresenter" },
       { "command": "docpresenter.exportPdf", "title": "%command.exportPdf.title%", "category": "DocPresenter" },
       { "command": "docpresenter.exportPptx", "title": "%command.exportPptx.title%", "category": "DocPresenter" },
@@ -62,6 +64,7 @@
       { "command": "docpresenter.markdown.outdent", "title": "%command.markdown.outdent.title%", "category": "DocPresenter", "enablement": "editorLangId == markdown" }
     ],
     "keybindings": [
+      { "command": "docpresenter.editAtCursor", "key": "ctrl+alt+e", "mac": "cmd+alt+e", "when": "editorTextFocus && editorLangId == markdown" },
       { "command": "docpresenter.markdown.enter", "key": "enter", "when": "editorTextFocus && editorLangId == markdown && !editorReadonly && !suggestWidgetVisible && !inlineSuggestionVisible && !editorHasMultipleSelections && !inSnippetMode && config.docpresenter.markdownEditing" },
       { "command": "docpresenter.markdown.indent", "key": "tab", "when": "editorTextFocus && editorLangId == markdown && !editorReadonly && !suggestWidgetVisible && !inlineSuggestionVisible && !editorTabMovesFocus && !inSnippetMode && !hasOtherSuggestions && config.docpresenter.markdownEditing" },
       { "command": "docpresenter.markdown.outdent", "key": "shift+tab", "when": "editorTextFocus && editorLangId == markdown && !editorReadonly && !suggestWidgetVisible && !inlineSuggestionVisible && !editorTabMovesFocus && !inSnippetMode && config.docpresenter.markdownEditing" },
@@ -136,6 +139,12 @@
           ],
           "default": "ctrl-enter",
           "description": "%config.commitKey.description%"
+        },
+        "docpresenter.watchExclude": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "markdownDescription": "%config.watchExclude.description%"
         },
         "docpresenter.outDir": {
           "type": "string",

@@ -98,6 +98,11 @@ export type ToView =
   | { readonly kind: 'picture'; readonly id: number; readonly source: string }
   /** The review comments on this document, sent on opening and whenever a review file changes. */
   | { readonly kind: 'reviews'; readonly notes: readonly ReviewNoteMessage[] }
+  /**
+   * Open the block at a place of the document for typing: a byte offset into
+   * its LF text, as every range here is. From the text editor's caret.
+   */
+  | { readonly kind: 'edit-at'; readonly offset: number }
   /** Where an export stands, for the buttons to show. */
   | { readonly kind: 'export-state'; readonly busy: boolean; readonly message?: string };
 
@@ -159,6 +164,8 @@ export type FromView =
     readonly status?: string;
     readonly reply?: string;
   }
+  /** A review comment taken out of its review file; the host asks before it does. */
+  | { readonly kind: 'review-delete'; readonly round: string; readonly id: number }
   /**
    * Ctrl+S (or Cmd+S) in the view: what was being typed has just been written
    * back as a `change`, and the document is to be saved after it.

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { updateReviewEntry } from '../src/index.js';
+import { removeReviewEntry, updateReviewEntry } from '../src/index.js';
 
 const REVIEW = [
   '# 指摘管理表',
@@ -65,5 +65,21 @@ describe('指摘の状態と回答', () => {
 
   it('無い番号には何もしない', () => {
     expect(updateReviewEntry(REVIEW, 9, { status: 'resolved' })).toBeUndefined();
+  });
+});
+
+describe('指摘の削除', () => {
+  it('その指摘の行だけが消え、ほかは動かない', () => {
+    const after = removeReviewEntry(REVIEW, 1)!;
+    expect(after.split('\n').slice(0, 4)).toEqual(['# 指摘管理表', 'round: "第 1 回"', 'comments:', '  - id: 2']);
+    expect((parse(after) as { comments: { id: number }[] }).comments.map(one => one.id)).toEqual([2]);
+  });
+  it('最後の指摘は、後ろの空行ごと消える', () => {
+    const after = removeReviewEntry(REVIEW, 2)!;
+    expect(after.endsWith('    author: "発注者"\n')).toBe(true);
+    expect((parse(after) as { comments: { id: number }[] }).comments.map(one => one.id)).toEqual([1]);
+  });
+  it('ない番号は undefined', () => {
+    expect(removeReviewEntry(REVIEW, 9)).toBeUndefined();
   });
 });

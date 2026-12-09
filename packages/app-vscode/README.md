@@ -393,6 +393,18 @@ They carry through to table cells, drawing labels, PDF and PPTX.
 Opening a block puts **the caret near where you pressed, and the page stays where it was** (a long block no longer
 jumps to its last line).
 
+**Editing from the keyboard**: the chosen block on the screen has a frame around it, so writing starts without the mouse.
+
+| Key | What it does |
+|---|---|
+| **Up / Down** | Choose the block above or below (a heading with the prose under it, a table, a figure). When the screen takes the focus, the block last edited is chosen |
+| **Enter / F2** | Open the chosen block. A table opens its cells, a drawing its canvas |
+| **Up** on the first row of the box, **Down** on the last | Write the box and open the block above or below |
+| **Esc** | In the box, throw the edit away and leave. In a table, leave it when one cell is selected. The block stays chosen either way |
+| **Ctrl+Alt+E** in the text editor | Open the block at the cursor on the screen (command "Edit Here in the Editor") |
+
+Blank lines piled up between paragraphs leave room: from the second on, a line each. Blank lines at the end of a block are not written to the file.
+
 In VS Code the keys can be turned off with the setting `docpresenter.markdownEditing` — when another Markdown extension already does the same.
 
 ### Writing and formatting a `.dgm`

@@ -388,3 +388,28 @@ export function updateReviewEntry(existing: string, id: number, update: ReviewEn
   if (update.reply !== undefined) set('reply', update.reply.trim() === '' ? undefined : update.reply, 'status');
   return lines.join('\n');
 }
+
+/**
+ * Takes one comment out of a review file: its lines, and the blank line that
+ * parted it from the next. Nothing else in the file moves. Returns undefined
+ * when the file has no comment with that id.
+ */
+export function removeReviewEntry(existing: string, id: number): string | undefined {
+  const lines = existing.split('\n');
+  const start = lines.findIndex(line => new RegExp(`^\\s*-\\s*id:\\s*${id}\\s*$`).test(line));
+  if (start < 0) return undefined;
+  let end = start + 1;
+  while (end < lines.length && !/^\s*-\s*id:/.test(lines[end]!) && !/^\S/.test(lines[end]!)) end += 1;
+  // The blank lines after the comment belong to it, unless nothing follows them but the file's end.
+  let blanks = end;
+  while (blanks > start + 1 && lines[blanks - 1]!.trim() === '') blanks -= 1;
+  const last = end >= lines.length;
+  lines.splice(start, (blanks < end && !last ? end : blanks) - start);
+  // The last one leaves the blank line that parted it from the one before it with nothing to part.
+  if (last) {
+    let at = start;
+    while (at > 0 && lines[at - 1]!.trim() === '') at -= 1;
+    lines.splice(at, start - at);
+  }
+  return lines.join('\n');
+}
