@@ -192,6 +192,8 @@ Marketplace の版は **major.minor.patch だけ**で、`-rc.1` のような後�
    タグと両方の版の一致・書式を確かめ、テスト・ビルド・`.vsix` 化をして、作図側 → 文書側の順に publish する
    （文書側の拡張パックが作図側を名指しするため）。minor が奇数ならプレリリースになる。
    途中で落ちても `--skip-duplicate` なので、そのまま再実行できる。
+   `tools\tag-release.cmd` が、fetch した `origin/main` の版でタグを付けて push する（手元のブランチは問わない。
+   2 つの版の不一致・既にあるタグでは止まり、push の前に確認を求める。`--dry-run` で表示だけ）。
 
 手元で `.vsix` を作るだけなら従来どおり `tools\package-vscode.bat`。
 
