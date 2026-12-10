@@ -63,6 +63,8 @@ describe('変更箇所付きの書き出し', () => {
     picks.quick = items => {
       const labels = items.map(one => String((one as { label?: string }).label));
       asked.push(labels);
+      // 書き出しに入れるものは、設定のとおり印の付いたまま Enter
+      if (items.some(one => 'key' in (one as object))) return items.filter(one => (one as { picked?: boolean }).picked);
       const wanted = labels.findIndex(label => label === 'HTML' || label.includes('取り消し線'));
       return wanted < 0 ? undefined : [items[wanted]!];
     };
@@ -77,7 +79,8 @@ describe('変更箇所付きの書き出し', () => {
 
     await exportChanges(view as never, context, output);
 
-    expect(asked).toHaveLength(2);
+    // 比べる相手はダイアログ。形式、消したところの見せ方、入れるもの
+    expect(asked).toHaveLength(3);
     const html = held.get('out/build/docs/a.changes.html');
     expect(html, [...held.keys()].join(', ')).toBeDefined();
     expect(held.has('out/build/docs/a.html')).toBe(false);

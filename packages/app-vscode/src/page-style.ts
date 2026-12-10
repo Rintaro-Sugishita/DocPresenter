@@ -44,6 +44,12 @@ export const PAGE_STYLE = `
   .dp-review-answer textarea { width: 100%; box-sizing: border-box; min-height: 60px; font: inherit; padding: 4px; }
   .dp-review-answer button { font: inherit; padding: 2px 10px; border: 1px solid #c9ced6; border-radius: 3px; background: #fff; cursor: pointer; }
   .dp-review-answer .dp-review-buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+  .dp-review-confirm { margin-top: 6px; padding: 6px 8px; border: 1px solid #e6b3ae; border-radius: 4px; background: #fdf3f2; }
+  .dp-review-confirm-ask { font-weight: 600; color: #1f2329; }
+  .dp-review-confirm-detail { margin-top: 2px; color: #6b7280; font-size: 11px; }
+  .dp-review-confirm .dp-review-buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+  .dp-review-confirm button { font: inherit; padding: 2px 10px; border: 1px solid #c9ced6; border-radius: 3px; background: #fff; color: #1f2329; cursor: pointer; }
+  .dp-review-confirm .dp-review-confirm-yes { background: #b3261e; border-color: #b3261e; color: #fff; }
   .dp-review-controls .dp-review-delete { margin-top: 6px; background: none; border: none; padding: 0; color: #b3261e; text-decoration: underline; cursor: pointer; font-size: 11px; }
   .dp-review-answer .dp-review-save { background: #1f5fa8; border-color: #1f5fa8; color: #fff; }
   .dp-review-add {
@@ -74,6 +80,7 @@ export const PAGE_STYLE = `
   }
   .dp-export button:hover:not(:disabled) { background: #eef3fa; border-color: #1f5fa8; }
   .dp-export button:focus-visible { outline: 2px solid #1f5fa8; outline-offset: 1px; }
+  .dp-export .dp-reload { font-size: 14px; line-height: 1; padding: 2px 7px; margin-right: 6px; }
   .dp-export button:disabled { color: #a7aeb8; cursor: default; }
   .dp-export-status { margin-left: 8px; color: #5a6270; }
 `;

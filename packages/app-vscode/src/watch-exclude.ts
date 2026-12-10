@@ -7,6 +7,7 @@
 // once. `docpresenter.watchExclude` names the places to leave alone.
 
 import * as vscode from 'vscode';
+import { t } from './l10n.js';
 
 /** What is never watched, with or without the setting. */
 export const ALWAYS = ['node_modules', 'out', 'dist', '.git'];
@@ -61,4 +62,28 @@ export function excludeGlob(patterns: readonly string[] = excludedPatterns()): s
   const usual = ALWAYS.map(name => `**/${name}/**`);
   const own = patterns.flatMap(one => [one, `${one}/**`]);
   return `{${[...usual, ...own].join(',')}}`;
+}
+
+/**
+ * A folder or file right-clicked in the explorer, put into the setting, or
+ * taken out of it when it is there already. Written to the workspace's
+ * settings (.vscode/settings.json), where the whole team picks it up; the
+ * watching follows at once, as the setting is read each time.
+ */
+export async function toggleExcluded(uri: vscode.Uri | undefined): Promise<void> {
+  if (!uri) return;
+  const folder = vscode.workspace.getWorkspaceFolder(uri);
+  if (!folder) return;
+  const path = vscode.workspace.asRelativePath(uri, false).split('\\').join('/');
+  if (path === '' || uri.toString() === folder.uri.toString()) return;
+  const settings = vscode.workspace.getConfiguration('docpresenter', folder.uri);
+  const written = settings.inspect<string[]>('watchExclude')?.workspaceValue ?? [];
+  const same = (one: string) => one.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '') === path;
+  const listed = written.some(same);
+  const next = listed ? written.filter(one => !same(one)) : [...written, path];
+  await settings.update('watchExclude', next, vscode.ConfigurationTarget.Workspace);
+  // Excluded by a wider pattern still, or by one written in the user's settings.
+  const still = listed && isExcluded(path);
+  const key = listed ? (still ? 'vscode.watchExclude.stillExcluded' : 'vscode.watchExclude.removed') : 'vscode.watchExclude.added';
+  void vscode.window.showInformationMessage(`DocPresenter: ${t(key, { path })}`);
 }

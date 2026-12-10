@@ -65,6 +65,56 @@ export interface WriteOutOptions {
   readonly progress?: (message: string) => void;
   /** Marks what changed since an earlier version, written beside the plain export. */
   readonly changes?: Changes;
+  /** What goes into the files beside the document; the settings when absent. */
+  readonly notes?: ExportNotes;
+}
+
+/** What goes into an export beside the document itself, picked as it is run. */
+export interface ExportNotes {
+  /** The review comments and their answers, as a PDF's annotations. */
+  readonly reviewNotes: boolean;
+  /** The callouts of the drawings (`note:` in a style). */
+  readonly diagramNotes: boolean;
+}
+
+/** What the settings say goes into an export: what is ticked when it is asked. */
+export function notesFromSettings(): ExportNotes {
+  const settings = vscode.workspace.getConfiguration('docpresenter');
+  return {
+    reviewNotes: settings.get<boolean>('pdfReviewNotes') !== false,
+    diagramNotes: settings.get<boolean>('exportDiagramNotes') !== false,
+  };
+}
+
+/**
+ * Asks what goes into the export, as it is run, the settings ticked to begin
+ * with: Enter writes as the settings say. Undefined when the author cancelled.
+ */
+export async function pickNotes(formats: readonly ExportFormat[]): Promise<ExportNotes | undefined> {
+  const now = notesFromSettings();
+  type Item = vscode.QuickPickItem & { key: keyof ExportNotes };
+  const items: Item[] = [
+    {
+      key: 'diagramNotes', picked: now.diagramNotes,
+      label: t('vscode.notes.diagram'), description: 'docpresenter.exportDiagramNotes',
+    },
+  ];
+  if (formats.includes('pdf')) items.push({
+    key: 'reviewNotes', picked: now.reviewNotes,
+    label: t('vscode.notes.review'), description: 'docpresenter.pdfReviewNotes',
+  });
+  const picked = await vscode.window.showQuickPick(items, {
+    canPickMany: true,
+    title: t('vscode.notes.title', { formats: formats.map(format => FORMAT_LABEL[format]).join(' / ') }),
+    placeHolder: t('vscode.notes.placeHolder'),
+  });
+  if (!picked) return undefined;
+  const on = new Set(picked.map(one => one.key));
+  return {
+    diagramNotes: on.has('diagramNotes'),
+    // Not asked unless a PDF is written; a PDF is the only file it goes into.
+    reviewNotes: formats.includes('pdf') ? on.has('reviewNotes') : now.reviewNotes,
+  };
 }
 
 /** An earlier version to compare with, and how what it had and this one lacks is shown. */
@@ -129,8 +179,7 @@ export async function writeOut(options: WriteOutOptions): Promise<WriteOutResult
     const result = await build(workspace, {
       locale,
       ...git,
-      reviewNotes: vscode.workspace.getConfiguration('docpresenter').get<boolean>('pdfReviewNotes') !== false,
-      diagramNotes: vscode.workspace.getConfiguration('docpresenter').get<boolean>('exportDiagramNotes') !== false,
+      ...(options.notes ?? notesFromSettings()),
       ...(options.only === undefined ? {} : { only: options.only }),
       ...(options.formats === undefined ? {} : { formats: options.formats }),
       ...(options.changes === undefined ? {} : {
@@ -210,6 +259,8 @@ export async function exportDocument(
   output: vscode.OutputChannel, changes?: Changes,
 ): Promise<void> {
   const label = FORMAT_LABEL[format];
+  const notes = await pickNotes([format]);
+  if (!notes) return;
   view.post({ kind: 'export-state', busy: true, message: t('vscode.export.busy', { format: label }) });
   try {
     // Saved first: the build reads the files on disk, and an export of what
@@ -219,7 +270,7 @@ export async function exportDocument(
       ?.save();
     const media = mediaOf(context);
     const result = await writeOut({
-      only: [view.documentPath], formats: [format], output, media,
+      only: [view.documentPath], formats: [format], output, media, notes,
       shipped: new TextDecoder().decode(await media('theme.css') ?? new Uint8Array()),
       renderer: async () => view,
       ...(changes === undefined ? {} : { changes }),
@@ -249,6 +300,10 @@ export async function exportAll(
   context: vscode.ExtensionContext, output: vscode.OutputChannel,
   formats?: readonly ExportFormat[],
 ): Promise<void> {
+  // Asked before anything is read: the formats are those picked, or, when
+  // each document says its own, every format any of them could ask for.
+  const notes = await pickNotes(formats ?? ['html', 'pdf', 'pptx']);
+  if (!notes) return;
   // Every open document is saved first, for the same reason a single one is.
   await vscode.workspace.saveAll(false);
   const media = mediaOf(context);
@@ -260,7 +315,7 @@ export async function exportAll(
       cancellable: false,
     }, async progress => writeOut({
       ...(formats === undefined ? {} : { formats }),
-      output, media, shipped,
+      output, media, shipped, notes,
       renderer: () => openExporter(context),
       progress: message => progress.report({ message }),
     }));
