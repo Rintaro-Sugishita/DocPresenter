@@ -186,6 +186,8 @@ Marketplace の版は **major.minor.patch だけ**で、`-rc.1` のような後�
 ### 9.2 手順
 
 1. 2 つの `package.json`（`packages/app-vscode`・`packages/app-vscode-diagram`）の `version` を同じ番号に上げてコミットする。
+   `tools\bump-version.cmd` がこの 2 つと `package-lock.json` を書き換える（引数なしなら正式版かプレリリースかを聞き、
+   minor の偶奇に合う次の版にする。`release` / `pre` / `major` / `X.Y.Z` でも指定できる）。
 2. `ext-v<版>` のタグを push する。[`.github/workflows/vscode.yml`](../.github/workflows/vscode.yml) が
    タグと両方の版の一致・書式を確かめ、テスト・ビルド・`.vsix` 化をして、作図側 → 文書側の順に publish する
    （文書側の拡張パックが作図側を名指しするため）。minor が奇数ならプレリリースになる。
