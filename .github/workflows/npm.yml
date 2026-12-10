@@ -45,6 +45,9 @@ jobs:
           registry-url: https://registry.npmjs.org
           cache: npm
       - run: npm ci
+      # The packages' entries are their built dist/ (packages/*/package.json),
+      # so build before the tests import them.
+      - run: npx tsc --build
       - run: npx vitest run packages/cli packages/dgm
       - run: npm run pack:npm
 

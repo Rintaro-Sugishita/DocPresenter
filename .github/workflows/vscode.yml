@@ -69,6 +69,9 @@ jobs:
           fi
           echo "version=$tag" >> "$GITHUB_OUTPUT"
 
+      # The packages' entries are their built dist/ (packages/*/package.json),
+      # so build before the tests import them.
+      - run: npx tsc --build
       - run: npx vitest run packages/app-vscode packages/app-vscode-diagram
       - run: npm run build:vscode
 
