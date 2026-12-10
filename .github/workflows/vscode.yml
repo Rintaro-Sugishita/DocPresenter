@@ -1,0 +1,104 @@
+# Publishes the two VS Code extensions to the Visual Studio Marketplace.
+# See design/packaging.md §9.
+#
+#   tag ext-v<version>  -> DocPresenter Diagram, then DocPresenter (its pack names
+#                          the diagram one), both at <version>
+#
+# Release or pre-release is told by the minor number, as the Marketplace asks:
+# it takes major.minor.patch only (no "-rc.1"), so the two channels need numbers
+# of their own.
+#
+#   even minor (0.2.x, 0.4.x) -> release      everyone gets it
+#   odd minor  (0.3.x, 0.5.x) -> pre-release  only who chose "Switch to Pre-Release Version"
+#
+# Authentication is the Marketplace's Trusted Publishing (OIDC, `vsce publish
+# --oidc`); no token is stored. The publisher `rintaro-sugishita` on the
+# Marketplace's publisher management page must name this repository and this
+# workflow file (vscode.yml) as a trusted publisher.
+#
+# The .vsix files are kept as the run's artifact too, so a build can be installed
+# by hand ("Install from VSIX...") without going through the Marketplace.
+name: Publish the VS Code extensions
+
+on:
+  push:
+    tags: ['ext-v*']
+
+permissions:
+  contents: read
+  id-token: write # Marketplace Trusted Publishing (OIDC)
+
+concurrency:
+  group: vscode
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      # Checks the tag against both manifests and works out the channel.
+      - name: Check the version
+        id: ver
+        run: |
+          tag="${GITHUB_REF_NAME#ext-v}"
+          if ! [[ "$tag" =~ ^[0-9]+\.([0-9]+)\.[0-9]+$ ]]; then
+            echo "::error::$GITHUB_REF_NAME: the Marketplace takes major.minor.patch only. Mark a pre-release with an odd minor (0.3.0), not a suffix."
+            exit 1
+          fi
+          minor="${BASH_REMATCH[1]}"
+          for dir in packages/app-vscode-diagram packages/app-vscode; do
+            version=$(node -p "require('./$dir/package.json').version")
+            if [ "$version" != "$tag" ]; then
+              echo "::error file=$dir/package.json::The tag is $GITHUB_REF_NAME but $dir is $version"
+              exit 1
+            fi
+          done
+          if (( minor % 2 == 1 )); then
+            echo "flag=--pre-release" >> "$GITHUB_OUTPUT"
+            echo "$tag: odd minor, published as a pre-release"
+          else
+            echo "flag=" >> "$GITHUB_OUTPUT"
+            echo "$tag: even minor, published as a release"
+          fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+      - run: npx vitest run packages/app-vscode packages/app-vscode-diagram
+      - run: npm run build:vscode
+
+      # Same packing as tools/package-vscode.bat: each .vsix carries the
+      # repository's LICENSE.md, copied into the package folder for vsce.
+      - name: Package
+        run: |
+          set -e
+          mkdir -p out/vsix
+          for dir in app-vscode-diagram app-vscode; do
+            name=$(node -p "require('./packages/$dir/package.json').name")
+            cp LICENSE.md "packages/$dir/LICENSE.md"
+            (cd "packages/$dir" && npx vsce package --no-dependencies ${{ steps.ver.outputs.flag }} \
+              -o "../../out/vsix/$name-${{ steps.ver.outputs.version }}.vsix")
+            rm "packages/$dir/LICENSE.md"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix-${{ steps.ver.outputs.version }}
+          path: out/vsix/*.vsix
+          retention-days: 14
+
+      # The diagram extension first: the document one names it in its pack.
+      # --skip-duplicate lets a failed run be run again after one went up.
+      - name: Publish
+        run: |
+          set -e
+          v=${{ steps.ver.outputs.version }}
+          for name in docpresenter-diagram docpresenter; do
+            npx vsce publish --oidc --skip-duplicate ${{ steps.ver.outputs.flag }} \
+              --packagePath "out/vsix/$name-$v.vsix"
+          done
