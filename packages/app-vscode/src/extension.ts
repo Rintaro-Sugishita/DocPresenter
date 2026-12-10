@@ -22,6 +22,7 @@ import { newDiagram } from './diagram-command.js';
 import { readBackDeck } from './pptx-back-command.js';
 import { importReview } from './review-command.js';
 import { t } from './l10n.js';
+import { toggleExcluded } from './watch-exclude.js';
 import type { ExportFormat } from './protocol.js';
 import { SheetEditorProvider } from './sheet-editor.js';
 
@@ -60,6 +61,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('docpresenter.openEditor', (uri?: vscode.Uri) => openInDocPresenter(uri)),
     vscode.commands.registerCommand('docpresenter.openToSide', (uri?: vscode.Uri) => openInDocPresenter(uri, true)),
     vscode.commands.registerCommand('docpresenter.reload', () => provider.reload()),
+    // A folder right-clicked in the explorer, left out of the watching, or put back.
+    vscode.commands.registerCommand('docpresenter.toggleWatchExclude', (uri?: vscode.Uri) => toggleExcluded(uri)),
     vscode.commands.registerCommand('docpresenter.editAtCursor', () => provider.editAtCursor()),
     vscode.commands.registerCommand('docpresenter.exportHtml', () => provider.export('html')),
     vscode.commands.registerCommand('docpresenter.exportPdf', () => provider.export('pdf')),

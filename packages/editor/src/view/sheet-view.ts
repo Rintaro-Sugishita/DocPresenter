@@ -2196,6 +2196,23 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     // One paragraph more, a paragraph break after the last.
     const last = prose();
     parts.push(last);
+    // A list under a paragraph, an item with one under it, and a paragraph after.
+    const listed = prose();
+    const list = owner.createElement('ul');
+    const first = owner.createElement('li');
+    const inner = owner.createElement('ul');
+    const nested = owner.createElement('li');
+    const second = owner.createElement('li');
+    first.append('X');
+    nested.append('X');
+    second.append('X');
+    inner.append(nested);
+    first.append(inner);
+    list.append(first, second);
+    const after = owner.createElement('p');
+    after.textContent = 'X';
+    listed.append(list, after);
+    parts.push(listed);
     for (const part of parts) part.style.visibility = 'hidden';
     sheet.append(...parts);
     try {
@@ -2218,9 +2235,20 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         margins.set(kind, { top: parseFloat(style.marginTop) || 0, bottom: parseFloat(style.marginBottom) || 0 });
       });
       const paragraph = Math.max(0, rect(last).top - rect(paragraphs[6]!).bottom);
+      const lead = listed.firstElementChild as HTMLElement;
+      const listAbove = Math.max(0, rect(first).top - rect(lead).bottom);
+      const listBelow = Math.max(0, rect(after).top - rect(list).bottom);
+      const items = Math.max(0, rect(second).top - rect(nested).bottom);
+      const indent = Math.max(0, rect(first).left - rect(lead).left);
+      const deeper = Math.max(0, rect(nested).left - rect(first).left);
       return {
         headings: type,
+        list: { indent, nested: deeper },
         gap(top, bottom) {
+          if (top === 'list' && bottom === 'list') return items;
+          // A list's spacing against a heading is taken as a paragraph's.
+          if (top === 'list') return bottom === 'p' ? listBelow : Math.max(0, above.get(bottom) ?? paragraph);
+          if (bottom === 'list') return top === 'p' ? listAbove : Math.max(0, below.get(top) ?? paragraph);
           if (top === 'p' && bottom === 'p') return paragraph;
           if (top === 'p') return Math.max(0, above.get(bottom) ?? paragraph);
           if (bottom === 'p') return Math.max(0, below.get(top) ?? paragraph);

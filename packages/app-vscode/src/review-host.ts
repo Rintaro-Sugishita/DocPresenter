@@ -147,9 +147,9 @@ export async function updateNote(
 }
 
 /**
- * Takes a comment out of its review file, after asking: a comment is the
- * record of what a reviewer said, and one click is too near to a slip. Returns
- * why it could not, or undefined when it did (or when the author said no).
+ * Takes a comment out of its review file. The screen has asked the author
+ * already, on the page (review-ui.ts). Returns why it could not, or undefined
+ * when it did.
  */
 export async function deleteNote(root: vscode.Uri, round: string, id: number): Promise<string | undefined> {
   const uri = vscode.Uri.joinPath(root, ...round.split('/'));
@@ -159,10 +159,6 @@ export async function deleteNote(root: vscode.Uri, round: string, id: number): P
   const now = document.getText();
   const next = removeReviewEntry(now.replace(/\r\n/g, '\n'), id);
   if (next === undefined) return t('vscode.review.noEntry', { path: round, id });
-  const yes = t('vscode.review.deleteDo');
-  const answer = await vscode.window.showWarningMessage(
-    t('vscode.review.deleteAsk', { path: round, id }), { modal: true, detail: t('vscode.review.deleteDetail') }, yes);
-  if (answer !== yes) return undefined;
   const written = /\r\n/.test(now) ? next.replace(/\n/g, '\r\n') : next;
   const { start, end, text } = difference(now, written);
   const edit = new vscode.WorkspaceEdit();

@@ -6,9 +6,10 @@
 // the formats and then run the build's exportTables, the routine the CLI's
 // `docpresenter export --to json` runs, so the two write the same files and
 // share one ledger: an unchanged table is skipped, and the outputs of tables
-// that are gone are removed. Beyond the formats picked each time, what the
-// CLI says with --raw, --no-bom and --bundle is said here by settings
-// (`docpresenter.tables.*`), which a team can fix in .vscode/settings.json.
+// that are gone are removed. What the CLI says with --raw, --no-bom and
+// --bundle is picked with the formats, each time; the settings
+// (`docpresenter.tables.*`, which a team can fix in .vscode/settings.json)
+// say what is ticked to begin with.
 
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -50,12 +51,35 @@ async function pickTables(): Promise<vscode.Uri[] | undefined> {
   return picked?.map(one => one.file);
 }
 
-/** Picks the formats, JSON offered first and already ticked. */
-async function pickFormats(): Promise<TableFormat[] | undefined> {
-  const picked = await vscode.window.showQuickPick(
-    TABLE_FORMATS.map(format => ({ label: LABEL[format], format, picked: format === 'json' })),
+type TableOption = 'raw' | 'bom' | 'bundle';
+type TablePick = vscode.QuickPickItem & ({ format: TableFormat } | { option: TableOption });
+
+/**
+ * Picks the formats, JSON offered first and already ticked, and under them
+ * how they are written, ticked as the settings say. Undefined when cancelled
+ * or when no format was ticked.
+ */
+async function pickFormats(): Promise<{ formats: TableFormat[]; options: TableOptions } | undefined> {
+  const now = { raw: false, bom: true, bundle: false, ...tableSettings() };
+  const option = (key: TableOption, setting: string): TablePick => ({
+    option: key, picked: now[key], label: t(`vscode.tables.option.${key}`), description: `docpresenter.tables.${setting}`,
+  });
+  const items: (TablePick | vscode.QuickPickItem)[] = [
+    ...TABLE_FORMATS.map((format): TablePick => ({ label: LABEL[format], format, picked: format === 'json' })),
+    { label: t('vscode.tables.options'), kind: vscode.QuickPickItemKind.Separator },
+    option('raw', 'raw'), option('bom', 'bom'), option('bundle', 'bundle'),
+  ];
+  const picked = await vscode.window.showQuickPick(items as TablePick[],
     { canPickMany: true, title: t('vscode.tables.title'), placeHolder: t('vscode.tables.formats') });
-  return picked && picked.length > 0 ? picked.map(one => one.format) : undefined;
+  if (!picked) return undefined;
+  const formats = picked.flatMap(one => 'format' in one ? [one.format] : []);
+  if (formats.length === 0) return undefined;
+  const on = new Set(picked.flatMap(one => 'option' in one ? [one.option] : []));
+  return {
+    formats,
+    // Only what differs from the default is passed, as the CLI's flags would be.
+    options: { ...(on.has('raw') ? { raw: true } : {}), ...(on.has('bom') ? {} : { bom: false }), ...(on.has('bundle') ? { bundle: true } : {}) },
+  };
 }
 
 /**
@@ -66,8 +90,8 @@ async function pickFormats(): Promise<TableFormat[] | undefined> {
 async function exportTablesFrom(output: vscode.OutputChannel, targets: readonly vscode.Uri[]): Promise<void> {
   const folder = vscode.workspace.workspaceFolders?.[0];
   if (!folder) { void vscode.window.showErrorMessage(`DocPresenter: ${t('vscode.noFolder')}`); return; }
-  const formats = await pickFormats();
-  if (!formats) return;
+  const picked = await pickFormats();
+  if (!picked) return;
   const root = folder.uri.fsPath;
   const relative = (uri: vscode.Uri) => vscode.workspace.asRelativePath(uri, false).split('\\').join('/');
   const scopes = targets.map(uri => uri.toString() === folder.uri.toString() ? '' : relative(uri));
@@ -87,7 +111,7 @@ async function exportTablesFrom(output: vscode.OutputChannel, targets: readonly 
       exists: path => existsSync(join(root, path)),
       folder: nodeExportFolder(out),
       hash: bytes => createHash('sha256').update(bytes).digest('hex'),
-      options: { formats, ...tableSettings() },
+      options: { formats: picked.formats, ...picked.options },
       locale: hostLocale(),
     });
   });
@@ -97,8 +121,11 @@ async function exportTablesFrom(output: vscode.OutputChannel, targets: readonly 
   }
 }
 
+/** How tables are written beyond their formats: the CLI's --raw, --no-bom and --bundle. */
+type TableOptions = { raw?: boolean; bom?: boolean; bundle?: boolean };
+
 /** The table settings, as the options the CLI's flags would give. Only what differs from the default is passed. */
-export function tableSettings(): { raw?: boolean; bom?: boolean; bundle?: boolean } {
+export function tableSettings(): TableOptions {
   const settings = vscode.workspace.getConfiguration('docpresenter');
   return {
     ...(settings.get<boolean>('tables.raw') === true ? { raw: true } : {}),

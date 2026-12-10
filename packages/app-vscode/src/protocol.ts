@@ -173,6 +173,8 @@ export type FromView =
   | { readonly kind: 'save' }
   /** The author pressed an export button. */
   | { readonly kind: 'export'; readonly format: ExportFormat }
+  /** The author asked for the screen to be drawn again from the files on disk. */
+  | { readonly kind: 'reload' }
   /** The author asked to export with what changed since an earlier version marked. */
   | { readonly kind: 'export-changes' }
   /** A table of the document, to be opened in Excel and written back when Excel saves it. */

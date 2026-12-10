@@ -203,9 +203,9 @@ automatic numbers, blocks and notation already resolved. Python, Java, C# and Ty
 [the spec, §7.4](https://github.com/Rintaro-Sugishita/DocPresenter/blob/main/spec/table.md#74-machine-readable-output) and `spec/table.schema.json`.
 
 1. Right-click a `.table` or a folder and choose **"Export Tables for Programs…"**, or **"Export All Tables for Programs"** for the workspace.
-2. Pick the formats (JSON by default). They go in the `docpresenter.outDir` setting's folder (`out/build/`), folders kept.
+2. Tick the formats, and the options under them (the three below), and press Enter (JSON by default). They go in the `docpresenter.outDir` setting's folder (`out/build/`), folders kept.
 
-How they are written is set in the settings; a team that wants them the same for everyone puts them in `.vscode/settings.json`.
+The options are picked at each export; the settings say which are ticked to begin with. A team that wants them the same for everyone puts them in `.vscode/settings.json`.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -368,6 +368,13 @@ The templates and theme set up by the command are **files in your repository**: 
   move it with **Space+drag** (or a middle-button drag). This is the screen only: files and exports are unaffected.
 - **Zooming the pages:** **Ctrl+wheel** (or pinch) anywhere but over a diagram. While not at 100%, the scale shows at the
   bottom right; pressing it goes back to 100%. This is the screen only: files and exports are unaffected.
+- **Reloading:** **↻** at the top (command "Reload This Editor from Disk") draws the screen again from the files, for when
+  it did not follow a change (a file in a folder left unwatched, say).
+- **Leaving a folder unwatched:** for the output folder of a tool that writes many files at once, right-click the folder
+  in the explorer and choose **"Stop or Resume Watching This Folder"** (choose it again to watch it again). It is added to
+  `docpresenter.watchExclude` in `.vscode/settings.json`, where it can also be written by hand:
+  `"docpresenter.watchExclude": ["exports", "data/**/*.xlsx"]` (paths and globs from the workspace folder; a folder takes
+  everything under it). `node_modules`, `out`, `dist` and `.git` are never watched.
 
 ### Writing a document as text
 
@@ -451,6 +458,7 @@ Switch with **"Edit / Read (review)"** at the top of the screen (remembered per 
 - **Status and answer:** in the list in Read mode, choose each comment's status (Open / Resolved / Won't fix / Question)
   and write an answer with "Write an answer". Only that comment's `status:` and `reply:` lines in the review file change.
   The answer goes into the next PDF you export.
+- **Deleting:** "Delete comment" in the list asks, in place, before anything is written; "Delete" takes only that comment's lines out of the review file.
 
 ## Exporting
 
@@ -461,6 +469,8 @@ Switch with **"Edit / Read (review)"** at the top of the screen (remembered per 
 | Every document with `output:`, as each one says | **"DocPresenter: Export Every Output (as each document's output: says)"** |
 | Every document with `output:`, in formats you choose | **"DocPresenter: Export Every Output in Formats of My Choice…"** (choose from HTML / PDF / PPTX; this overrides `output:`) |
 
+- Each export asks **what goes in** (the drawings' callouts and, for a PDF, the review comments and answers as annotations).
+  The settings `docpresenter.exportDiagramNotes` and `docpresenter.pdfReviewNotes` say what is ticked to begin with; Enter exports as they say.
 - Exports go to `out/build` (set `docpresenter.outDir` to change it), keeping the workspace's folders (`docs/order/design.md` → `out/build/docs/order/design.pdf`).
 - PDF pages are laid out by DocPresenter's own screen. When exporting several documents, a "DocPresenter export" panel
   opens beside the editor and closes when done. Fonts installed on this PC are embedded
@@ -544,7 +554,8 @@ the PDF with annotations (highlights, sticky notes, …), they can be **imported
   words), with the status and answer (`reply:`) in the annotation's text. The customer reads the answer in the PDF and
   replies to the annotation (or writes below it). On import, replies go **under the original comment** in `replies:`,
   and the comments and answers we put in the PDF are not imported again.
-- For a PDF that should carry no comments (a copy to deliver), turn off the setting `docpresenter.pdfReviewNotes` before exporting.
+- For a PDF that should carry no comments (a copy to deliver), untick **review comments and answers** when the export asks what goes in
+  (turn off the setting `docpresenter.pdfReviewNotes` to have it unticked every time).
 - **Notes** written in Edit never go into a PDF, whatever the setting.
 
 ## Code and Mermaid

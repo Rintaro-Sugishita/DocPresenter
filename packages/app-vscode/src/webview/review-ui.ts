@@ -244,12 +244,46 @@ export function createReviewUi(options: ReviewUiOptions) {
       area.focus();
     };
     show();
-    // The host asks before it deletes; a click here only asks it to ask.
+    // Asked here, on the page, before anything is sent: a comment is the record
+    // of what a reviewer said, and one click is too near to a slip. Asked in
+    // the page rather than in VS Code's dialog, which the system draws in its
+    // own colours rather than the theme's.
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'dp-review-delete';
     remove.textContent = t()('vscode.review.delete');
-    remove.addEventListener('click', () => options.send({ kind: 'review-delete', round: note.round, id: note.id }));
+    remove.addEventListener('click', () => {
+      const ask = document.createElement('div');
+      ask.className = 'dp-review-confirm';
+      ask.setAttribute('role', 'alertdialog');
+      const question = document.createElement('div');
+      question.className = 'dp-review-confirm-ask';
+      question.textContent = t()('vscode.review.deleteAsk', { path: note.round, id: note.id });
+      const detail = document.createElement('div');
+      detail.className = 'dp-review-confirm-detail';
+      detail.textContent = t()('vscode.review.deleteDetail');
+      const keep = document.createElement('button');
+      keep.type = 'button';
+      keep.textContent = t()('vscode.review.cancel');
+      const yes = document.createElement('button');
+      yes.type = 'button';
+      yes.className = 'dp-review-confirm-yes';
+      yes.textContent = t()('vscode.review.deleteDo');
+      const buttons = document.createElement('div');
+      buttons.className = 'dp-review-buttons';
+      buttons.append(keep, yes);
+      ask.append(question, detail, buttons);
+      const back = (): void => { ask.replaceWith(remove); remove.focus(); };
+      keep.addEventListener('click', back);
+      yes.addEventListener('click', () => {
+        yes.disabled = keep.disabled = true;
+        options.send({ kind: 'review-delete', round: note.round, id: note.id });
+      });
+      ask.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); back(); } });
+      remove.replaceWith(ask);
+      // Focus starts on the safe answer, as a dialog would put it.
+      keep.focus();
+    });
     box.append(label, answer, remove);
     return box;
   }

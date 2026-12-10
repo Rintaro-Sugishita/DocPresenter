@@ -441,6 +441,8 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
           await exportDocument(view, message.format, this.context, this.output);
           return;
         }
+        // The toolbar's reload button: the same as the command.
+        if (message.kind === 'reload') { view.reload?.(); return; }
         if (message.kind === 'open-external') {
           await openWithSystem(vscode.Uri.joinPath(root, ...message.path.split('/')));
           return;
@@ -666,6 +668,7 @@ ${exportBar ? `<div class="dp-export" role="toolbar" aria-label="${t('vscode.exp
     <button type="button" data-minutes="action" title="${t('vscode.minutes.actionTitle')}">${t('vscode.minutes.action')}</button>
   </span>
   <span class="dp-bar-gap"></span>
+  <button type="button" class="dp-reload" title="${t('vscode.reloadTitle')}" aria-label="${t('vscode.reloadTitle')}">↻</button>
   <span class="dp-export-label">${t('vscode.exportBar')}</span>
   <button type="button" data-format="html">HTML</button>
   <button type="button" data-format="pdf">PDF</button>

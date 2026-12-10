@@ -410,6 +410,10 @@ for (const button of exportButtons) {
   });
 }
 
+// Drawn again from the files on disk, for when the screen missed a change
+// (a folder left unwatched, a change made while the editor was away).
+document.querySelector<HTMLButtonElement>('.dp-reload')?.addEventListener('click', () => send({ kind: 'reload' }));
+
 // `joinPath` is re-exported so the bundle keeps one copy of the path rules the
 // renderer and the shell both use; referencing it here makes that explicit.
 void joinPath;

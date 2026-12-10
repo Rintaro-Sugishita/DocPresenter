@@ -39,7 +39,8 @@
       { "command": "docpresenter.buildAs", "title": "%command.buildAs.title%", "category": "DocPresenter" },
       { "command": "docpresenter.check", "title": "%command.check.title%", "category": "DocPresenter" },
       { "command": "docpresenter.editAtCursor", "title": "%command.editAtCursor.title%", "category": "DocPresenter", "enablement": "editorLangId == markdown" },
-      { "command": "docpresenter.reload", "title": "%command.reload.title%", "category": "DocPresenter" },
+      { "command": "docpresenter.reload", "title": "%command.reload.title%", "category": "DocPresenter", "icon": "$(refresh)" },
+      { "command": "docpresenter.toggleWatchExclude", "title": "%command.toggleWatchExclude.title%", "category": "DocPresenter" },
       { "command": "docpresenter.exportHtml", "title": "%command.exportHtml.title%", "category": "DocPresenter" },
       { "command": "docpresenter.exportPdf", "title": "%command.exportPdf.title%", "category": "DocPresenter" },
       { "command": "docpresenter.exportPptx", "title": "%command.exportPptx.title%", "category": "DocPresenter" },
@@ -100,10 +101,12 @@
         { "command": "docpresenter.readBackPptx", "when": "resourceExtname == .pptx", "group": "navigation@9" },
         { "command": "docpresenter.openInExcel", "when": "resourceExtname == .table", "group": "navigation@9" },
         { "command": "docpresenter.exportTables", "when": "resourceExtname == .table || explorerResourceIsFolder", "group": "docpresenter@1" },
-        { "command": "docpresenter.importPdfReview", "when": "resourceExtname == .pdf", "group": "navigation@9" }
+        { "command": "docpresenter.importPdfReview", "when": "resourceExtname == .pdf", "group": "navigation@9" },
+        { "command": "docpresenter.toggleWatchExclude", "when": "explorerResourceIsFolder && workspaceFolderCount > 0", "group": "docpresenter@9" }
       ],
       "commandPalette": [
         { "command": "docpresenter.init", "when": "workspaceFolderCount > 0" },
+        { "command": "docpresenter.toggleWatchExclude", "when": "false" },
         { "command": "docpresenter.openInExcel", "when": "workspaceFolderCount > 0" },
         { "command": "docpresenter.exportTables", "when": "workspaceFolderCount > 0" },
         { "command": "docpresenter.exportAllTables", "when": "workspaceFolderCount > 0" },

@@ -42,8 +42,61 @@ export type HeadingType = Readonly<Partial<Record<
 export interface BoxLayout {
   /** Index 0 is `#`, 5 is `######`. */
   readonly headings: readonly HeadingType[];
-  /** The space between a block and the next, in pixels: each is `h1`…`h6`, or `p` for the rest. */
+  /**
+   * The space between a block and the next, in pixels: each is `h1`…`h6`,
+   * `list` for a list item, or `p` for the rest. Between two items it is the
+   * space a tight list leaves between them.
+   */
   gap(above: string, below: string): number;
+  /**
+   * Where a list item's text starts, from the left of a paragraph's, in pixels:
+   * `indent` for the first level, and `nested` more for each level under it.
+   * Without it, list lines are not indented.
+   */
+  readonly list?: { readonly indent: number; readonly nested: number };
+}
+
+/** A list item's opening: indentation, marker, the space after it, and a task box. */
+const LIST_ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+|$)(\[[ xX]\][ \t]+)?/;
+
+/** The width of leading whitespace in columns, a tab to the next multiple of 4. */
+function columns(lead: string): number {
+  let width = 0;
+  for (const ch of lead) width = ch === '\t' ? width + 4 - (width % 4) : width + 1;
+  return width;
+}
+
+/**
+ * What each line is in a list: the level of the item it is or belongs to
+ * (0 when outside any list), and how many characters at its start are the
+ * indentation and marker, which hang in the margin as the page's bullet does.
+ */
+export function listShape(lines: readonly { readonly kind: string | undefined; readonly text: string }[]):
+  { level: number; item: boolean; prefix: number }[] {
+  const out: { level: number; item: boolean; prefix: number }[] = [];
+  /** The columns each open level's markers start at. */
+  let open: number[] = [];
+  let blankBefore = false;
+  for (const line of lines) {
+    const blank = line.text.trim() === '';
+    if (blank) { out.push({ level: open.length > 0 ? open.length : 0, item: false, prefix: 0 }); blankBefore = true; continue; }
+    const match = line.kind === undefined ? LIST_ITEM.exec(line.text) : null;
+    const lead = /^[ \t]*/.exec(line.text)![0];
+    if (match) {
+      const at = columns(match[1]!);
+      while (open.length > 0 && open[open.length - 1]! > at) open.pop();
+      if (open.length === 0 || open[open.length - 1]! < at) open.push(at);
+      out.push({ level: open.length, item: true, prefix: match[0].length });
+    } else if (open.length > 0 && line.kind === undefined && (!blankBefore || lead.length > 0)) {
+      // Text under an item: indented, or run on from it without a blank line.
+      out.push({ level: open.length, item: false, prefix: lead.length });
+    } else {
+      open = [];
+      out.push({ level: 0, item: false, prefix: 0 });
+    }
+    blankBefore = false;
+  }
+  return out;
 }
 
 /**
@@ -89,7 +142,9 @@ export function createMarkdownBox(owner: Document, layout?: BoxLayout): TextBox 
   function draw(): void {
     const lines = highlightMarkdown(text);
     const blank = lines.map(line => line.runs.every(run => run.text.trim() === ''));
-    const block = (index: number): string => /^h[1-6]$/.test(lines[index]!.kind ?? '') ? lines[index]!.kind! : 'p';
+    const shape = listShape(lines.map(line => ({ kind: line.kind, text: line.runs.map(run => run.text).join('') })));
+    const block = (index: number): string => /^h[1-6]$/.test(lines[index]!.kind ?? '') ? lines[index]!.kind!
+      : shape[index]!.level > 0 ? 'list' : 'p';
     const parts = lines.map((line, index) => {
       const holder = owner.createElement('div');
       holder.className = line.kind === undefined ? 'dp-md-line' : `dp-md-line dp-md-${line.kind}`;
@@ -115,6 +170,13 @@ export function createMarkdownBox(owner: Document, layout?: BoxLayout): TextBox 
       return holder;
     });
     box.replaceChildren(...parts);
+    if (layout?.list) {
+      const missed = parts.filter((holder, index) => !hang(holder, index));
+      // Drawn before the box was put on the page: hung once it is.
+      if (missed.length > 0) owner.defaultView?.requestAnimationFrame(() => {
+        if (box.isConnected && parts[0]?.parentNode === box) missed.forEach(holder => hang(holder, parts.indexOf(holder)));
+      });
+    }
 
     /** A heading's type, and the space the page leaves before the line. */
     function space(holder: HTMLElement, index: number): void {
@@ -127,16 +189,63 @@ export function createMarkdownBox(owner: Document, layout?: BoxLayout): TextBox 
         if (blank[before]) return;
         const next = blank.indexOf(false, index + 1);
         if (next < 0) return;
-        const gap = Math.max(4, layout!.gap(block(before), block(next)));
+        // Items parted by a blank line make a loose list: paragraphs in each item.
+        const above = block(before);
+        const below = block(next);
+        const loose = above === 'list' && below === 'list';
+        const gap = Math.max(4, loose ? layout!.gap('p', 'p') : layout!.gap(above, below));
         holder.style.height = holder.style.lineHeight = `${gap}px`;
         holder.style.minHeight = '0';
         return;
       }
-      // A heading next to a line, with no blank line between, is still a block of its own.
-      if (!blank[before] && (kind !== 'p' || block(before) !== 'p')) {
-        holder.style.marginTop = `${layout!.gap(block(before), kind)}px`;
+      if (blank[before]) return;
+      const above = block(before);
+      // A heading next to a line, with no blank line between, is still a block
+      // of its own; so is a list that starts under a paragraph. A line run on
+      // from an item is part of it, and items take the list's own spacing.
+      if (kind === 'list' && above === 'list') {
+        if (shape[index]!.item) {
+          const gap = layout!.gap('list', 'list');
+          if (gap > 0) holder.style.marginTop = `${gap}px`;
+        }
+        return;
       }
+      if (kind !== 'p' || above !== 'p') holder.style.marginTop = `${layout!.gap(above, kind)}px`;
     }
+
+    /**
+     * Indents a list line to where the page puts the item's text, its marker
+     * (and the indentation before it) hanging to the left, as the bullet does.
+     */
+    /** False when the line could not be measured yet. */
+    function hang(holder: HTMLElement, index: number): boolean {
+      const { level, prefix } = shape[index]!;
+      if (level === 0 || blank[index]) return true;
+      const list = layout!.list!;
+      const target = list.indent + list.nested * (level - 1);
+      const width = prefix > 0 ? widthOf(holder, prefix) : 0;
+      // A box that is not on the screen measures nothing; it is drawn again when it is.
+      if (prefix > 0 && width === 0) return false;
+      holder.style.paddingLeft = `${Math.max(target, width)}px`;
+      if (width > 0) holder.style.textIndent = `-${width}px`;
+      return true;
+    }
+  }
+
+  /** How wide the first `count` characters of a line are drawn. */
+  function widthOf(holder: HTMLElement, count: number): number {
+    const range = owner.createRange();
+    let left = count;
+    const walker = owner.createTreeWalker(holder, 4 /* NodeFilter.SHOW_TEXT */);
+    let first: Text | undefined;
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      first ??= node;
+      if (node.data.length >= left) { range.setEnd(node, left); break; }
+      left -= node.data.length;
+    }
+    if (!first) return 0;
+    range.setStart(first, 0);
+    return range.getBoundingClientRect().width;
   }
 
   /** The text as the DOM has it, after an edit the browser made itself. */
