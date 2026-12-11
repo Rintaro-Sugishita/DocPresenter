@@ -16,7 +16,7 @@ import { spanInFile } from '@docpresenter/base';
 import { retargetImports, readSettings, SETTINGS_FILE } from '@docpresenter/markdown';
 import { unitsBefore } from './bytes.js';
 import { inWorkspace } from './paths.js';
-import type { FromView, ToView } from './protocol.js';
+import type { ColorScheme, FromView, ToView } from './protocol.js';
 import { hostLocale, t } from './l10n.js';
 import { exportDocument, type OpenView } from './export-command.js';
 import { exportChanges } from './changes-command.js';
@@ -232,6 +232,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         source: document.getText(),
         files, images, workbooks,
         commitKey: commitKey(),
+        colorScheme: colorScheme(),
         locale: hostLocale(),
         ...(settings === undefined ? {} : { settings }),
       });
@@ -443,6 +444,14 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         }
         // The toolbar's reload button: the same as the command.
         if (message.kind === 'reload') { view.reload?.(); return; }
+        // Light or dark is the author's, not the document's: kept in the
+        // user's settings, so every editor open — and every one opened later —
+        // shows it, and the settings change tells them all.
+        if (message.kind === 'color-scheme') {
+          await vscode.workspace.getConfiguration('docpresenter')
+            .update('colorScheme', message.scheme === 'auto' ? undefined : message.scheme, vscode.ConfigurationTarget.Global);
+          return;
+        }
         if (message.kind === 'open-external') {
           await openWithSystem(vscode.Uri.joinPath(root, ...message.path.split('/')));
           return;
@@ -556,8 +565,8 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     });
 
     const settings = vscode.workspace.onDidChangeConfiguration(event => {
-      if (event.affectsConfiguration('docpresenter.commitKey')) {
-        post({ kind: 'settings', commitKey: commitKey() });
+      if (event.affectsConfiguration('docpresenter.commitKey') || event.affectsConfiguration('docpresenter.colorScheme')) {
+        post({ kind: 'settings', commitKey: commitKey(), colorScheme: colorScheme() });
       }
     });
 
@@ -631,6 +640,11 @@ function commitKey(): 'ctrl-enter' | 'enter' | 'shift-enter' | 'alt-enter' {
     ? written : 'ctrl-enter';
 }
 
+function colorScheme(): ColorScheme {
+  const written = vscode.workspace.getConfiguration('docpresenter').get<string>('colorScheme');
+  return written === 'light' || written === 'dark' ? written : 'auto';
+}
+
 /** A document's frontmatter, or nothing when it has none or it cannot be read. */
 function parseFrontmatter(source: string): Readonly<Record<string, unknown>> {
   try { return parseDocument(source).frontmatter.raw; } catch { return {}; }
@@ -668,6 +682,7 @@ ${exportBar ? `<div class="dp-export" role="toolbar" aria-label="${t('vscode.exp
     <button type="button" data-minutes="action" title="${t('vscode.minutes.actionTitle')}">${t('vscode.minutes.action')}</button>
   </span>
   <span class="dp-bar-gap"></span>
+  <button type="button" class="dp-scheme" data-scheme="auto"></button>
   <button type="button" class="dp-reload" title="${t('vscode.reloadTitle')}" aria-label="${t('vscode.reloadTitle')}">↻</button>
   <span class="dp-export-label">${t('vscode.exportBar')}</span>
   <button type="button" data-format="html">HTML</button>

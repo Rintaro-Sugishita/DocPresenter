@@ -1,4 +1,5 @@
-// Copying shapes: Ctrl+C and Ctrl+V, and Ctrl held while dragging.
+// Copying shapes: Ctrl+C and Ctrl+V, and Ctrl held while dragging — in a
+// free drawing by its pins, in a swim by its steps and lanes.
 //
 // A copy is the lines that make the shapes, written again under new names:
 // the shape's own line, its pin moved by the offset, its look, the
@@ -19,6 +20,7 @@ import {
 import type { Box } from './layout.js';
 import { dgm } from './messages.js';
 import type { DiagramFile } from './model.js';
+import { cellFree, cellOf, placeAll, type CellAt, type Placed } from './swim-edits.js';
 
 /** What was copied: the drawing it came from, and where its shapes were drawn there, in the file's own numbers. */
 export interface Copied {
@@ -57,15 +59,7 @@ export function duplicateNodes(
   if (all.length === 0) throw new DiagramEditError(dgm('diagram.edit.noChange'));
 
   // New names: the old one's stem, numbered past every name already taken.
-  const taken = new Set(file.nodes.map(node => node.id));
-  const renamed = new Map<string, string>();
-  for (const id of all) {
-    const stem = id.replace(/\d+$/, '') || id;
-    let n = 1;
-    while (taken.has(`${stem}${n}`)) n++;
-    taken.add(`${stem}${n}`);
-    renamed.set(id, `${stem}${n}`);
-  }
+  const renamed = newNames(file, all);
   const name = (id: string): string => renamed.get(id) ?? id;
   /** The line with its leading name changed: the rest is words, which are left alone. */
   const lead = (text: string, id: string): string => `${name(id)}${text.slice(id.length)}`;
@@ -175,6 +169,121 @@ export function duplicateNodes(
   return {
     edit: splice(source, changes, dgm('diagram.did.copy')),
     ids: copied.ids.filter(id => renamed.has(id)).map(name),
+  };
+}
+
+/** New names for `ids` in `file`: each one's stem, numbered past every name already taken. */
+function newNames(file: DiagramFile, ids: readonly string[]): Map<string, string> {
+  const taken = new Set(file.nodes.map(node => node.id));
+  const renamed = new Map<string, string>();
+  for (const id of ids) {
+    const stem = id.replace(/\d+$/, '') || id;
+    let n = 1;
+    while (taken.has(`${stem}${n}`)) n++;
+    taken.add(`${stem}${n}`);
+    renamed.set(id, `${stem}${n}`);
+  }
+  return renamed;
+}
+
+/**
+ * A copy in a swim (spec/dgm.md §3.6), where a shape's place is the step and
+ * lane its line is written in, not a pin. Each shape, or a step's group with
+ * what it holds, is written again under new names at a step `shift` away —
+ * steps down and lanes across, as the copy was dragged. With no `shift` (a
+ * paste) the copies go down their own lanes, to the first steps where every
+ * one of them finds an empty one. The connections among the copied shapes
+ * and their looks go with them; a lane is not copied.
+ */
+export function duplicateInSwim(
+  file: DiagramFile, source: string, copied: Copied, shift?: { readonly row: number; readonly column: number },
+): { edit: Edit; ids: string[] } {
+  if (!file.grid || !file.body) throw new DiagramEditError(dgm('diagram.edit.notSwim'));
+  const from = copied.file;
+  const nodes = new Map(from.nodes.map(node => [node.id, node]));
+  const stepGroupOf = (id: string): string | undefined =>
+    from.nodes.find(node => node.shape === 'group' && node.lane !== true && node.children.includes(id))?.id;
+  // What is written again: each shape asked for, or its step's group when
+  // that is asked for too — and never a lane.
+  const asked = copied.ids.filter(id => nodes.has(id) && nodes.get(id)!.lane !== true);
+  const entries = [...new Set(asked.filter(id => {
+    const group = stepGroupOf(id);
+    return group === undefined || !asked.includes(group);
+  }))];
+  if (entries.length === 0) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  const all = entries.flatMap(id => {
+    const node = nodes.get(id)!;
+    return node.shape === 'group' ? [id, ...node.children] : [id];
+  });
+  const renamed = newNames(file, all);
+  const name = (id: string): string => renamed.get(id) ?? id;
+  /** A line with its leading name changed, when it starts with one of `ids`; the rest is words. */
+  const lead = (line: string, ids: readonly string[]): string => {
+    const text = line.trimStart();
+    const id = ids.find(one => text.startsWith(one) && !new RegExp(`^${escape(one)}[${ID_CHAR}-]`, 'u').test(text));
+    return id === undefined ? line : `${line.slice(0, line.length - text.length)}${name(id)}${text.slice(id.length)}`;
+  };
+
+  const texts = entries.map(id => {
+    const node = nodes.get(id)!;
+    const written = sliceBytes(copied.source, node.span.start, node.span.end);
+    if (node.shape !== 'group') return lead(written, [id]);
+    const [head = '', ...rest] = written.split('\n');
+    return [head.replace(/^(\s*group\s+)(\S+)/u, (_: string, word: string) => `${word}${name(id)}`),
+      ...rest.map(line => lead(line, node.children))].join('\n');
+  });
+  const lanes = file.grid.lanes.length;
+  const origins: CellAt[] = entries.map(id => cellOf(from, id) ?? { row: 0, column: 0 });
+  let by = shift;
+  if (!by) {
+    let down = 1;
+    while (!origins.every(at => cellFree(file, { row: at.row + down, column: Math.min(at.column, lanes - 1) }))) down++;
+    by = { row: down, column: 0 };
+  }
+  const placed: Placed[] = entries.map((_, i) => ({
+    at: { row: origins[i]!.row + by.row, column: shift ? origins[i]!.column + by.column : Math.min(origins[i]!.column, lanes - 1) },
+    text: texts[i]!,
+  }));
+  const changes: Change[] = placeAll(file, source, placed, [...renamed.values()]);
+
+  // The connections among the copied shapes, after the lanes with the others.
+  const lines: string[] = [];
+  for (const edge of from.edges) {
+    if (!all.includes(edge.from) || !all.includes(edge.to)) continue;
+    const text = sliceBytes(copied.source, edge.span.start, edge.span.end);
+    const rest = text.slice(edge.from.length);
+    const to = rest.replace(new RegExp(`^(\\s*\\S*?[-.>~]\\s*)${escape(edge.to)}(?![${ID_CHAR}-])`, 'u'),
+      (_: string, connector: string) => `${connector}${name(edge.to)}`);
+    lines.push(`${name(edge.from)}${to}`);
+  }
+  if (lines.length > 0) {
+    changes.push({
+      span: { start: file.body.insertAt, end: file.body.insertAt },
+      text: lines.map(line => `\n${file.body!.indent}${line.trimStart()}`).join(''),
+    });
+  }
+  const style: string[] = [];
+  for (const id of all) {
+    const look = from.styleSpans.get(id);
+    if (look) style.push(`${name(id)}${sliceBytes(copied.source, look.start, look.end).slice(id.length)}`);
+  }
+  if (style.length > 0) {
+    if (file.styleBlock) {
+      changes.push({
+        span: { start: file.styleBlock.insertAt, end: file.styleBlock.insertAt },
+        text: style.map(line => `\n${file.styleBlock!.indent}${line}`).join(''),
+      });
+    } else {
+      const trimmed = source.replace(/\s+$/, '');
+      changes.push({
+        span: { start: new TextEncoder().encode(trimmed).length, end: new TextEncoder().encode(source).length },
+        text: `\n\nstyle {\n${style.map(line => `  ${line}`).join('\n')}\n}\n`,
+      });
+    }
+  }
+  return {
+    edit: splice(source, changes, dgm('diagram.did.copy')),
+    ids: entries.map(name),
   };
 }
 

@@ -2452,10 +2452,14 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     page.innerHTML = render(source);
     // The paper the document names: the page is shown at that size, so what
     // is written is seen as wide as it will be printed.
-    const paper = paperIn(source);
+    // A document that leaves the paper to the theme but turns a part of it
+    // over is shown on the theme's paper: a turned sheet is only seen as
+    // turned beside the upright page it sticks out of.
+    const named = paperIn(source);
+    const paper = named ?? (page.querySelector('[data-page="landscape"], [data-page="portrait"]') ? themePaper() : undefined);
     if (paper) {
       page.dataset['paper'] = paper.name;
-      page.style.cssText = paperStyle(paper);
+      if (named) page.style.cssText = paperStyle(paper);
       // What the PDF prints on the paper turned the other way — a figure, or
       // a heading and what is under it — is shown on a sheet of that shape, so
       // what fits across it is seen as printed. Blocks in a row on the same
@@ -2727,6 +2731,21 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   /** What the document's front matter says about the paper; nothing when it says nothing or will not read. */
   function paperIn(text: string): Paper | undefined {
     try { return paperOf(parseDocument(text).frontmatter.raw); } catch { return undefined; }
+  }
+
+  /**
+   * The paper the theme prints on when the document names none, read from the
+   * theme's `--page-width` and `--page-height`: only which way it stands is
+   * needed, the sizes stay with the theme's custom properties.
+   */
+  function themePaper(): Paper {
+    const probe = element('div', '');
+    probe.style.cssText = 'position:absolute; visibility:hidden; width:var(--page-width, 210mm); height:var(--page-height, 297mm)';
+    pane.append(probe);
+    const { width, height } = probe.getBoundingClientRect();
+    probe.remove();
+    const mm = (px: number): number => px * 25.4 / 96;
+    return { name: '', orientation: width > height ? 'landscape' : 'portrait', width: mm(width), height: mm(height) };
   }
 
   /** Renaming edits the heading the name comes from; there is no other name. */

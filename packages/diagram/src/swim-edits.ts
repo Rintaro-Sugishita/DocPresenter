@@ -58,17 +58,20 @@ const lines = (source: string, span: ByteSpan): ByteSpan => whole(source, span, 
  * a step already taken — together with what is there, in a group: the group
  * that is there, or a new one round both.
  */
-function placing(file: DiagramFile, source: string, lane: SwimLane, step: number, texts: readonly string[]): Change[] {
+function placing(
+  file: DiagramFile, source: string, lane: SwimLane, step: number, texts: readonly string[],
+  groupId: () => string = () => nextShapeId(file, 'group'),
+): Change[] {
   const indent = lane.indent;
   const slot = lane.slots.find(one => one.step === step);
   if (!slot) {
     // Past the last step: blank lines up to it, then the entries.
     const last = lane.slots.length === 0 ? 0 : lane.slots[lane.slots.length - 1]!.step;
     const blanks = '\n'.repeat(Math.max(0, step - last - 1));
-    return [{ span: { start: lane.closeAt, end: lane.closeAt }, text: `${blanks}${entriesText(file, indent, texts)}\n` }];
+    return [{ span: { start: lane.closeAt, end: lane.closeAt }, text: `${blanks}${entriesText(indent, texts, groupId)}\n` }];
   }
   if (slot.entry === undefined) {
-    return [{ span: lines(source, slot.span), text: `${entriesText(file, indent, texts)}\n` }];
+    return [{ span: lines(source, slot.span), text: `${entriesText(indent, texts, groupId)}\n` }];
   }
   const there = file.nodes.find(n => n.id === slot.entry)!;
   const entry = lane.entries.find(one => one.id === slot.entry)!;
@@ -81,18 +84,18 @@ function placing(file: DiagramFile, source: string, lane: SwimLane, step: number
   }
   return [{
     span: lines(source, entry.span),
-    text: groupText(file, indent, [sliceBytes(source, entry.span.start, entry.span.end), ...texts]),
+    text: groupText(indent, [sliceBytes(source, entry.span.start, entry.span.end), ...texts], groupId),
   }];
 }
 
 /** Entries for one step: one as it is, several in a new group. */
-function entriesText(file: DiagramFile, indent: string, texts: readonly string[]): string {
-  return texts.length === 1 ? `${indent}${texts[0]!.trim()}` : groupText(file, indent, texts).replace(/\n$/, '');
+function entriesText(indent: string, texts: readonly string[], groupId: () => string): string {
+  return texts.length === 1 ? `${indent}${texts[0]!.trim()}` : groupText(indent, texts, groupId).replace(/\n$/, '');
 }
 
 /** A new group round several entries, so they share a step. */
-function groupText(file: DiagramFile, indent: string, texts: readonly string[]): string {
-  const id = nextShapeId(file, 'group');
+function groupText(indent: string, texts: readonly string[], groupId: () => string): string {
+  const id = groupId();
   return `${indent}group ${id} "" {\n${texts.map(one => `${indent}  ${one.trim()}`).join('\n')}\n${indent}}\n`;
 }
 
@@ -107,6 +110,63 @@ export function cellChanges(file: DiagramFile, source: string, at: CellAt, line:
   const lane = grid.lanes[at.column];
   if (!lane || at.row < 0) throw new DiagramEditError(dgm('diagram.edit.noCell'));
   return placing(file, source, lane, at.row + 1, [line]);
+}
+
+/** A copy's entry (its lines, as written) and the cell it lands in. */
+export interface Placed {
+  readonly at: CellAt;
+  readonly text: string;
+}
+
+/**
+ * The changes that write several entries at once, each in its own cell — a
+ * copy of shapes from several steps or lanes. Entries for one cell share it,
+ * in a group; those past a lane's last step are written as one run of lines,
+ * blank lines between, after it. A new group is named past every name in
+ * the drawing and in `taken`, the names the copy gives.
+ */
+export function placeAll(file: DiagramFile, source: string, placed: readonly Placed[], taken: readonly string[]): Change[] {
+  const grid = gridOf(file);
+  const extra = new Set(taken);
+  const groupId = (): string => {
+    const id = nextShapeId({ ...file, nodes: [...file.nodes, ...[...extra].map(one => ({ id: one }) as Node)] }, 'group');
+    extra.add(id);
+    return id;
+  };
+  const cells = new Map<string, { at: CellAt; texts: string[] }>();
+  for (const one of placed) {
+    if (!grid.lanes[one.at.column] || one.at.row < 0) throw new DiagramEditError(dgm('diagram.edit.noCell'));
+    const key = `${one.at.row},${one.at.column}`;
+    const cell = cells.get(key) ?? { at: one.at, texts: [] };
+    cell.texts.push(one.text);
+    cells.set(key, cell);
+  }
+  const changes: Change[] = [];
+  grid.lanes.forEach((lane, column) => {
+    const here = [...cells.values()].filter(cell => cell.at.column === column).sort((a, b) => a.at.row - b.at.row);
+    const last = lane.slots.length === 0 ? 0 : lane.slots[lane.slots.length - 1]!.step;
+    let tail = '';
+    let previous = last;
+    for (const cell of here) {
+      const step = cell.at.row + 1;
+      const slot = lane.slots.find(one => one.step === step);
+      // A group among others at a step would be a group in a group.
+      if (cell.texts.some(text => /^\s*group\s/.test(text)) && (cell.texts.length > 1 || slot?.entry !== undefined)) {
+        throw new DiagramEditError(dgm('diagram.edit.groupInStep'));
+      }
+      if (slot) { changes.push(...placing(file, source, lane, step, cell.texts, groupId)); continue; }
+      tail += `${'\n'.repeat(Math.max(0, step - previous - 1))}${entriesText(lane.indent, cell.texts, groupId)}\n`;
+      previous = step;
+    }
+    if (tail !== '') changes.push({ span: { start: lane.closeAt, end: lane.closeAt }, text: tail });
+  });
+  return changes;
+}
+
+/** Whether nothing is written at a step of a lane: a blank line, or past its last step. */
+export function cellFree(file: DiagramFile, at: CellAt): boolean {
+  const lane = file.grid?.lanes[at.column];
+  return lane !== undefined && lane.slots.every(one => one.step !== at.row + 1 || one.entry === undefined);
 }
 
 /**

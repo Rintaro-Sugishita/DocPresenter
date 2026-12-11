@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyEdit } from '@docpresenter/base';
 import {
-  addLane, addNode, cellOf, DiagramParseError, formatDiagram, insertRow, insertStepIn, insertSteps, layOutDiagram, removeStepIn, removeSteps, stepsEmpty, moveToCell, parseDiagram,
+  addLane, addNode, cellOf, DiagramParseError, duplicateInSwim, formatDiagram, insertRow, insertStepIn, insertSteps, layOutDiagram, removeStepIn, removeSteps, stepsEmpty, moveToCell, parseDiagram,
   removeNodes, removeRow, renameNode, renderDiagram, setNodeText,
 } from '../src/index.js';
 
@@ -251,5 +251,55 @@ describe('レーンの編集は、その行だけを変える', () => {
     expect(() => removeNodes(file, SOURCE, ['wh'])).toThrow();
     const again = parseDiagram(written);
     expect(parseDiagram(applyEdit(written, removeNodes(again, written, ['lane4']))).grid?.lanes).toHaveLength(3);
+  });
+});
+
+describe('swim の複製（Ctrl+ドラッグ、Ctrl+C / V、Ctrl+D）', () => {
+  const file = parseDiagram(SOURCE);
+  const copy = (ids: string[], shift?: { row: number; column: number }) => {
+    const made = duplicateInSwim(file, SOURCE, { file, source: SOURCE, ids, places: new Map() }, shift);
+    const text = applyEdit(SOURCE, made.edit);
+    return { text, ids: made.ids };
+  };
+
+  it('落とした段・レーンに新しい名前で書かれ、元はそのまま。ほかの行は変わらない', () => {
+    const { text, ids } = copy(['check'], { row: -1, column: -1 });
+    expect(ids).toEqual(['check1']);
+    expect(steps(text)).toMatchObject({ check: '3@shop', check1: '2@cust' });
+    const diff = changed(SOURCE, text);
+    expect(diff.removed).toEqual(['']);
+    expect(diff.added).toEqual(['    check1 {在庫?}']);
+  });
+
+  it('図形のある段に落とすと、その段のグループに並ぶ', () => {
+    const { text } = copy(['order'], { row: 1, column: 1 });
+    expect(steps(text)).toMatchObject({ order1: '2@shop', accept: '2@shop', order: '1@cust' });
+  });
+
+  it('レーンの最後より下へ。複数なら段の離れ方を保ち、選んだもの同士の線も写す', () => {
+    const { text } = copy(['accept', 'check'], { row: 4, column: 0 });
+    expect(steps(text)).toMatchObject({ accept1: '6@shop', check1: '7@shop', accept: '2@shop' });
+    expect(text).toContain('  accept1 --> check1');
+    expect(text).not.toContain('order  --> accept1');
+  });
+
+  it('グループはグループごと写る', () => {
+    const { text, ids } = copy(['prep'], { row: 1, column: 0 });
+    expect(ids).toEqual(['prep1']);
+    const after = parseDiagram(text);
+    expect(after.nodes.find(n => n.id === 'prep1')?.children).toEqual(['pick1', 'pack1']);
+    expect(steps(text)).toMatchObject({ pick1: '5@wh', pack1: '5@wh', pick: '4@wh' });
+    expect(text).toMatch(/\n  pick1 +--> pack1\n/);
+  });
+
+  it('貼り付け（ずらしなし）は同じレーンの、空いている次の段へ', () => {
+    const { text } = copy(['accept']);
+    expect(steps(text)).toMatchObject({ accept1: '5@shop', accept: '2@shop' });
+    const order = copy(['order']);
+    expect(steps(order.text)).toMatchObject({ order1: '2@cust' });
+  });
+
+  it('レーンは写さない', () => {
+    expect(() => copy(['cust'])).toThrow();
   });
 });

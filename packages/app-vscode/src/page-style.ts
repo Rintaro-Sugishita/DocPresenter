@@ -80,6 +80,7 @@ export const PAGE_STYLE = `
   }
   .dp-export button:hover:not(:disabled) { background: #eef3fa; border-color: #1f5fa8; }
   .dp-export button:focus-visible { outline: 2px solid #1f5fa8; outline-offset: 1px; }
+  .dp-export .dp-scheme { white-space: nowrap; }
   .dp-export .dp-reload { font-size: 14px; line-height: 1; padding: 2px 7px; margin-right: 6px; }
   .dp-export button:disabled { color: #a7aeb8; cursor: default; }
   .dp-export-status { margin-left: 8px; color: #5a6270; }
