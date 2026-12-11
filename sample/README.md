@@ -34,6 +34,8 @@ sample/
       login-screen.png                画面キャプチャ（プレースホルダ）
   shared/                             複数文書で再利用する要素
     system-architecture.dgm           自由配置型
+    expense-flow.dgm                  スイムレーン（経費精算）— 差し戻し・判断・同じ段の並行作業・台帳
+    inquiry-flow.dgm                  スイムレーン（問い合わせ対応）— 3 レーン・6 段の短い例
     glossary.table                    共有表
     ui-parts.dgm                      画面部品テンプレート（11 種）
     customer-domain.ermlx             ErCreator へ委譲（ER 図）

@@ -1,0 +1,42 @@
+# 問い合わせ対応の流れ
+# kind: swim — 3 レーン・6 段の短い例。レーンの 1 行が 1 段、空行は空の段。
+
+swim 問い合わせ対応 {
+  lane cust "お客様" {
+    ask ([問い合わせ])
+
+
+
+
+    done ([回答を受け取る])
+  }
+
+  lane desk "窓口" {
+
+    log [内容を記録]
+    faq {FAQ で答えられる？}
+
+    reply [回答を送る]
+  }
+
+  lane team "担当部署" {
+
+
+
+    answer [調べて回答案を作成]
+  }
+
+  ask    --> log
+  log    --> faq
+  faq    --> reply  "はい"
+  faq    --> answer "いいえ"
+  answer --> reply
+  reply  --> done
+}
+
+style {
+  theme: default
+  ask  { fill: #e8f5e9, line: #2e7d32 }
+  done { fill: #e8f5e9, line: #2e7d32 }
+  faq  { fill: #fff8e1 }
+}

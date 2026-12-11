@@ -1,0 +1,69 @@
+# 経費精算の流れ
+# kind: swim — レーンの 1 行が 1 段。空行は空の段。矢印はレーンの外に書き、位置には効かない。
+# 差し戻し（上向きの矢印）、判断、同じ段に並ぶ作業（group）、データの置き場を 1 枚で見せる。
+
+swim 経費精算 {
+  lane app "申請者" {
+    start ([立替払い])
+    photo [/領収書を撮影/]
+    apply [精算を申請]
+
+    fix [内容を修正]
+
+
+    done ([入金を確認])
+  }
+
+  lane boss "上長" {
+
+
+
+    review {内容は妥当？}
+  }
+
+  lane acct "経理" {
+
+
+
+
+    rule {規程に合う？}
+    group prep "支払準備" {
+      payment [振込を予約]
+      voucher [仕訳を起票]
+    }
+    close >月末締め\n翌月 15 日払い]
+  }
+
+  lane sys "会計システム" {
+
+
+
+
+
+    ledger [(会計台帳)]
+    transfer [[振込を実行]]
+  }
+
+  start    --> photo
+  photo    --> apply
+  apply    --> review
+  review   --> rule     "承認"
+  review   --> fix      "差し戻し"
+  fix      --> apply    "再申請"
+  rule     --> prep     "適合"
+  rule     -.-> fix     "規程外"
+  voucher  --> ledger
+  payment  --> transfer
+  transfer --> done     "入金"
+}
+
+style {
+  theme: default
+  start    { fill: #e8f5e9, line: #2e7d32 }
+  done     { fill: #e8f5e9, line: #2e7d32 }
+  review   { fill: #fff8e1 }
+  rule     { fill: #fff8e1 }
+  fix      { fill: #fdecea, line: #b3261e }
+  ledger   { fill: #e3f2fd }
+  transfer { fill: #e3f2fd }
+}
