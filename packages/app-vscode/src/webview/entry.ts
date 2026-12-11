@@ -6,7 +6,7 @@
 // `WorkspaceEdit`. Nothing here knows what a `vscode` is — the import list
 // says so — which is the same contract the web shell is built against.
 
-import { followColourScheme, isLocale, toLf, useDarkStyle } from '@docpresenter/base';
+import { DARK_CLASS, followColourScheme, isLocale, toLf, useDarkStyle } from '@docpresenter/base';
 import { PAGE_STYLE } from '../page-style.js';
 import { VSCODE_MESSAGES } from '../messages.js';
 import { isWorkbookPath, splitWorkbookPath, withWorkbooks } from '@docpresenter/xlsx';
@@ -21,7 +21,7 @@ import { answerRenderRequest, useTheme } from './render-requests.js';
 import { createReviewUi } from './review-ui.js';
 import { createMinutesUi } from './minutes-ui.js';
 import { freeName, inDocument, inWorkspace, resourceFolder } from '../paths.js';
-import type { ExportFormat, FromView, ToView } from '../protocol.js';
+import type { ColorScheme, ExportFormat, FromView, ToView } from '../protocol.js';
 
 declare function acquireVsCodeApi(): {
   postMessage(message: FromView): void;
@@ -30,10 +30,35 @@ declare function acquireVsCodeApi(): {
 };
 
 const vscode = acquireVsCodeApi();
-// Light or dark as VS Code's colour theme is. The page's own frame goes dark
+// Light or dark as VS Code's colour theme is, unless the author chose one
+// (`docpresenter.colorScheme`, or the button on the bar): a document may be
+// wanted light in a dark VS Code, or the other way. The page's own frame goes
 // with it; the document follows once its theme arrives.
-followColourScheme(document, 'vscode');
+let stopFollowing = followColourScheme(document, 'vscode');
+let scheme: ColorScheme = 'auto';
 useDarkStyle(document, 'page', PAGE_STYLE);
+function useScheme(next: ColorScheme): void {
+  scheme = next;
+  stopFollowing();
+  if (next === 'auto') stopFollowing = followColourScheme(document, 'vscode');
+  else {
+    stopFollowing = () => undefined;
+    document.documentElement.classList.toggle(DARK_CLASS, next === 'dark');
+  }
+  const button = document.querySelector<HTMLButtonElement>('.dp-scheme');
+  if (!button) return;
+  const say = VSCODE_MESSAGES.in(settings.locale);
+  const now = say(`vscode.scheme.${next}`);
+  button.dataset['scheme'] = next;
+  button.textContent = now;
+  button.title = say('vscode.scheme.title', { now });
+}
+document.querySelector<HTMLButtonElement>('.dp-scheme')?.addEventListener('click', () => {
+  const next: ColorScheme = scheme === 'auto' ? 'light' : scheme === 'light' ? 'dark' : 'auto';
+  // Shown at once; the setting written by the host comes back as the same.
+  useScheme(next);
+  send({ kind: 'color-scheme', scheme: next });
+});
 const send = (message: FromView): void => { vscode.postMessage(message); };
 
 let documentPath = '';
@@ -335,6 +360,7 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
       commitKey: message.commitKey,
       locale: isLocale(message.locale) ? message.locale : DEFAULT_SETTINGS.locale,
     };
+    useScheme(message.colorScheme ?? 'auto');
     mount(false);
     return;
   }
@@ -367,6 +393,7 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
   }
   if (message.kind === 'settings') {
     settings = { ...settings, commitKey: message.commitKey };
+    if (message.colorScheme !== undefined && message.colorScheme !== scheme) useScheme(message.colorScheme);
     view?.configure(settings);
     return;
   }

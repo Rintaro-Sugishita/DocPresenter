@@ -566,7 +566,9 @@ mark.dp-review-mark.dp-review-lit { background: rgba(255, 196, 0, .62); }
    cell grows with what is typed. */
 .dp-grid-text-raw { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dp-grid-editing .dp-grid-text { visibility: hidden; }
-.dp-grid-editing .dp-grid-input { background: #fff; color: inherit; caret-color: auto; }
+/* The box stays see-through while typing: the cell's fill — its own, its
+   row's, its column's — is seen under the text as it is being written. */
+.dp-grid-editing .dp-grid-input { color: inherit; caret-color: auto; }
 
 .dp-tabbar {
   display: flex; align-items: stretch; gap: 2px;

@@ -14,7 +14,7 @@ import {
 } from '@docpresenter/markdown';
 import {
   alignOf, headerAlignOf, cellClasses, cellRules, headerClasses, headerRules, inlineMarkdown,
-  inlineStyle, rowClasses,
+  inlineStyle, rowClasses, rowRules,
 } from '@docpresenter/markdown';
 import { BASE_MESSAGES, DEFAULT_LOCALE, type Edit, type Locale } from '@docpresenter/base';
 import { EDITOR_MESSAGES } from '../messages.js';
@@ -357,6 +357,11 @@ export function createGrid(options: GridOptions): Grid {
     table.rows.forEach((row, r) => {
       const line = owner.createElement('tr');
       line.className = rowClasses(table, r).join(' ');
+      // A row's own colours, as the printed table carries them on its <tr>:
+      // a fill given to the row is seen the moment it is applied, as a
+      // cell's is.
+      const colours = inlineStyle(rowRules(table, r));
+      if (colours !== '') line.setAttribute('style', colours);
       for (const cell of row.cells) {
         line.append(cellNode('td', shownText(cell), r, cell.column, cell.rowspan, cell.colspan, cell));
       }

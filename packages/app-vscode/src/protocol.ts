@@ -11,6 +11,9 @@ import type { ByteSpan, Locale } from '@docpresenter/base';
 import type { CommitKey } from '@docpresenter/editor';
 import type { PagePlan } from '@docpresenter/pdf';
 
+/** The screen light or dark whatever VS Code's colour theme is, or as it is (`auto`). */
+export type ColorScheme = 'auto' | 'light' | 'dark';
+
 /** What the export buttons write. */
 export type ExportFormat = 'html' | 'pdf' | 'pptx';
 
@@ -60,6 +63,8 @@ export type ToView =
     /** The workbooks the document takes a sheet of, by workspace path, base64 (any other is asked for with `want`). */
     readonly workbooks?: Readonly<Record<string, string>>;
     readonly commitKey: CommitKey;
+    /** Light or dark, or as VS Code's colour theme is (`docpresenter.colorScheme`). */
+    readonly colorScheme?: ColorScheme;
     /** VS Code's display language, so the editor speaks the same one as the host. */
     readonly locale: Locale;
     /** The repository's settings (`.docpresenter/settings.yml`), read. */
@@ -70,7 +75,7 @@ export type ToView =
   | { readonly kind: 'image'; readonly path: string; readonly url: string }
   /** A workbook saved, or added: its bytes, base64. */
   | { readonly kind: 'workbook'; readonly path: string; readonly data: string }
-  | { readonly kind: 'settings'; readonly commitKey: CommitKey }
+  | { readonly kind: 'settings'; readonly commitKey: CommitKey; readonly colorScheme?: ColorScheme }
   /**
    * The workspace's own theme for the document on screen, in place of the one
    * the extension ships — sent on opening and whenever it is saved. Absent
@@ -175,6 +180,8 @@ export type FromView =
   | { readonly kind: 'export'; readonly format: ExportFormat }
   /** The author asked for the screen to be drawn again from the files on disk. */
   | { readonly kind: 'reload' }
+  /** The author switched the screen light or dark (or back to VS Code's), for every editor. */
+  | { readonly kind: 'color-scheme'; readonly scheme: ColorScheme }
   /** The author asked to export with what changed since an earlier version marked. */
   | { readonly kind: 'export-changes' }
   /** A table of the document, to be opened in Excel and written back when Excel saves it. */

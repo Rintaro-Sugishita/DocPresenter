@@ -41,7 +41,7 @@ import {
 } from '../table.js';
 import { stackNodes } from '../stack-up.js';
 import { straightenLines } from '../straighten.js';
-import { duplicateNodes, type Copied } from '../copy.js';
+import { duplicateInSwim, duplicateNodes, type Copied } from '../copy.js';
 import { checkState, isDisabled, isHidden, setEnabled, setVisible, toggleCheck } from '../states.js';
 import {
   addField, addLabel, fieldOf, fieldShapes, formOf, isLabelForm, setLabelColumn, setLabelSide, type AddedField,
@@ -1176,7 +1176,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
       pointerId: event.pointerId,
       id: whole?.id ?? id, box, moved: false,
       by: { x: 0, y: 0 }, size: undefined,
-      copy: !onHandle && (event.ctrlKey || event.metaKey) && file.mode === 'free',
+      copy: !onHandle && (event.ctrlKey || event.metaKey) && (file.mode === 'free' || file.grid !== undefined),
       ...(onHandle ? { sides: sidesOf(target?.closest('.dp-canvas-handle')?.getAttribute('data-handle')) } : {}),
       ...(onHandle && picked.length > 1 ? { along: resizable().filter(one => one !== (whole?.id ?? id)) } : {}),
       ...(kept !== undefined ? { under: under.shape } : {}),
@@ -1300,7 +1300,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
    */
   function copying(current: Drag, on: boolean, force = false): void {
     // Only shapes are copied: a band, a bend or a line's end being dragged is not.
-    if (current.kind !== 'move' || current.id === '' || file.mode !== 'free' || moving.size === 0) return;
+    if (current.kind !== 'move' || current.id === '' || (file.mode !== 'free' && !file.grid) || moving.size === 0) return;
     if (!force && (current.copy ?? false) === on) return;
     current.copy = on;
     if (!current.moved) return;
@@ -1471,7 +1471,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const current = drag;
     if (!current) return;
     if (event.type === 'pointerup' && current.kind === 'move' && current.id !== '' && current.moved
-      && file.mode === 'free' && moving.size > 0) {
+      && (file.mode === 'free' || file.grid !== undefined) && moving.size > 0) {
       current.copy = event.ctrlKey || event.metaKey;
     }
     drag = undefined;
@@ -1641,6 +1641,16 @@ export function createCanvas(options: CanvasOptions): Canvas {
     // in place: taking it off first would show the shapes jumping back.
     const by = current.by;
     // Ctrl held: the shapes stay, and a copy of them lands where they were let go.
+    // In a swim that is a cell: the copies keep their steps and lanes apart
+    // as the pressed shape's moves from its cell to the one it was let go in.
+    if (current.copy && file.grid) {
+      const box = laid.boxes.get(current.id);
+      const target = box ? cellAt({ x: box.x + box.width / 2 + by.x, y: box.y + box.height / 2 + by.y }) : undefined;
+      const from = cellOf(file, current.id);
+      if (!target || !from) { preview = undefined; paint(); return; }
+      paste(snapshot(wholes(picked)), by, { row: target.row - from.row, column: target.column - from.column });
+      return;
+    }
     if (current.copy) {
       paste(snapshot(unit ? [unit.id] : wholes(picked)), by);
       return;
@@ -2540,11 +2550,15 @@ export function createCanvas(options: CanvasOptions): Canvas {
   }
 
   /** Writes a copy into this drawing, moved by `by`, and picks what was made. */
-  function paste(copied: Copied, by: { x: number; y: number }): void {
-    if (file.mode !== 'free' && file.mode !== 'flow') return;
+  function paste(copied: Copied, by: { x: number; y: number }, cells?: { row: number; column: number }): void {
+    if (file.mode !== 'free' && file.mode !== 'flow' && !file.grid) return;
     let made: { edit: Edit; ids: string[] };
     try {
-      made = duplicateNodes(file, source, copied, { x: Math.round(by.x), y: Math.round(by.y) });
+      // A swim places a shape by the step and lane it is written in: the copy
+      // goes to cells, `cells` away, or down its lanes to empty steps.
+      made = file.grid
+        ? duplicateInSwim(file, source, copied, cells)
+        : duplicateNodes(file, source, copied, { x: Math.round(by.x), y: Math.round(by.y) });
     } catch (error) {
       if (error instanceof DiagramEditError) { options.onError?.(describeEdit(error)); preview = undefined; paint(); return; }
       throw error;

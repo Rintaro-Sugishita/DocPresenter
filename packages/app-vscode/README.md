@@ -368,6 +368,9 @@ The templates and theme set up by the command are **files in your repository**: 
   move it with **Space+drag** (or a middle-button drag). This is the screen only: files and exports are unaffected.
 - **Zooming the pages:** **Ctrl+wheel** (or pinch) anywhere but over a diagram. While not at 100%, the scale shows at the
   bottom right; pressing it goes back to 100%. This is the screen only: files and exports are unaffected.
+- **Light or dark:** the **◐ Auto** button at the top switches Auto (as VS Code's colour theme) → Light → Dark at each
+  press. It is kept in the user setting `docpresenter.colorScheme` and applies to every document open. This is the screen
+  only: exported PDFs and the like are unaffected.
 - **Reloading:** **↻** at the top (command "Reload This Editor from Disk") draws the screen again from the files, for when
   it did not follow a change (a file in a folder left unwatched, say).
 - **Leaving a folder unwatched:** for the output folder of a tool that writes many files at once, right-click the folder
