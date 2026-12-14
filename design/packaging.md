@@ -186,14 +186,18 @@ Marketplace の版は **major.minor.patch だけ**で、`-rc.1` のような後�
 ### 9.2 手順
 
 1. 2 つの `package.json`（`packages/app-vscode`・`packages/app-vscode-diagram`）の `version` を同じ番号に上げてコミットする。
+   **プレリリースは `release-<版>` ブランチに集め、main には正式版を出すときにだけ入れる**（例: 0.3.2 は
+   `release-0.3.2` に PR をマージし、main は 0.3.1 のまま）。正式版は main に入れる。
    `tools\bump-version.cmd` がこの 2 つと `package-lock.json` を書き換える（引数なしなら正式版かプレリリースかを聞き、
    minor の偶奇に合う次の版にする。`release` / `pre` / `major` / `X.Y.Z` でも指定できる）。
 2. `ext-v<版>` のタグを push する。[`.github/workflows/vscode.yml`](../.github/workflows/vscode.yml) が
    タグと両方の版の一致・書式を確かめ、テスト・ビルド・`.vsix` 化をして、作図側 → 文書側の順に publish する
    （文書側の拡張パックが作図側を名指しするため）。minor が奇数ならプレリリースになる。
    途中で落ちても `--skip-duplicate` なので、そのまま再実行できる。
-   `tools\tag-release.cmd` が、fetch した `origin/main` の版でタグを付けて push する（手元のブランチは問わない。
-   2 つの版の不一致・既にあるタグでは止まり、push の前に確認を求める。`--dry-run` で表示だけ）。
+   `tools\tag-release.cmd` がタグを付けて push する。fetch した `origin/main` と `origin/release-*` の版を並べ、
+   まだタグの無い版のうちいちばん大きいもの（同じ版なら main）のコミットに付ける。手元のブランチは問わない。
+   `--branch <名前>` でブランチを決め打ちできる。2 つの版の不一致・タグの無い版が無いときは止まり、
+   push の前に確認を求める。`--dry-run` で表示だけ。
 
 手元で `.vsix` を作るだけなら従来どおり `tools\package-vscode.bat`。
 
