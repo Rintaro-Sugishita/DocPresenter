@@ -61,7 +61,22 @@ export interface PageOptions {
   readonly mermaidScript?: string;
   /** Whether the drawings' notes are drawn; yes unless said otherwise. */
   readonly diagramNotes?: boolean;
+  /**
+   * Whether the page spreads to the width of the browser window, instead of
+   * the theme's column a page of paper holds. On screen only: printed, it is
+   * the theme's as ever.
+   */
+  readonly fullWidth?: boolean;
 }
+
+/**
+ * A page read on screen, as wide as the window. A page of paper keeps a
+ * column narrow so that it fits the paper; a browser has no paper, and a wide
+ * table or drawing then has the room the window gives it. Some room is kept
+ * at the edges, more on a wide window.
+ */
+const FULL_WIDTH_STYLE = '@media screen { body { max-width: none; margin-left: 0; margin-right: 0;'
+  + ' padding-left: clamp(1.5em, 4vw, 5em); padding-right: clamp(1.5em, 4vw, 5em); } }';
 
 export function renderPage(options: PageOptions): string {
   const { document, resolved, style } = options;
@@ -107,6 +122,7 @@ export function renderPage(options: PageOptions): string {
 ${MATH_RULES}</style>`] : []),
     // The paper the document names, over the theme's: the PDF is cut to it.
     ...(paper === undefined ? [] : [`<style>:root { ${paperStyle(paper)} }</style>`]),
+    ...(options.fullWidth ? [`<style>${FULL_WIDTH_STYLE}</style>`] : []),
     '</head><body>',
     front(options, titled?.title),
     body,

@@ -32,6 +32,9 @@ export interface ReviewNote {
   readonly start?: number | undefined;
   readonly end?: number | undefined;
   readonly quote?: string | undefined;
+  /** The words just before and after the range, to tell copies of the quote apart. */
+  readonly prefix?: string | undefined;
+  readonly suffix?: string | undefined;
   /** The file at the commit the comment was made on, to follow it exactly. */
   readonly before?: string | undefined;
   readonly body: string;
@@ -75,7 +78,9 @@ export function paintReviews(page: HTMLElement, notes: readonly ReviewNote[], op
     }
     const current = options.read(note.file);
     if (current === undefined) return { note, state: 'lost' as const, shown: false };
-    const at = locateAnchor({ start: note.start, end: note.end, quote: note.quote }, current, note.before);
+    const at = locateAnchor({
+      start: note.start, end: note.end, quote: note.quote, prefix: note.prefix, suffix: note.suffix,
+    }, current, note.before);
     if (at.state === 'lost') return { note, state: at.state, shown: false };
     const words = sliceBytes(current, at.start, at.end);
     const shown = note.file === options.documentPath

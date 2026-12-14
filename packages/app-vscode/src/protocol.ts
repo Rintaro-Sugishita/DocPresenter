@@ -33,7 +33,13 @@ export interface ReviewNoteMessage {
   readonly start?: number;
   readonly end?: number;
   readonly quote?: string;
-  /** The anchored file at the commit the comment was made on, read as LF. */
+  /** The words just before and after the range, as they were. */
+  readonly prefix?: string;
+  readonly suffix?: string;
+  /**
+   * The anchored file as the comment was measured on, read as LF: at its
+   * commit, or kept as it was when the changes were not committed.
+   */
   readonly before?: string;
   readonly body: string;
   readonly status: string;

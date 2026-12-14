@@ -3,14 +3,14 @@
 // the host writes it, and the text is the only state there is.
 
 import {
-  applyEdit, BASE_STYLE, describeError, type CommitKey, followColourScheme, localizeEdit, useDarkStyle, type Locale,
+  applyEdit, BASE_STYLE, describeError, type CommitKey, DARK_CLASS, followColourScheme, localizeEdit, useDarkStyle, type Locale,
 } from '@docpresenter/base';
 import {
   createCanvas, DIAGRAM_STYLE, parseDiagram, pickAt, rememberSource, useItemSettings, withParts,
 } from '@docpresenter/diagram';
 import { createGrid, EDITOR_STYLE, type Grid, type GridPosition } from '@docpresenter/editor';
 import { parseTable } from '@docpresenter/markdown';
-import type { FromCanvas, ToCanvas } from '../protocol.js';
+import type { ColorScheme, FromCanvas, ToCanvas } from '../protocol.js';
 import { takesFocus } from './focus.js';
 
 declare function acquireVsCodeApi(): {
@@ -50,7 +50,12 @@ style.textContent = [
   // The zoom buttons sit on the view's corner; what scrolls is the frame in it.
   '.dp-canvas > .dp-canvas-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }',
   '.dp-canvas-view > .dp-canvas-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; max-height: none; }',
-  '#status { font: 12px system-ui, sans-serif; color: #b3261e; margin-bottom: 8px; min-height: 1em; flex: none; }',
+  '#top { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; flex: none; }',
+  '#status { font: 12px system-ui, sans-serif; color: #b3261e; min-height: 1em; flex: 1 1 auto; }',
+  // Light or dark: on this page only. A drawing shown inside a document is
+  // switched by the document's own button, so the canvas itself has none.
+  '.dp-scheme { flex: none; white-space: nowrap; border: 1px solid #d3d7dd; background: #fff; color: #3a4048; border-radius: 3px; padding: 1px 8px; font: 12px system-ui, sans-serif; cursor: pointer; }',
+  '.dp-scheme:hover { background: #eef3fa; border-color: #1f5fa8; }',
   // The screen and its item table, side by side or one over the other.
   '.dp-with-items { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }',
   '.dp-with-items.dp-items-below, .dp-with-items.dp-items-none { flex-direction: column; }',
@@ -74,9 +79,35 @@ style.textContent = [
   '.dp-split:hover::after, .dp-split.dp-dragging::after, .dp-split:focus-visible::after { background: #1f5fa8; }',
 ].join('\n');
 document.head.append(style);
-// Light or dark as VS Code's colour theme is; the theme's own rules follow on `open`.
-followColourScheme(document, 'vscode');
+// Light or dark as VS Code's colour theme is, unless the author chose one with
+// the button over the drawing; the theme's own rules follow on `open`.
+let stopFollowing = followColourScheme(document, 'vscode');
+let scheme: ColorScheme = 'auto';
 useDarkStyle(document, 'canvas', style.textContent);
+const schemeButton = document.querySelector<HTMLButtonElement>('.dp-scheme');
+function useScheme(next: ColorScheme): void {
+  scheme = next;
+  stopFollowing();
+  if (next === 'auto') stopFollowing = followColourScheme(document, 'vscode');
+  else {
+    stopFollowing = () => undefined;
+    document.documentElement.classList.toggle(DARK_CLASS, next === 'dark');
+  }
+  if (!schemeButton) return;
+  const say = (ja: string, en: string): string => (locale === 'ja' ? ja : en);
+  const now = next === 'auto' ? say('◐ 自動', '◐ Auto') : next === 'light' ? say('☀ ライト', '☀ Light') : say('☾ ダーク', '☾ Dark');
+  schemeButton.dataset['scheme'] = next;
+  schemeButton.textContent = now;
+  schemeButton.title = say(
+    `画面の明るさ: ${now}。押すと 自動（VS Code のテーマに合わせる）→ ライト → ダーク の順に切り替わる。書き出す SVG などは変わらない`,
+    `Screen: ${now}. Press to switch Auto (as VS Code's theme) → Light → Dark. Exported SVGs and the like are not affected`);
+}
+schemeButton?.addEventListener('click', () => {
+  const next: ColorScheme = scheme === 'auto' ? 'light' : scheme === 'light' ? 'dark' : 'auto';
+  // Shown at once; the host keeps it and tells the other canvases.
+  useScheme(next);
+  host.postMessage({ kind: 'color-scheme', scheme: next });
+});
 
 // The drawing goes dark with the rest, as it does in a document on screen:
 // a drawing that stays white in a dark window glares. Only what is printed or
@@ -339,6 +370,10 @@ function divider(wrap: HTMLElement, side: 'below' | 'right'): HTMLElement {
 
 window.addEventListener('message', (event: MessageEvent<ToCanvas>) => {
   const message = event.data;
+  if (message.kind === 'color-scheme') {
+    if (message.scheme !== scheme) useScheme(message.scheme);
+    return;
+  }
   if (message.kind === 'cursor') {
     // Typing on the canvas is not followed back: only a cursor moved in the text.
     if (document.hasFocus() && stage.contains(document.activeElement)) return;
@@ -378,6 +413,7 @@ window.addEventListener('message', (event: MessageEvent<ToCanvas>) => {
   itemTable = message.itemTable;
   locale = message.locale;
   commitKey = message.commitKey ?? commitKey;
+  if (message.kind === 'open' || (message.colorScheme !== undefined && message.colorScheme !== scheme)) useScheme(message.colorScheme ?? 'auto');
   if (message.theme !== undefined) useDarkStyle(document, 'theme', message.theme);
   draw(message.kind === 'open');
 });

@@ -472,8 +472,11 @@ Switch with **"Edit / Read (review)"** at the top of the screen (remembered per 
 | Every document with `output:`, as each one says | **"DocPresenter: Export Every Output (as each document's output: says)"** |
 | Every document with `output:`, in formats you choose | **"DocPresenter: Export Every Output in Formats of My Choice…"** (choose from HTML / PDF / PPTX; this overrides `output:`) |
 
-- Each export asks **what goes in** (the drawings' callouts and, for a PDF, the review comments and answers as annotations).
-  The settings `docpresenter.exportDiagramNotes` and `docpresenter.pdfReviewNotes` say what is ticked to begin with; Enter exports as they say.
+- Each export asks **what goes in** (the drawings' callouts; for a PDF, the review comments and answers as annotations; for HTML,
+  whether the page spreads to the browser's width). The settings `docpresenter.exportDiagramNotes`, `docpresenter.pdfReviewNotes`
+  and `docpresenter.htmlFullWidth` say what is ticked to begin with; Enter exports as they say.
+- HTML spreads to **the width of the browser window** unless told otherwise: it is read on screen, where there is no paper.
+  Unticked, it is as wide as the theme's paper. Printed, it is the paper's either way.
 - Exports go to `out/build` (set `docpresenter.outDir` to change it), keeping the workspace's folders (`docs/order/design.md` → `out/build/docs/order/design.pdf`).
 - PDF pages are laid out by DocPresenter's own screen. When exporting several documents, a "DocPresenter export" panel
   opens beside the editor and closes when done. Fonts installed on this PC are embedded

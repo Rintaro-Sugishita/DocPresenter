@@ -316,80 +316,161 @@ function treeItems(items: readonly Item[], indent: string): string[] {
   return out;
 }
 
-function xamlOf(control: Control, place: string, indent: string): string {
+/** Left, top, right and bottom. */
+type Thickness = readonly [number, number, number, number];
+
+/**
+ * Where a control sits in what holds it: the attached properties and the
+ * width that place gives it, and the space around it. The margin is kept
+ * apart so that a panel left out (one that held a single control) can hand
+ * its own space on to that control, as one `Margin`.
+ */
+interface Place {
+  readonly attrs: readonly string[];
+  readonly margin?: Thickness | undefined;
+  /** Placed on a Canvas: the control takes the size it was drawn. */
+  readonly canvas?: boolean | undefined;
+}
+
+const NOWHERE: Place = { attrs: [] };
+
+function plus(one: Thickness | undefined, other: Thickness | undefined): Thickness | undefined {
+  if (!one) return other;
+  if (!other) return one;
+  return [one[0] + other[0], one[1] + other[1], one[2] + other[2], one[3] + other[3]];
+}
+
+const all = (value: number): Thickness | undefined => (value > 0 ? [value, value, value, value] : undefined);
+
+/** A thickness written as short as XAML allows: `8`, `8,4` or `0,0,0,8`. */
+function thicknessText([left, top, right, bottom]: Thickness): string {
+  const n = (value: number): string => String(Math.round(value * 100) / 100);
+  if (left === top && top === right && right === bottom) return n(left);
+  if (left === right && top === bottom) return `${n(left)},${n(top)}`;
+  return `${n(left)},${n(top)},${n(right)},${n(bottom)}`;
+}
+
+function placeText(place: Place): string {
+  const margin = place.margin && place.margin.some(value => value !== 0) ? [`Margin="${thicknessText(place.margin)}"`] : [];
+  const attrs = [...place.attrs, ...margin];
+  return attrs.length === 0 ? '' : ` ${attrs.join(' ')}`;
+}
+
+/**
+ * What every control of a kind looks like, said once in the window's
+ * resources instead of on each control. Only the kinds the screen uses are
+ * written.
+ */
+const XAML_STYLES: Readonly<Record<string, readonly string[]>> = {
+  TextBlock: ['TextWrapping|Wrap', 'VerticalAlignment|Center'],
+  CheckBox: ['VerticalAlignment|Center'],
+  RadioButton: ['VerticalAlignment|Center'],
+  Button: ['Padding|12,4'],
+  Border: ['BorderBrush|#D3D7DD', 'BorderThickness|1', 'CornerRadius|4'],
+};
+
+function xamlOf(control: Control, place: Place, indent: string, used: Set<string>): string {
   const { node, kind } = control;
   const name = ` x:Name="${xamlName(node.id)}"`;
-  const at = place === '' ? '' : ` ${place}`;
   const text = escapeXml(node.text);
   const inner = `${indent}  `;
-  const sized = control.box && place.includes('Canvas.') ? ` Width="${round(control.box.width)}" Height="${round(control.box.height)}"` : '';
+  const sized = control.box && place.canvas ? ` Width="${round(control.box.width)}" Height="${round(control.box.height)}"` : '';
+  const at = `${placeText(place)}${sized}`;
+  /** A value the screen was drawn with, shown in the designer only. */
+  const design = text === '' ? '' : ` d:Text="${text}"`;
+  const use = (type: string): string => { used.add(type); return type; };
   switch (kind) {
-    case 'heading': return `${indent}<TextBlock${name}${at} Text="${text}" FontSize="18" FontWeight="SemiBold" />`;
+    case 'heading': return `${indent}<${use('TextBlock')}${name}${at} Text="${text}" FontSize="18" FontWeight="SemiBold" />`;
     case 'text': case 'box': case 'mark':
-      return `${indent}<TextBlock${name}${at}${sized} Text="${text}" TextWrapping="Wrap" VerticalAlignment="Center"${kind === 'mark' ? ' Foreground="#B3261E"' : ''} />`;
-    case 'hint': return `${indent}<TextBlock${name}${at} Text="${text}" Foreground="#8B929C" TextWrapping="Wrap" />`;
-    case 'error': return `${indent}<TextBlock${name}${at} Text="${text}" Foreground="#B3261E" TextWrapping="Wrap" />`;
-    case 'link': return `${indent}<TextBlock${name}${at}><Hyperlink>${text}</Hyperlink></TextBlock>`;
-    case 'input': return `${indent}<TextBox${name}${at}${sized} />${text === '' ? '' : `<!-- ${text} -->`}`;
-    case 'textarea': return `${indent}<TextBox${name}${at}${sized} AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />`;
+      return `${indent}<${use('TextBlock')}${name}${at} Text="${text}"${kind === 'mark' ? ' Foreground="#B3261E"' : ''} />`;
+    case 'hint': return `${indent}<${use('TextBlock')}${name}${at} Text="${text}" Foreground="#8B929C" />`;
+    case 'error': return `${indent}<${use('TextBlock')}${name}${at} Text="${text}" Foreground="#B3261E" />`;
+    case 'link': return `${indent}<${use('TextBlock')}${name}${at}><Hyperlink>${text}</Hyperlink></TextBlock>`;
+    case 'input': return `${indent}<TextBox${name}${at}${design} />`;
+    case 'textarea': return `${indent}<TextBox${name}${at}${design} AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />`;
     case 'select':
-      return node.items.length === 0 ? `${indent}<ComboBox${name}${at}${sized} />`
-        : [`${indent}<ComboBox${name}${at}${sized}>`, ...node.items.map(item =>
+      return node.items.length === 0 ? `${indent}<ComboBox${name}${at}${design} />`
+        : [`${indent}<ComboBox${name}${at}>`, ...node.items.map(item =>
           `${inner}<ComboBoxItem Content="${escapeXml(item.text)}"${item.picked ? ' IsSelected="True"' : ''} />`), `${indent}</ComboBox>`].join('\n');
-    case 'number': return `${indent}<TextBox${name}${at}${sized} InputScope="Number" />`;
-    case 'slider': return `${indent}<Slider${name}${at}${sized} />`;
-    case 'check': return `${indent}<CheckBox${name}${at} Content="${text}"${control.variant === 'checked' ? ' IsChecked="True"' : ''} VerticalAlignment="Center" />`;
-    case 'radio': return `${indent}<RadioButton${name}${at} Content="${text}"${control.variant === 'checked' ? ' IsChecked="True"' : ''} VerticalAlignment="Center" />`;
-    case 'button': return `${indent}<Button${name}${at}${sized} Content="${text}"${control.variant === 'primary' ? ' IsDefault="True"' : ''} Padding="12,4" />`;
-    case 'datagrid': return `${indent}<DataGrid${name}${at}${sized} AutoGenerateColumns="True" IsReadOnly="True" />`;
+    case 'number': return `${indent}<TextBox${name}${at}${design} InputScope="Number" />`;
+    case 'slider': return `${indent}<Slider${name}${at} />`;
+    case 'check': return `${indent}<${use('CheckBox')}${name}${at} Content="${text}"${control.variant === 'checked' ? ' IsChecked="True"' : ''} />`;
+    case 'radio': return `${indent}<${use('RadioButton')}${name}${at} Content="${text}"${control.variant === 'checked' ? ' IsChecked="True"' : ''} />`;
+    case 'button': return `${indent}<${use('Button')}${name}${at} Content="${text}"${control.variant === 'primary' ? ' IsDefault="True"' : ''} />`;
+    case 'datagrid': return `${indent}<DataGrid${name}${at} AutoGenerateColumns="True" IsReadOnly="True" />`;
     case 'list':
-      return node.items.length === 0 ? `${indent}<ListBox${name}${at}${sized} />`
-        : [`${indent}<ListBox${name}${at}${sized}>`, ...node.items.map(item =>
+      return node.items.length === 0 ? `${indent}<ListBox${name}${at} />`
+        : [`${indent}<ListBox${name}${at}>`, ...node.items.map(item =>
           `${inner}<ListBoxItem Content="${escapeXml(item.text)}"${item.picked ? ' IsSelected="True"' : ''} />`), `${indent}</ListBox>`].join('\n');
-    case 'tree': return [`${indent}<TreeView${name}${at}${sized}>`, ...treeItems(node.items, inner), `${indent}</TreeView>`].join('\n');
+    case 'tree': return [`${indent}<TreeView${name}${at}>`, ...treeItems(node.items, inner), `${indent}</TreeView>`].join('\n');
     case 'menu':
-      return [`${indent}<Menu${name}${at}>`, ...node.items.filter(item => item.depth === 0).map(item =>
+      return [`${indent}<Menu${name}${placeText(place)}>`, ...node.items.filter(item => item.depth === 0).map(item =>
         `${inner}<MenuItem Header="${escapeXml(item.text)}" />`), `${indent}</Menu>`].join('\n');
-    case 'separator': return `${indent}<Separator${name}${at} />`;
-    case 'image': return `${indent}<Image${name}${at}${sized} Source="${escapeXml(control.picture ?? '')}" Stretch="Uniform" />`;
+    case 'separator': return `${indent}<Separator${name}${placeText(place)} />`;
+    case 'image': return `${indent}<Image${name}${at} Source="${escapeXml(control.picture ?? '')}" Stretch="Uniform" />`;
     case 'skip': return '';
     case 'panel': break;
   }
   const { layout, container } = control;
-  const pad = container ? container.pad : 8;
+  const pad = container ? container.pad : 0;
   const scrolled = container !== undefined && container.scroll !== 'none';
   // A panel drawn as nothing is only its layout: the layout panel is the
   // shape, named and placed as it was, with no frame around it.
   const bare = control.variant === 'bare' && !scrolled;
+  const framed = !bare && !scrolled;
   const lead = bare ? indent : scrolled ? `${inner}  ` : inner;
-  const own = bare ? `${name}${at}` : '';
-  /** The panel's own margin, unless where it is placed gives one already. */
-  const margin = (value: number): string => (bare && at.includes('Margin=') ? '' : value > 0 ? ` Margin="${value}"` : '');
+  /**
+   * Where the layout panel itself sits. Bare, it is the shape: its place, and
+   * its padding as space around it. In a frame, the frame's Padding holds that
+   * space; in a ScrollViewer, the layout keeps it, inside what scrolls.
+   */
+  const own: Place = bare ? { ...place, margin: plus(place.margin, all(pad)) }
+    : scrolled ? { attrs: [], margin: all(pad) } : NOWHERE;
+  const ownName = bare ? name : '';
   const body: string[] = [];
-  if (layout === 'canvas') {
-    body.push(`${lead}<Canvas${own}${control.box ? ` Width="${round(control.box.width)}" Height="${round(control.box.height)}"` : ''}>`);
+  const stacked = layout === 'down' || layout === 'right' ? paired(control.children) : [];
+  if ((layout === 'down' || layout === 'right') && stacked.length === 1) {
+    // A stack of one is not a stack: the one control takes its place.
+    const only = stacked[0]!;
+    const wide = layout === 'right' && only.box !== undefined && !['text', 'check', 'radio', 'mark', 'link'].includes(only.kind);
+    body.push(xamlOf(only, { attrs: [...own.attrs, ...(wide ? [`Width="${round(only.box!.width)}"`] : [])], margin: own.margin, canvas: bare ? place.canvas : undefined },
+      lead, used));
+  } else if (layout === 'canvas') {
+    body.push(`${lead}<Canvas${ownName}${placeText(own)}${control.box ? ` Width="${round(control.box.width)}" Height="${round(control.box.height)}"` : ''}>`);
     for (const child of control.children) {
-      body.push(xamlOf(child, child.box ? `Canvas.Left="${round(child.box.x)}" Canvas.Top="${round(child.box.y)}"` : '', `${lead}  `));
+      body.push(xamlOf(child, child.box
+        ? { attrs: [`Canvas.Left="${round(child.box.x)}"`, `Canvas.Top="${round(child.box.y)}"`], canvas: true } : NOWHERE, `${lead}  `, used));
     }
     body.push(`${lead}</Canvas>`);
   } else if (layout === 'grid') {
-    const rows = container!.cells.length;
-    body.push(`${lead}<Grid${own}${margin(pad)}>`, `${lead}  <Grid.ColumnDefinitions>`);
-    for (let n = 0; n < columnCount(container!); n++) body.push(`${lead}    <ColumnDefinition Width="${xamlTrack(container!.cols[n])}" />`);
+    // The gap between cells is a row or a column of its own, as wide as the
+    // gap: the cells then need no margins, and the edges get no space the
+    // drawing did not give them.
+    const across = container!.gap.x > 0 ? 2 : 1;
+    const down = container!.gap.y > 0 ? 2 : 1;
+    const columns = columnCount(container!);
+    body.push(`${lead}<Grid${ownName}${placeText(own)}>`, `${lead}  <Grid.ColumnDefinitions>`);
+    for (let n = 0; n < columns; n++) {
+      if (n > 0 && across === 2) body.push(`${lead}    <ColumnDefinition Width="${container!.gap.x}" />`);
+      body.push(`${lead}    <ColumnDefinition Width="${xamlTrack(container!.cols[n])}" />`);
+    }
     body.push(`${lead}  </Grid.ColumnDefinitions>`, `${lead}  <Grid.RowDefinitions>`);
-    for (let n = 0; n < rows; n++) body.push(`${lead}    <RowDefinition Height="Auto" />`);
+    for (let n = 0; n < container!.cells.length; n++) {
+      if (n > 0 && down === 2) body.push(`${lead}    <RowDefinition Height="${container!.gap.y}" />`);
+      body.push(`${lead}    <RowDefinition Height="Auto" />`);
+    }
     body.push(`${lead}  </Grid.RowDefinitions>`);
     for (const child of control.children) {
       const cell = cellOf(container!, child.node.id);
-      const where = [`Grid.Row="${cell.row}"`, `Grid.Column="${cell.column}"`,
-        ...(cell.rows > 1 ? [`Grid.RowSpan="${cell.rows}"`] : []), ...(cell.columns > 1 ? [`Grid.ColumnSpan="${cell.columns}"`] : []),
-        ...(container!.gap.x + container!.gap.y > 0 ? [`Margin="${container!.gap.x / 2},${container!.gap.y / 2}"`] : [])].join(' ');
-      body.push(xamlOf(child, where, `${lead}  `));
+      const where = [`Grid.Row="${cell.row * down}"`, `Grid.Column="${cell.column * across}"`,
+        ...(cell.rows > 1 ? [`Grid.RowSpan="${cell.rows * down - (down - 1)}"`] : []),
+        ...(cell.columns > 1 ? [`Grid.ColumnSpan="${cell.columns * across - (across - 1)}"`] : [])];
+      body.push(xamlOf(child, { attrs: where }, `${lead}  `, used));
     }
     body.push(`${lead}</Grid>`);
   } else if (layout === 'table') {
     // A table drawn on the screen: its heading row is the DataGrid's columns.
-    body.push(`${lead}<DataGrid${own} AutoGenerateColumns="False" IsReadOnly="True">`, `${lead}  <DataGrid.Columns>`);
+    body.push(`${lead}<DataGrid${ownName}${placeText(own)} AutoGenerateColumns="False" IsReadOnly="True">`, `${lead}  <DataGrid.Columns>`);
     const heads = container!.cells[0] ?? [];
     heads.forEach((cell, n) => {
       const header = shapeIn(control, cell)?.text || container!.names[n] || `Column${n + 1}`;
@@ -397,24 +478,26 @@ function xamlOf(control: Control, place: string, indent: string): string {
     });
     body.push(`${lead}  </DataGrid.Columns>`, `${lead}</DataGrid>`);
   } else if (layout === 'tabs') {
-    body.push(`${lead}<TabControl${own}>`);
+    body.push(`${lead}<TabControl${ownName}${placeText(own)}>`);
     for (const child of control.children) {
       body.push(`${lead}  <TabItem Header="${escapeXml(child.node.text || child.node.id)}">`);
-      body.push(xamlOf({ ...child, node: { ...child.node, text: '' } }, '', `${lead}    `));
+      body.push(xamlOf({ ...child, node: { ...child.node, text: '' } }, NOWHERE, `${lead}    `, used));
       body.push(`${lead}  </TabItem>`);
     }
     body.push(`${lead}</TabControl>`);
   } else {
-    body.push(`${lead}<StackPanel${own}${layout === 'right' ? ' Orientation="Horizontal"' : ''}${margin(pad)}>`);
+    body.push(`${lead}<StackPanel${ownName}${placeText(own)}${layout === 'right' ? ' Orientation="Horizontal"' : ''}>`);
     const gap = container!.gap.y;
-    const spaced = gap > 0 ? (layout === 'right' ? `Margin="0,0,${gap},0"` : `Margin="0,0,0,${gap}"`) : '';
-    for (const child of paired(control.children)) {
+    // The gap goes after each control but the last: what follows the stack
+    // is spaced by what holds the stack.
+    const after: Thickness | undefined = gap > 0 ? (layout === 'right' ? [0, 0, gap, 0] : [0, 0, 0, gap]) : undefined;
+    stacked.forEach((child, n) => {
       // Across a row, a field takes only the width it was drawn: a row of a
       // text box and a slider would otherwise give each nothing.
       const wide = layout === 'right' && child.box !== undefined && !['text', 'check', 'radio', 'mark', 'link'].includes(child.kind);
-      const where = wide ? `${spaced} Width="${round(child.box!.width)}"`.trim() : spaced;
-      body.push(xamlOf(child, where, `${lead}  `));
-    }
+      body.push(xamlOf(child, { attrs: wide ? [`Width="${round(child.box!.width)}"`] : [], margin: n < stacked.length - 1 ? after : undefined },
+        `${lead}  `, used));
+    });
     body.push(`${lead}</StackPanel>`);
   }
   if (bare) return body.join('\n');
@@ -422,11 +505,11 @@ function xamlOf(control: Control, place: string, indent: string): string {
     ? [`${inner}<ScrollViewer VerticalScrollBarVisibility="Auto"${container!.scroll === 'right' || container!.scroll === 'both' ? ' HorizontalScrollBarVisibility="Auto"' : ''}>`,
       ...body, `${inner}</ScrollViewer>`]
     : body;
+  const padding = framed && pad > 0 ? ` Padding="${pad}"` : '';
   if (node.text !== '' && layout !== 'tabs') {
-    return [`${indent}<GroupBox${name}${at}${sized} Header="${text}">`, ...content, `${indent}</GroupBox>`].join('\n');
+    return [`${indent}<GroupBox${name}${at} Header="${text}"${padding}>`, ...content, `${indent}</GroupBox>`].join('\n');
   }
-  return [`${indent}<Border${name}${at}${sized} BorderBrush="#D3D7DD" BorderThickness="1" CornerRadius="4" Padding="4">`,
-    ...content, `${indent}</Border>`].join('\n');
+  return [`${indent}<${use('Border')}${name}${at}${padding}>`, ...content, `${indent}</Border>`].join('\n');
 }
 
 /**
@@ -457,18 +540,32 @@ function shapeIn(control: Control, cell: string): Node | undefined {
 /** The screen as a WPF window in XAML: the controls in Grid, StackPanel and, where nothing arranged them, Canvas. */
 export function screenToXaml(file: DiagramFile, options: { title?: string; className?: string; locale?: Locale } = {}): string {
   const { roots, width, height } = controlsOf(file, options.locale ?? DEFAULT_LOCALE);
+  const used = new Set<string>();
   const content = roots.length === 1
-    ? xamlOf(roots[0]!, '', '  ')
+    ? xamlOf(roots[0]!, NOWHERE, '  ', used)
     : [`  <Canvas Width="${round(width)}" Height="${round(height)}">`,
-      ...roots.map(root => xamlOf(root, root.box ? `Canvas.Left="${round(root.box.x)}" Canvas.Top="${round(root.box.y)}"` : '', '    ')),
+      ...roots.map(root => xamlOf(root, root.box
+        ? { attrs: [`Canvas.Left="${round(root.box.x)}"`, `Canvas.Top="${round(root.box.y)}"`], canvas: true } : NOWHERE, '    ', used)),
       '  </Canvas>'].join('\n');
+  const styles = Object.entries(XAML_STYLES).filter(([type]) => used.has(type)).flatMap(([type, setters]) => [
+    `    <Style TargetType="${type}">`,
+    ...setters.map(setter => {
+      const [property, value] = setter.split('|');
+      return `      <Setter Property="${property}" Value="${value}" />`;
+    }),
+    '    </Style>',
+  ]);
+  const resources = styles.length === 0 ? '' : ['  <Window.Resources>', ...styles, '  </Window.Resources>', ''].join('\n');
   const name = options.className ?? 'App.MainWindow';
   return `<Window x:Class="${escapeXml(name)}"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
         Title="${escapeXml(options.title ?? '')}" Width="${round(width) + 40}" Height="${round(height) + 60}"
         SizeToContent="WidthAndHeight">
-${content}
+${resources}${content}
 </Window>
 `;
 }

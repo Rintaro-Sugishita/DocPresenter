@@ -18,6 +18,7 @@ import {
   type PlacedNote, type ReviewNote, type SheetView,
 } from '@docpresenter/editor';
 import type { Locale, MenuItem } from '@docpresenter/base';
+import { withContext } from '@docpresenter/base';
 import { inWorkspace } from '../paths.js';
 import { VSCODE_MESSAGES } from '../messages.js';
 import type { FromView } from '../protocol.js';
@@ -361,7 +362,7 @@ export function createReviewUi(options: ReviewUiOptions) {
     if (!at) return undefined;
     const file = at.path === undefined ? options.documentPath() : inWorkspace(options.documentPath(), at.path);
     return {
-      anchor: { file, start: at.start, end: at.end, quote: at.text },
+      anchor: withContext({ file, start: at.start, end: at.end, quote: at.text }, options.read(file) ?? ''),
       precision: 'text',
       marked: at.text,
     };

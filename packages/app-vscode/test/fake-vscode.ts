@@ -336,7 +336,8 @@ export const workspace = {
     }
     return true;
   },
-  getConfiguration: () => ({ get: (key: string) => configuration[key] }),
+  // `inspect` says what a setting is when no extension registered it: nothing.
+  getConfiguration: () => ({ get: (key: string) => configuration[key], inspect: () => undefined }),
   onDidChangeTextDocument: (listen: (event: { document: TextDocument }) => void) => {
     changed.push(listen);
     return { dispose: () => changed.splice(changed.indexOf(listen), 1) };

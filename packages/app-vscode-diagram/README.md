@@ -110,6 +110,9 @@ Right-click a `.dgm` → **"Open in DocPresenter Diagram"**, or press **Ctrl+K V
   dragged or resized.
 - With the item table shown, drag the bar between it and the canvas to share the room. The bar over the drawing stays
   put as it scrolls.
+- **Light / dark**: the **◐ Auto** button at the canvas's top right switches Auto (as VS Code's colour theme) → Light → Dark.
+  With DocPresenter installed it is kept in its setting `docpresenter.colorScheme`, so drawings and documents match.
+  It is the screen only: exported SVGs and the like are not affected.
 
 ## Writing a `.dgm` as text
 

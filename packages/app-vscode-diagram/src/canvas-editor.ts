@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import { itemTableName } from '@docpresenter/diagram';
 import { itemTableOf, librariesUsed, readText } from './dgm-language.js';
 import { hostLocale } from './l10n.js';
-import type { FromCanvas, ToCanvas } from './protocol.js';
+import type { ColorScheme, FromCanvas, ToCanvas } from './protocol.js';
 import { parseDiagram, withParts } from '@docpresenter/diagram';
 import { readSettings, SETTINGS_FILE } from '@docpresenter/markdown';
 import { pictureData } from './export-svg.js';
@@ -19,8 +19,37 @@ import { registerIcon, registerIconFolder } from './register-icon.js';
 
 export const CANVAS_VIEW = 'docpresenterDiagram.canvas';
 
+/** Where light or dark is kept when DocPresenter itself is not there to keep it. */
+const SCHEME_KEY = 'colorScheme';
+
+/** Every canvas open, told when the author switches light or dark on any of them. */
+const schemeListeners = new Set<(scheme: ColorScheme) => void>();
+
 export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  constructor(private readonly extensionUri: vscode.Uri, private readonly state: vscode.Memento) {}
+
+  /**
+   * Light or dark, as the author last chose. With DocPresenter installed it is
+   * its setting (`docpresenter.colorScheme`), so a drawing and the documents
+   * it is in look the same; alone, the diagram extension keeps it itself.
+   */
+  private colorScheme(): ColorScheme {
+    const written = sharedScheme()
+      ? vscode.workspace.getConfiguration('docpresenter').get<string>('colorScheme')
+      : this.state.get<string>(SCHEME_KEY);
+    return written === 'light' || written === 'dark' ? written : 'auto';
+  }
+
+  private async keepScheme(scheme: ColorScheme): Promise<void> {
+    if (sharedScheme()) {
+      // The settings change tells every canvas and document.
+      await vscode.workspace.getConfiguration('docpresenter')
+        .update('colorScheme', scheme === 'auto' ? undefined : scheme, vscode.ConfigurationTarget.Global);
+      return;
+    }
+    await this.state.update(SCHEME_KEY, scheme === 'auto' ? undefined : scheme);
+    for (const listener of schemeListeners) listener(scheme);
+  }
 
   async resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): Promise<void> {
     const media = vscode.Uri.joinPath(this.extensionUri, 'media');
@@ -53,6 +82,7 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
         // DocPresenter's own setting, when it is there: a label is typed as a
         // paragraph is, and the same Enter is done with it.
         commitKey: readCommitKey(vscode.workspace.getConfiguration('docpresenter').get('commitKey')),
+        colorScheme: this.colorScheme(),
         ...(theme === undefined ? {} : { theme }), ...(settings === undefined ? {} : { settings }),
       });
     };
@@ -117,6 +147,9 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
           await vscode.window.showTextDocument(vscode.Uri.joinPath(document.uri, '..', ...message.path.split('/')),
             { viewColumn: vscode.ViewColumn.Beside, preview: false });
           return;
+        case 'color-scheme':
+          await this.keepScheme(message.scheme);
+          return;
         case 'error':
           void vscode.window.showErrorMessage(`DocPresenter Diagram: ${message.message}`);
           return;
@@ -170,9 +203,17 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
     // Which Enter is done with a label, changed in the settings, applies at once.
     const configured = vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration('docpresenter.commitKey')) void send('update');
+      if (event.affectsConfiguration('docpresenter.colorScheme')) post({ kind: 'color-scheme', scheme: this.colorScheme() });
     });
-    panel.onDidDispose(() => { changed.dispose(); moved.dispose(); configured.dispose(); });
+    const schemed = (scheme: ColorScheme): void => post({ kind: 'color-scheme', scheme });
+    schemeListeners.add(schemed);
+    panel.onDidDispose(() => { changed.dispose(); moved.dispose(); configured.dispose(); schemeListeners.delete(schemed); });
   }
+}
+
+/** Whether DocPresenter is there and keeps light or dark in its setting. */
+function sharedScheme(): boolean {
+  return vscode.workspace.getConfiguration('docpresenter').inspect('colorScheme')?.defaultValue !== undefined;
 }
 
 /**
@@ -188,6 +229,6 @@ function canvasPage(webview: vscode.Webview, media: vscode.Uri): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <link rel="stylesheet" href="${theme}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-</head><body><div id="status" role="status"></div><div id="canvas"></div>
+</head><body><div id="top"><div id="status" role="status"></div><button type="button" class="dp-scheme"></button></div><div id="canvas"></div>
 <script nonce="${nonce}" src="${script}"></script></body></html>`;
 }

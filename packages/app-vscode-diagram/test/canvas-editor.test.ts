@@ -11,7 +11,17 @@ import { documentAt, give, held, Uri, window, workspace } from './fake-vscode.js
 const DGM = ['use "../shared/parts.dgm"', 'free {', '  ok   button:"送信"', '  会員 [会員]', '}', ''].join('\n');
 const PARTS = 'parts {\n  button ( ) { fill: #2f6fb5 } 120x40\n}\n';
 
-async function open() {
+/** VS Code's store for what an extension keeps for itself (`globalState`). */
+function memento() {
+  const kept = new Map<string, unknown>();
+  return {
+    get: (key: string) => kept.get(key),
+    update: (key: string, value: unknown) => { if (value === undefined) kept.delete(key); else kept.set(key, value); return Promise.resolve(); },
+    keys: () => [...kept.keys()],
+  };
+}
+
+async function open(state = memento()) {
   give({ 'docs/login.dgm': DGM, 'shared/parts.dgm': PARTS });
   const sent: ToCanvas[] = [];
   const revealed: unknown[] = [];
@@ -30,7 +40,7 @@ async function open() {
     reveal: (...how: unknown[]) => { revealed.push(how); },
   };
   const document = await documentAt('docs/login.dgm');
-  await new CanvasEditorProvider(Uri.file('/ext')).resolveCustomTextEditor(document as never, panel as never);
+  await new CanvasEditorProvider(Uri.file('/ext'), state as never).resolveCustomTextEditor(document as never, panel as never);
   return { sent, revealed, document, html: () => panel.webview.html, say: async (message: FromCanvas) => { await receive?.(message); } };
 }
 
@@ -40,8 +50,25 @@ describe('キャンバス', () => {
     expect(view.html()).toContain('canvas.js');
     await view.say({ kind: 'ready' });
     expect(view.sent).toEqual([{
-      kind: 'open', source: DGM, libraries: { '../shared/parts.dgm': PARTS }, itemTable: 'login-items.table', locale: 'ja', pictures: {}, commitKey: 'ctrl-enter',
+      kind: 'open', source: DGM, libraries: { '../shared/parts.dgm': PARTS }, itemTable: 'login-items.table', locale: 'ja', pictures: {}, commitKey: 'ctrl-enter', colorScheme: 'auto',
     }]);
+  });
+
+  it('ライト／ダークを切り替えると覚えておき、開いているほかのキャンバスにも伝わる', async () => {
+    // DocPresenter が無い（docpresenter.colorScheme が登録されていない）ので、図の拡張が自分で覚える。
+    const state = memento();
+    const one = await open(state);
+    const other = await open(state);
+    await one.say({ kind: 'color-scheme', scheme: 'dark' });
+    expect(state.get('colorScheme')).toBe('dark');
+    expect(other.sent.at(-1)).toEqual({ kind: 'color-scheme', scheme: 'dark' });
+    // 次に開いたキャンバスも、その明るさで始まる。
+    const later = await open(state);
+    await later.say({ kind: 'ready' });
+    expect((later.sent.at(-1) as { colorScheme?: string }).colorScheme).toBe('dark');
+    // 自動に戻すと、覚えていたものは消える。
+    await one.say({ kind: 'color-scheme', scheme: 'auto' });
+    expect(state.get('colorScheme')).toBeUndefined();
   });
 
   it('項目一覧を作ると、画面の横に表ができ、在るものは書き換えない', async () => {
@@ -102,7 +129,7 @@ describe('キャンバス', () => {
       onDidDispose: () => ({ dispose: () => undefined }),
     };
     void view;
-    await new CanvasEditorProvider(Uri.file('/ext')).resolveCustomTextEditor(drawing as never, panel as never);
+    await new CanvasEditorProvider(Uri.file('/ext'), memento() as never).resolveCustomTextEditor(drawing as never, panel as never);
     await receive?.({ kind: 'ready' });
     const table = await documentAt('docs/login-items.table');
     const edit = new (await import('./fake-vscode.js')).WorkspaceEdit();

@@ -2,7 +2,7 @@
   "name": "docpresenter",
   "displayName": "DocPresenter",
   "description": "%extension.description%",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "publisher": "rintaro-sugishita",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
@@ -192,6 +192,11 @@
           "type": "boolean",
           "default": true,
           "description": "%config.exportDiagramNotes.description%"
+        },
+        "docpresenter.htmlFullWidth": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.htmlFullWidth.description%"
         }
       }
     }

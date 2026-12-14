@@ -15,9 +15,6 @@
 # --oidc`); no token is stored. The publisher `rintaro-sugishita` on the
 # Marketplace's publisher management page must name this repository and this
 # workflow file (vscode.yml) as a trusted publisher.
-#
-# The .vsix files are kept as the run's artifact too, so a build can be installed
-# by hand ("Install from VSIX...") without going through the Marketplace.
 name: Publish the VS Code extensions
 
 on:
@@ -88,12 +85,6 @@ jobs:
               -o "../../out/vsix/$name-${{ steps.ver.outputs.version }}.vsix")
             rm "packages/$dir/LICENSE.md"
           done
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: vsix-${{ steps.ver.outputs.version }}
-          path: out/vsix/*.vsix
-          retention-days: 14
 
       # The diagram extension first: the document one names it in its pack.
       # --skip-duplicate lets a failed run be run again after one went up.
