@@ -74,7 +74,7 @@ describe('PDF の注釈を指摘にする', () => {
     expect(review.commit).toBe('abc1234');
     const [one] = resolveAnnotations(review);
     expect(one!.precision).toBe('text');
-    expect(one!.anchor).toEqual({ file: 'docs/a.md', ...spanOf(DOC, 'five failures'), quote: 'five failures' });
+    expect(one!.anchor).toMatchObject({ file: 'docs/a.md', ...spanOf(DOC, 'five failures'), quote: 'five failures' });
     expect(one!.annotation.body).toBe('Make it ten');
     expect(one!.annotation.author).toBe('Customer');
   });
@@ -83,7 +83,7 @@ describe('PDF の注釈を指摘にする', () => {
     const bytes = await annotated(() => [highlight(70, 70 + 8 * 5.5, 180)]);
     const [one] = resolveAnnotations(await readReviewPdf(bytes));
     expect(one!.precision).toBe('text');
-    expect(one!.anchor).toEqual({ file: 'docs/a/flow.dgm', ...spanOf(DGM, 'Auth API'), quote: 'Auth API' });
+    expect(one!.anchor).toMatchObject({ file: 'docs/a/flow.dgm', ...spanOf(DGM, 'Auth API'), quote: 'Auth API' });
   });
 
   it('付箋や囲みは、その段落や図の全体を指す', async () => {
@@ -96,7 +96,7 @@ describe('PDF の注釈を指摘にする', () => {
     expect(note!.anchor?.start).toBe(prose.start);
     expect(note!.anchor?.quote).toContain('Unlock is manual only.');
     expect(box!.precision).toBe('block');
-    expect(box!.anchor).toEqual({ file: 'docs/a.md', ...figure, quote: '@import "a/flow.dgm" {#fig-flow}' });
+    expect(box!.anchor).toMatchObject({ file: 'docs/a.md', ...figure, quote: '@import "a/flow.dgm" {#fig-flow}' });
   });
 
   it('何も無いところの注釈も捨てない', async () => {

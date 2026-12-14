@@ -60,11 +60,12 @@ export async function gitState(folder: string): Promise<{ commit?: string; clean
   return status === undefined ? { commit } : { commit, clean: status.trim() === '' };
 }
 
-/** What git prints, or undefined when it fails or is not there. */
-export function git(folder: string, args: readonly string[]): Promise<string | undefined> {
+/** What git prints, or undefined when it fails or is not there. `input` is given it on its standard input. */
+export function git(folder: string, args: readonly string[], input?: string): Promise<string | undefined> {
   return new Promise(done => {
-    execFile('git', [...args], { cwd: folder, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+    const child = execFile('git', [...args], { cwd: folder, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
       (error, out) => done(error ? undefined : out));
+    if (input !== undefined) child.stdin?.end(input, 'utf8');
   });
 }
 

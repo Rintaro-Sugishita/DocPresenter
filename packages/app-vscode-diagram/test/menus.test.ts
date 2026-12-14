@@ -63,8 +63,15 @@ describe('右クリックメニューの並び', () => {
       'docpresenterDiagram.exportSvg',
       'docpresenterDiagram.toMermaid',
       'docpresenterDiagram.exportHtml',
-      'docpresenterDiagram.exportXaml',
       'docpresenterDiagram.format',
     ]);
+  });
+
+  it('XAML の書き出しは右クリックには出さない（コマンドとしては残す）', () => {
+    // 使う人が限られ、使う回数も少ない。メニューを長くするほどの用ではない。
+    const explorer = manifest.contributes.menus['explorer/context']!;
+    expect(explorer.map(item => item.command)).not.toContain('docpresenterDiagram.exportXaml');
+    const palette = manifest.contributes.menus['commandPalette']!;
+    expect(palette.map(item => item.command)).toContain('docpresenterDiagram.exportXaml');
   });
 });

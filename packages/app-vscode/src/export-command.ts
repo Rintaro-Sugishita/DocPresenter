@@ -75,6 +75,8 @@ export interface ExportNotes {
   readonly reviewNotes: boolean;
   /** The callouts of the drawings (`note:` in a style). */
   readonly diagramNotes: boolean;
+  /** Whether a page written as HTML is as wide as the browser window, or as the paper. */
+  readonly htmlWidth: 'window' | 'paper';
 }
 
 /** What the settings say goes into an export: what is ticked when it is asked. */
@@ -83,6 +85,7 @@ export function notesFromSettings(): ExportNotes {
   return {
     reviewNotes: settings.get<boolean>('pdfReviewNotes') !== false,
     diagramNotes: settings.get<boolean>('exportDiagramNotes') !== false,
+    htmlWidth: settings.get<boolean>('htmlFullWidth') === false ? 'paper' : 'window',
   };
 }
 
@@ -92,13 +95,17 @@ export function notesFromSettings(): ExportNotes {
  */
 export async function pickNotes(formats: readonly ExportFormat[]): Promise<ExportNotes | undefined> {
   const now = notesFromSettings();
-  type Item = vscode.QuickPickItem & { key: keyof ExportNotes };
+  type Item = vscode.QuickPickItem & { key: 'diagramNotes' | 'reviewNotes' | 'htmlFullWidth' };
   const items: Item[] = [
     {
       key: 'diagramNotes', picked: now.diagramNotes,
       label: t('vscode.notes.diagram'), description: 'docpresenter.exportDiagramNotes',
     },
   ];
+  if (formats.includes('html')) items.push({
+    key: 'htmlFullWidth', picked: now.htmlWidth === 'window',
+    label: t('vscode.notes.htmlFullWidth'), description: 'docpresenter.htmlFullWidth',
+  });
   if (formats.includes('pdf')) items.push({
     key: 'reviewNotes', picked: now.reviewNotes,
     label: t('vscode.notes.review'), description: 'docpresenter.pdfReviewNotes',
@@ -114,6 +121,7 @@ export async function pickNotes(formats: readonly ExportFormat[]): Promise<Expor
     diagramNotes: on.has('diagramNotes'),
     // Not asked unless a PDF is written; a PDF is the only file it goes into.
     reviewNotes: formats.includes('pdf') ? on.has('reviewNotes') : now.reviewNotes,
+    htmlWidth: formats.includes('html') ? (on.has('htmlFullWidth') ? 'window' : 'paper') : now.htmlWidth,
   };
 }
 

@@ -180,8 +180,8 @@ Marketplace の版は **major.minor.patch だけ**で、`-rc.1` のような後�
 
 - プレリリースを選んだ人には、**正式版とプレリリースのうち番号の大きいほう**が入る。
   なので確かめ終えたら、次の偶数（`0.3.x` を試したなら `0.4.0`）で正式版を出す。
-- 自分（会社の機械）で試すだけなら、Marketplace を通さずに、CI の実行結果に残る `.vsix`（成果物、14 日保持）を
-  「Install from VSIX...」で入れてもよい。
+- 自分（会社の機械）で試すだけなら、Marketplace を通さずに、手元で `tools\package-vscode.bat` で作った `.vsix` を
+  「Install from VSIX...」で入れてもよい（CI は `.vsix` を成果物として残さない）。
 
 ### 9.2 手順
 

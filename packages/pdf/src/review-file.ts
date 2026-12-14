@@ -95,12 +95,7 @@ function entry(id: number, one: ResolvedAnnotation, replies: readonly ResolvedAn
   // were not committed is not that commit, and saying so is the honest answer.
   if (round.clean === false) lines.push('      uncommitted: true');
   if (anchor) {
-    lines.push(
-      `      file:   ${anchor.file}`,
-      `      start:  ${anchor.start}`,
-      `      end:    ${anchor.end}`,
-      `      quote:  ${q(anchor.quote)}`,
-    );
+    lines.push(...anchorLines(anchor));
   } else {
     // Nothing on the page under it was printed from a file. Kept, and said to
     // be orphaned, so a build can warn about it rather than it being lost.
@@ -133,6 +128,18 @@ function entry(id: number, one: ResolvedAnnotation, replies: readonly ResolvedAn
   return `${lines.join('\n')}\n`;
 }
 
+/** Where an anchor points: the file, the range, what it held, and the words either side. */
+function anchorLines(anchor: Anchor): string[] {
+  return [
+    `      file:   ${anchor.file}`,
+    `      start:  ${anchor.start}`,
+    `      end:    ${anchor.end}`,
+    `      quote:  ${q(anchor.quote)}`,
+    ...(anchor.prefix ? [`      prefix: ${q(anchor.prefix)}`] : []),
+    ...(anchor.suffix ? [`      suffix: ${q(anchor.suffix)}`] : []),
+  ];
+}
+
 /** A double-quoted YAML scalar. JSON's escapes are YAML's, so JSON writes it. */
 function q(text: string): string {
   return JSON.stringify(text);
@@ -159,6 +166,8 @@ export interface ScreenComment {
   readonly commit?: string | undefined;
   /** True when the anchored file differs from the commit: the range is in the working copy. */
   readonly uncommitted?: boolean | undefined;
+  /** With `uncommitted`: the git object the file was kept in as it was measured. */
+  readonly snapshot?: string | undefined;
   /** `comment` for the author's own note, which no PDF carries; absent for a review finding. */
   readonly type?: 'comment' | undefined;
 }
@@ -179,11 +188,9 @@ export function appendScreenComment(
   const lines = [`  - id: ${id}`, '    anchor:'];
   if (comment.commit) lines.push(`      commit: ${comment.commit}`);
   if (comment.uncommitted) lines.push('      uncommitted: true');
+  if (comment.uncommitted && comment.snapshot) lines.push(`      snapshot: ${comment.snapshot}`);
   lines.push(
-    `      file:   ${anchor.file}`,
-    `      start:  ${anchor.start}`,
-    `      end:    ${anchor.end}`,
-    `      quote:  ${q(anchor.quote)}`,
+    ...anchorLines(anchor),
     '    context:', `      document: ${comment.document}`,
     ...(comment.number ? [`      number:   ${q(comment.number)}`] : []),
     `    body:   ${q(comment.body)}`,

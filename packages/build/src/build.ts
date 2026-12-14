@@ -86,6 +86,12 @@ export interface BuildOptions {
    * written — the page, the PDF, the slides. On unless turned off.
    */
   readonly diagramNotes?: boolean;
+  /**
+   * How wide a page written as HTML is on screen: the browser window's width
+   * (`window`, unless said otherwise), or the column of the theme's paper
+   * (`paper`). Printing it, and every other format, is the paper's either way.
+   */
+  readonly htmlWidth?: 'window' | 'paper';
   readonly builtAt?: string;
   /**
    * Another version to mark changes against: a folder, a commit, whatever the
@@ -448,7 +454,9 @@ export function reviewNotesOf(workspace: Workspace, document: string, number?: s
       if (!file || comment.start === undefined || comment.end === undefined || comment.quote === undefined) continue;
       const current = read.read(file);
       if (current === undefined) continue;
-      const at = locateAnchor({ start: comment.start, end: comment.end, quote: comment.quote }, current);
+      const at = locateAnchor({
+        start: comment.start, end: comment.end, quote: comment.quote, prefix: comment.prefix, suffix: comment.suffix,
+      }, current);
       if (at.state === 'lost') continue;
       const key = `dp-review:${round}#${comment.id}`;
       notes.push({
@@ -519,6 +527,7 @@ function html(input: WriteInput): Artifact {
     ...(options.builtAt === undefined ? {} : { builtAt: options.builtAt }),
     ...(options.mermaidScript === undefined ? {} : { mermaidScript: options.mermaidScript }),
     ...(options.diagramNotes === false ? { diagramNotes: false } : {}),
+    ...(options.htmlWidth === 'paper' ? {} : { fullWidth: true }),
   });
   // P6: a drawing that will show as its source is said out loud.
   if (options.mermaidScript === undefined && hasMermaid(text)) {

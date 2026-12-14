@@ -16,8 +16,17 @@ export interface StoredComment {
   readonly start?: number | undefined;
   readonly end?: number | undefined;
   readonly quote?: string | undefined;
+  /** The words just before and after the range, to tell copies of the quote apart. */
+  readonly prefix?: string | undefined;
+  readonly suffix?: string | undefined;
   readonly commit?: string | undefined;
   readonly uncommitted?: boolean | undefined;
+  /**
+   * For an anchor measured on changes never committed: the git object the
+   * file was kept in as it was then (`git hash-object -w`), so the comment can
+   * be followed through the edits since as one on a commit is.
+   */
+  readonly snapshot?: string | undefined;
   /** The document the reviewer was reading (§3.5): comments show only there. */
   readonly document?: string | undefined;
   /** Its number: the comment follows the document even when its file is moved. */
@@ -76,8 +85,11 @@ export function parseReviewFile(text: string, round: string): StoredComment[] {
       start: num(anchor['start']),
       end: num(anchor['end']),
       quote: str(anchor['quote']),
+      prefix: str(anchor['prefix']),
+      suffix: str(anchor['suffix']),
       commit: str(anchor['commit']),
       uncommitted: anchor['uncommitted'] === true,
+      snapshot: str(anchor['snapshot']),
       document: str(context['document']),
       number: str(context['number']),
       body: str(entry['body']) ?? '',

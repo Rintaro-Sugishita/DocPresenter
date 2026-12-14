@@ -41,6 +41,7 @@
   "config.tables.raw.description": "表をプログラム向けに書き出すとき、セルの文字を記法を除かずに書かれたままで出す（数値の判定は変わらない）。CLI の --raw と同じ。（書き出すたびに選べる。これは最初に印が付いているかどうか）",
   "config.tables.bom.description": "表を CSV・TSV に書き出すとき、先頭に UTF-8 の BOM を付ける。付けないと Excel で日本語が化ける。オフは CLI の --no-bom と同じ。（書き出すたびに選べる。これは最初に印が付いているかどうか）",
   "config.tables.bundle.description": "表を JSON に書き出すとき、すべての表を 1 つのファイル（tables.json）にまとめる。CSV・TSV・xlsx は 1 表 1 ファイルのまま。CLI の --bundle と同じ。（書き出すたびに選べる。これは最初に印が付いているかどうか）",
+  "config.htmlFullWidth.description": "HTML に書き出したページを、ブラウザの幅いっぱいに広げて表示する。外すと、テーマの用紙の幅（本文の段の幅）で表示する。印刷するときは、どちらでも用紙どおり。（書き出すたびに選べる。これは最初に印が付いているかどうか）",
   "config.exportDiagramNotes.description": "HTML・PDF・PowerPoint に書き出すとき、図の注釈（style の note:）の吹き出しを入れる。外すと、注釈の無い図として書き出す。（書き出すたびに選べる。これは最初に印が付いているかどうか）",
   "config.pdfReviewNotes.description": "PDF に、この文書への指摘と回答を注釈として入れる。顧客は PDF で回答を読み、その注釈に返信できる。納品用には外す。（書き出すたびに選べる。これは最初に印が付いているかどうか）",
   "command.markdown.bold.title": "Markdown: 太字",

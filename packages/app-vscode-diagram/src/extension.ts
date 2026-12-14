@@ -30,7 +30,7 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   context.subscriptions.push(
-    vscode.window.registerCustomEditorProvider(CANVAS_VIEW, new CanvasEditorProvider(context.extensionUri), {
+    vscode.window.registerCustomEditorProvider(CANVAS_VIEW, new CanvasEditorProvider(context.extensionUri, context.globalState), {
       webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: true,
     }),
     vscode.commands.registerCommand('docpresenterDiagram.open', (uri?: vscode.Uri) => open(uri, false)),

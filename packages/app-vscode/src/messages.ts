@@ -131,6 +131,7 @@ export const VSCODE_MESSAGES = defineMessages({
   'vscode.notes.placeHolder': '入れるものに印を付けて Enter（初期値は設定で変えられます）',
   'vscode.notes.diagram': '図の注釈（吹き出し）',
   'vscode.notes.review': '指摘と回答を PDF の注釈として入れる（納品用には外す）',
+  'vscode.notes.htmlFullWidth': 'HTML をブラウザの幅いっぱいに広げる（外すと用紙の幅。印刷は常に用紙どおり）',
 
   // --- setting a folder up ---------------------------------------------------------
   'vscode.init.step': 'DocPresenter: 作業場を初期化する（{step}/3）',
@@ -417,6 +418,7 @@ export const VSCODE_MESSAGES = defineMessages({
   'vscode.notes.placeHolder': 'Tick what goes in and press Enter (the settings say what is ticked to begin with)',
   'vscode.notes.diagram': 'The drawings\' callouts',
   'vscode.notes.review': 'Review comments and answers, as PDF annotations (untick for delivery)',
+  'vscode.notes.htmlFullWidth': 'HTML as wide as the browser window (unticked, as wide as the paper; printing is always the paper\'s)',
 
   'vscode.init.step': 'DocPresenter: Set Up This Folder ({step}/3)',
   'vscode.init.title': 'Title of the first document',

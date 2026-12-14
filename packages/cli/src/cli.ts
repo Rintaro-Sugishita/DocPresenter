@@ -45,7 +45,7 @@ export const DOCUMENT_FORMATS = ['html', 'pdf', 'pptx'] as const;
 const isDocument = (path: string): boolean => /\.md$/i.test(path);
 
 export const DOC_SPEC: ArgSpec = {
-  flags: [...COMMON_FLAGS, 'flat', 'strict', 'write', 'check', 'no-review-notes', 'no-diagram-notes', 'raw', 'bundle', 'force', 'no-prune', 'no-bom'],
+  flags: [...COMMON_FLAGS, 'flat', 'strict', 'write', 'check', 'no-review-notes', 'no-diagram-notes', 'paper-width', 'raw', 'bundle', 'force', 'no-prune', 'no-bom'],
   options: [
     ...COMMON_OPTIONS, 'to', 'out', 'scale', 'background', 'chromium', 'font',
     'diff-from', 'show-removed', 'into', 'title', 'name', 'number', 'series', 'kind', 'range', 'template',
@@ -384,6 +384,7 @@ async function exportDocuments(
     ...(git.clean === undefined ? {} : { clean: git.clean }),
     reviewNotes: !args.flags.has('no-review-notes'),
     diagramNotes: !args.flags.has('no-diagram-notes'),
+    htmlWidth: args.flags.has('paper-width') ? 'paper' : 'window',
     builtAt: new Date().toISOString(),
   };
 

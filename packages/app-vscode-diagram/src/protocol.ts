@@ -2,6 +2,9 @@
 // halves, and imports nothing: the screen must not carry VS Code, nor the host
 // the screen.
 
+/** The screen light or dark whatever VS Code's colour theme is, or as it is (`auto`). */
+export type ColorScheme = 'auto' | 'light' | 'dark';
+
 /** Host → canvas. */
 export type ToCanvas =
   | {
@@ -24,7 +27,11 @@ export type ToCanvas =
     readonly settings?: unknown;
     /** Which Enter is done with a label being typed (DocPresenter's `commitKey`). */
     readonly commitKey?: 'ctrl-enter' | 'enter' | 'shift-enter' | 'alt-enter';
+    /** Light or dark, or as VS Code's colour theme is. */
+    readonly colorScheme?: ColorScheme;
   }
+  /** Light or dark changed: on another canvas, in a document, or in the settings. */
+  | { readonly kind: 'color-scheme'; readonly scheme: ColorScheme }
   /** The picture the author chose for a `pick-picture`, as the drawing writes its path; none when they did not. */
   | { readonly kind: 'picked'; readonly id: number; readonly path?: string; readonly url?: string }
   /** The name a `register-icon` gave a picture; none when the author gave up. */
@@ -56,4 +63,6 @@ export type FromCanvas =
   | { readonly kind: 'source' }
   /** Open a file the drawing names (its item table) as text, beside the canvas. */
   | { readonly kind: 'open-file'; readonly path: string }
+  /** The author switched the screen light or dark (or back to VS Code's), for every canvas. */
+  | { readonly kind: 'color-scheme'; readonly scheme: ColorScheme }
   | { readonly kind: 'error'; readonly message: string };

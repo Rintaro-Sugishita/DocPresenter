@@ -10,7 +10,7 @@
 // - where a comment made on an earlier version is now (`locateAnchor`, §3.2):
 //   the file has been edited since, and the comment has to follow its words.
 
-import { byteLength, sliceBytes } from './bytes.js';
+import { byteLength, sliceBytes, unitsBefore } from './bytes.js';
 
 export interface Anchor {
   /** The file, as a workspace path. */
@@ -20,6 +20,44 @@ export interface Anchor {
   readonly end: number;
   /** What the range held when the comment was made. */
   readonly quote: string;
+  /**
+   * The words just before and just after the range, as they were. When the
+   * quote is found more than once — a short word, a term the document uses
+   * throughout — they tell the copies apart, as the reader's eye does.
+   */
+  readonly prefix?: string | undefined;
+  readonly suffix?: string | undefined;
+}
+
+/** How many characters of the text either side an anchor keeps. */
+export const CONTEXT_CHARACTERS = 32;
+
+/** The anchor with the words either side of it in `source`, the file it was measured on. */
+export function withContext(anchor: Anchor, source: string): Anchor {
+  const from = unitsBefore(source, anchor.start);
+  const to = unitsBefore(source, anchor.end);
+  const prefix = [...source.slice(Math.max(0, from - CONTEXT_CHARACTERS * 2), from)].slice(-CONTEXT_CHARACTERS).join('');
+  const suffix = [...source.slice(to, to + CONTEXT_CHARACTERS * 2)].slice(0, CONTEXT_CHARACTERS).join('');
+  return { ...anchor, ...(prefix === '' ? {} : { prefix }), ...(suffix === '' ? {} : { suffix }) };
+}
+
+/**
+ * How well the words round a place in `current` agree with an anchor's: the
+ * characters that match, reading out from the place, before and after.
+ */
+function contextScore(current: string, start: number, end: number, prefix: string, suffix: string): number {
+  const from = unitsBefore(current, start);
+  const to = unitsBefore(current, end);
+  const before = [...current.slice(Math.max(0, from - prefix.length * 2), from)];
+  const wanted = [...prefix];
+  let score = 0;
+  while (score < wanted.length && score < before.length
+    && wanted[wanted.length - 1 - score] === before[before.length - 1 - score]) score += 1;
+  const after = [...current.slice(to, to + suffix.length * 2)];
+  const next = [...suffix];
+  let ahead = 0;
+  while (ahead < next.length && ahead < after.length && next[ahead] === after[ahead]) ahead += 1;
+  return score + ahead;
 }
 
 /** How closely an anchor was taken: the marked words, the block they are in, or nowhere. */
@@ -93,6 +131,16 @@ export function narrowAnchor(
   marked: string | undefined,
   read: (path: string) => string | undefined,
 ): { anchor: Anchor; precision: Precision } {
+  const found = narrowed(block, marked, read);
+  // The words either side go with it, from the file it was measured in.
+  return { ...found, anchor: withContext(found.anchor, read(found.anchor.file) ?? '') };
+}
+
+function narrowed(
+  block: { readonly file: string; readonly start: number; readonly end: number },
+  marked: string | undefined,
+  read: (path: string) => string | undefined,
+): { anchor: Anchor; precision: Precision } {
   const source = read(block.file) ?? '';
   const whole: Anchor = {
     file: block.file, start: block.start, end: block.end, quote: sliceBytes(source, block.start, block.end),
@@ -124,7 +172,7 @@ export function narrowAnchor(
 export type AnchorState = 'same' | 'moved' | 'changed' | 'lost';
 
 export function locateAnchor(
-  anchor: Pick<Anchor, 'start' | 'end' | 'quote'>, current: string,
+  anchor: Pick<Anchor, 'start' | 'end' | 'quote' | 'prefix' | 'suffix'>, current: string,
   /** The file at the commit the comment was made on, when it can be had. */
   before?: string,
 ): { start: number; end: number; state: AnchorState } {
@@ -137,18 +185,32 @@ export function locateAnchor(
       return { ...mapped, state: mapped.start === anchor.start ? 'same' : 'moved' };
     }
   }
-  if (sliceBytes(current, anchor.start, anchor.end) === anchor.quote) {
+  const prefix = anchor.prefix ?? '';
+  const suffix = anchor.suffix ?? '';
+  const context = prefix !== '' || suffix !== '';
+  // Without the words round it, the range itself is the best guess. With
+  // them, the same words where the range was may be another copy: a range
+  // measured on changes never committed is off by whatever was edited since.
+  if (!context && sliceBytes(current, anchor.start, anchor.end) === anchor.quote) {
     return { start: anchor.start, end: anchor.end, state: 'same' };
   }
-  const nearest = (found: readonly { start: number; end: number }[]) =>
-    found.reduce((best, one) => Math.abs(one.start - anchor.start) < Math.abs(best.start - anchor.start) ? one : best);
+  const distance = (one: { start: number }): number => Math.abs(one.start - anchor.start);
+  /** Of the places found, the one whose surroundings agree best; the nearest of those. */
+  const nearest = <T extends { start: number; end: number }>(found: readonly T[]): T => {
+    const scored = found.map(one => ({ one, score: context ? contextScore(current, one.start, one.end, prefix, suffix) : 0 }));
+    return scored.reduce((best, next) => next.score > best.score
+      || (next.score === best.score && distance(next.one) < distance(best.one)) ? next : best).one;
+  };
 
   const exact: { start: number; end: number }[] = [];
   for (let at = current.indexOf(anchor.quote); at >= 0; at = current.indexOf(anchor.quote, at + 1)) {
     const start = byteLength(current.slice(0, at));
     exact.push({ start, end: start + byteLength(anchor.quote) });
   }
-  if (exact.length > 0) return { ...nearest(exact), state: 'moved' };
+  if (exact.length > 0) {
+    const chosen = nearest(exact);
+    return { start: chosen.start, end: chosen.end, state: chosen.start === anchor.start ? 'same' : 'moved' };
+  }
 
   // The same words with the spacing or the marks changed read the same.
   const printed = printedMatches(current, 0, byteLength(current), anchor.quote);

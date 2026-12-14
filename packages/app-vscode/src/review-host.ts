@@ -33,6 +33,12 @@ export async function loadNotes(root: vscode.Uri, documentPath: string, source =
     }
     return before.get(key)!;
   };
+  // A file kept as it was, when the comment was made on changes not committed.
+  const kept = (object: string): Promise<string | undefined> => {
+    const key = `object:${object}`;
+    if (!before.has(key)) before.set(key, git(root.fsPath, ['cat-file', 'blob', object]));
+    return before.get(key)!;
+  };
   for (const uri of await vscode.workspace.findFiles(REVIEWS, IGNORED)) {
     const round = pathOf(uri);
     let text: string;
@@ -42,8 +48,13 @@ export async function loadNotes(root: vscode.Uri, documentPath: string, source =
       // Followed by number to where the document is now, its own words are there.
       const file = anchorFileOf(comment, documentPath);
       // An anchor in uncommitted changes was measured on the working copy, not
-      // on its commit: following it through the commit would mislead.
-      const old = comment.commit && comment.file && !comment.uncommitted ? await at(comment.commit, comment.file) : undefined;
+      // on its commit: following it through the commit would mislead. The
+      // working copy as it was is followed instead, when it was kept; git may
+      // have let it go since (it is in no commit), and then the words either
+      // side of the quote find it.
+      const old = !comment.file ? undefined
+        : comment.uncommitted ? (comment.snapshot ? await kept(comment.snapshot) : undefined)
+          : comment.commit ? await at(comment.commit, comment.file) : undefined;
       notes.push({
         key: `${round}#${comment.id}`,
         round, id: comment.id,
@@ -51,6 +62,8 @@ export async function loadNotes(root: vscode.Uri, documentPath: string, source =
         ...(comment.start === undefined ? {} : { start: comment.start }),
         ...(comment.end === undefined ? {} : { end: comment.end }),
         ...(comment.quote === undefined ? {} : { quote: comment.quote }),
+        ...(comment.prefix === undefined ? {} : { prefix: comment.prefix }),
+        ...(comment.suffix === undefined ? {} : { suffix: comment.suffix }),
         ...(old === undefined ? {} : { before: old }),
         body: comment.body, status: comment.status,
         ...(comment.reply === undefined ? {} : { reply: comment.reply }),
@@ -97,10 +110,22 @@ export async function addNote(
   if (document?.isDirty) return t('vscode.review.dirty', { path: chosen.file });
 
   const commit = (await git(root.fsPath, ['rev-parse', 'HEAD']))?.trim() || undefined;
-  // The range was measured on the file as it is now. If that is not the commit,
-  // the anchor says so (§3.3) rather than pointing into a version that differs.
+  // The range was measured on the file as the screen holds it, saved or not.
+  // If that is not the commit, the anchor says so (§3.3) rather than pointing
+  // into a version that differs — and the file as it is goes into git's store,
+  // in no commit, so the comment can still be followed through what is
+  // edited before the next commit.
+  const measured = await measuredText(root, note.anchor.file);
+  // Compared as LF, as the ranges are: a repository that keeps CRLF is not a change.
+  const committed = commit === undefined || measured === undefined ? undefined
+    : (await git(root.fsPath, ['show', `HEAD:./${note.anchor.file}`]))?.replace(/\r\n/g, '\n');
   const changed = commit === undefined ? undefined
-    : (await git(root.fsPath, ['status', '--porcelain', '--', note.anchor.file]))?.trim() !== '';
+    : measured !== undefined
+      ? measured !== committed
+      : (await git(root.fsPath, ['status', '--porcelain', '--', note.anchor.file]))?.trim() !== '';
+  const snapshot = changed && measured !== undefined
+    ? (await git(root.fsPath, ['hash-object', '-w', '--stdin'], measured))?.trim() || undefined
+    : undefined;
   const author = (await git(root.fsPath, ['config', 'user.name']))?.trim() || undefined;
   const before = document?.getText();
   const stem = documentPath.split('/').pop()!.replace(/\.md$/i, '');
@@ -108,7 +133,8 @@ export async function addNote(
     anchor: note.anchor, precision: note.precision, body: note.body,
     ...(note.type === 'comment' ? { type: 'comment' as const } : {}),
     document: documentPath, date: new Date().toISOString(), ...(number ? { number } : {}),
-    ...(author ? { author } : {}), ...(commit ? { commit } : {}), ...(changed ? { uncommitted: true } : {}),
+    ...(author ? { author } : {}), ...(commit ? { commit } : {}),
+    ...(changed ? { uncommitted: true, ...(snapshot ? { snapshot } : {}) } : {}),
   }, t('vscode.reviewMode.round', { document: stem }), chosen.file);
 
   if (document && before !== undefined) {
@@ -120,6 +146,17 @@ export async function addNote(
     await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(text));
   }
   return undefined;
+}
+
+/**
+ * A workspace file as the screen measured it: the open editor's text, saved
+ * or not, else the file on disk, read as LF — the text every range is in.
+ */
+async function measuredText(root: vscode.Uri, path: string): Promise<string | undefined> {
+  const uri = vscode.Uri.joinPath(root, ...path.split('/'));
+  const open = vscode.workspace.textDocuments.find(one => one.uri.toString() === uri.toString());
+  if (open) return open.getText().replace(/\r\n/g, '\n');
+  try { return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)).replace(/\r\n/g, '\n'); } catch { return undefined; }
 }
 
 /**

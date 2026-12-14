@@ -2,7 +2,7 @@
   "name": "docpresenter-diagram",
   "displayName": "DocPresenter Diagram",
   "description": "%extension.description%",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "publisher": "rintaro-sugishita",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
@@ -71,8 +71,7 @@
         { "command": "docpresenterDiagram.format", "when": "resourceExtname == .dgm", "group": "navigation@12" },
         { "command": "docpresenterDiagram.toMermaid", "when": "resourceExtname == .dgm", "group": "navigation@11" },
         { "command": "docpresenterDiagram.fromMermaid", "when": "resourceExtname == .mmd || resourceExtname == .mermaid", "group": "navigation@13" },
-        { "command": "docpresenterDiagram.exportHtml", "when": "resourceExtname == .dgm", "group": "navigation@11.1" },
-        { "command": "docpresenterDiagram.exportXaml", "when": "resourceExtname == .dgm", "group": "navigation@11.2" }
+        { "command": "docpresenterDiagram.exportHtml", "when": "resourceExtname == .dgm", "group": "navigation@11.1" }
       ],
       "commandPalette": [
         { "command": "docpresenterDiagram.open", "when": "resourceExtname == .dgm || editorLangId == dgm" },

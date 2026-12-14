@@ -39,16 +39,41 @@ describe('画面を XAML（WPF）にする', () => {
   it('stack は StackPanel、grid は Grid、部品はそのコントロールになる', () => {
     const xaml = screenToXaml(drawing(), { title: 'ログイン', className: 'App.LoginWindow' });
     expect(xaml).toContain('<Window x:Class="App.LoginWindow"');
-    expect(xaml).toContain('<StackPanel Margin="20">');
+    // The frame's padding is the Border's, not a margin on what it holds.
+    expect(xaml).toMatch(/<Border x:Name="frame"[^>]* Padding="20">\n\s*<StackPanel>/);
     expect(xaml).toMatch(/<Grid x:Name="idField"[^>]*>/);
     expect(xaml).toContain('<ColumnDefinition Width="Auto" />');
     expect(xaml).toContain('<ColumnDefinition Width="*" />');
-    expect(xaml).toMatch(/<TextBox x:Name="idBox" Grid.Row="0" Grid.Column="1"/);
+    // The gap between columns is a column of its own: the cells carry no margin.
+    expect(xaml).toContain('<ColumnDefinition Width="8" />');
+    expect(xaml).toContain('<TextBox x:Name="idBox" Grid.Row="0" Grid.Column="2" />');
     // The check box takes the words drawn beside it.
-    expect(xaml).toMatch(/<CheckBox x:Name="keepBox"[^>]*Content="保持する"/);
+    // A row left with only that check box is no row: no StackPanel holds it alone.
+    expect(xaml).toContain('<CheckBox x:Name="keepBox" Margin="0,0,0,10" Content="保持する" />');
     expect(xaml).not.toContain('x:Name="keepText"');
+    expect(xaml).not.toContain('x:Name="keepRow"');
     expect(xaml).toContain('<ListBoxItem Content="山田" IsSelected="True" />');
-    expect(xaml).toMatch(/<Button x:Name="submit"[^>]*Content="送信" IsDefault="True"/);
+    // The last of a stack has no gap after it.
+    expect(xaml).toContain('<Button x:Name="submit" Content="送信" IsDefault="True" />');
+  });
+
+  it('同じ見た目は Window.Resources に一度だけ書き、項目ごとには書かない', () => {
+    const xaml = screenToXaml(drawing());
+    expect(xaml).toContain('<Style TargetType="Button">');
+    expect(xaml).toContain('<Setter Property="Padding" Value="12,4" />');
+    expect(xaml).not.toMatch(/<Button [^>]*Padding=/);
+    expect(xaml).not.toMatch(/<TextBlock [^>]*TextWrapping=/);
+    // Kinds the screen does not use get no style.
+    expect(xaml).not.toContain('<Style TargetType="RadioButton">');
+  });
+
+  it('描いた値はコメントではなく d:Text で、デザイナーにだけ出す', () => {
+    const source = screen.replace("idBox    textbox:", 'idBox    textbox:"yamada@example.co.jp"');
+    const xaml = screenToXaml(withParts(parseDiagram(source), path => (path === DEFAULT_LIBRARY ? DEFAULT_PARTS : undefined)));
+    expect(xaml).toContain('mc:Ignorable="d"');
+    expect(xaml).toContain('xmlns:d="http://schemas.microsoft.com/expression/blend/2008"');
+    expect(xaml).toMatch(/<TextBox x:Name="idBox"[^>]* d:Text="yamada@example.co.jp" \/>/);
+    expect(xaml).not.toContain('<!--');
   });
 
   it('並べ方の無いものは、描いた位置に Canvas で置く', () => {

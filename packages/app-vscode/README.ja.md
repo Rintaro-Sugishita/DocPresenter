@@ -456,8 +456,11 @@ SVG への書き出しはそちらの機能である。詳しくは
 | `output:` を指定したすべての文書を、各文書の指定どおりに出力する | コマンド **「DocPresenter: 出力対象をすべて書き出す（各文書の output: どおり）」** |
 | `output:` を指定したすべての文書を、形式を選んで出力する | コマンド **「DocPresenter: 出力対象をすべて、形式を指定して書き出す…」**（HTML / PDF / PPTX から選ぶ。`output:` の指定より優先される） |
 
-- 出力するときに、**入れるもの**を選ぶ（図の注釈の吹き出し、PDF では指摘と回答の注釈）。最初に印が付いているかどうかは設定
-  `docpresenter.exportDiagramNotes`・`docpresenter.pdfReviewNotes` で決まり、そのまま Enter で設定どおりに出力される。
+- 出力するときに、**入れるもの**を選ぶ（図の注釈の吹き出し、PDF では指摘と回答の注釈、HTML ではブラウザの幅いっぱいに広げるかどうか）。
+  最初に印が付いているかどうかは設定 `docpresenter.exportDiagramNotes`・`docpresenter.pdfReviewNotes`・`docpresenter.htmlFullWidth`
+  で決まり、そのまま Enter で設定どおりに出力される。
+- HTML は既定で**ブラウザの幅いっぱい**に広がる（画面で読むものなので、用紙の幅に縛らない）。印を外すとテーマの用紙の幅で出る。
+  どちらでも、印刷すると用紙どおりになる。
 - 出力先は `out/build`（設定 `docpresenter.outDir` で変更できる）。作業場のフォルダ構成がそのまま保たれる（`docs/order/design.md` → `out/build/docs/order/design.pdf`）。
 - PDF のレイアウトは DocPresenter の画面で組まれる。複数の文書をまとめて出力するときは、「DocPresenter 書き出し」という画面が
   エディタの横に開き、出力が終わると閉じる。フォントはこの PC にインストールされているものを埋め込む

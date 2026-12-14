@@ -2,7 +2,7 @@
 // followed into the file as it has been edited since.
 
 import { describe, expect, it } from 'vitest';
-import { byteLength, locateAnchor, narrowAnchor } from '../src/index.js';
+import { byteLength, locateAnchor, narrowAnchor, withContext } from '../src/index.js';
 
 const at = (text: string, piece: string) => {
   const start = byteLength(text.slice(0, text.indexOf(piece)));
@@ -68,14 +68,19 @@ describe('選んだ語のアンカー', () => {
 
   it('段落の中の語は、その語だけ（書式の記号ごと）', () => {
     const block = { file: 'docs/a.md', ...at(files['docs/a.md']!, '本文の **管理者** による。') };
-    expect(narrowAnchor(block, '管理者', read)).toEqual({
+    expect(narrowAnchor(block, '管理者', read)).toMatchObject({
       anchor: { file: 'docs/a.md', ...at(files['docs/a.md']!, '管理者') }, precision: 'text',
     });
+    // The words either side go with it, to tell copies of the word apart later.
+    const { anchor } = narrowAnchor(block, '管理者', read);
+    expect(anchor.prefix).toBe('本文の **');
+    expect(anchor.suffix?.startsWith('** による。\n\n@import')).toBe(true);
+    expect([...anchor.suffix!].length).toBe(32);
   });
 
   it('図の中の語は、図のファイルの中', () => {
     const block = { file: 'docs/a.md', ...at(files['docs/a.md']!, '@import "a/flow.dgm" {#fig-x}') };
-    expect(narrowAnchor(block, '認証 API', read)).toEqual({
+    expect(narrowAnchor(block, '認証 API', read)).toMatchObject({
       anchor: { file: 'docs/a/flow.dgm', ...at(files['docs/a/flow.dgm']!, '認証 API') }, precision: 'text',
     });
   });
@@ -83,5 +88,30 @@ describe('選んだ語のアンカー', () => {
   it('見つからなければ段落の全体', () => {
     const block = { file: 'docs/a.md', ...at(files['docs/a.md']!, '本文の **管理者** による。') };
     expect(narrowAnchor(block, 'ほかの語', read).precision).toBe('block');
+  });
+});
+
+describe('前後の文脈で、同じ語の取り違えを防ぐ', () => {
+  // 未コミットの変更の上で付けた指摘は、元の版が手に入らない。範囲の位置は
+  // その後の編集ぶんずれ、同じ語が何か所もあると近いほうを選んで取り違えていた。
+  const text = '## 権限\n\n管理者 は利用者を登録できる。\n\n## 監査\n\n管理者 は操作の記録を読める。\n';
+
+  it('範囲がずれた先に同じ語があっても、前後の語が合うほうに付く', () => {
+    const anchor = withContext({ file: 'a.md', ...at(text, '管理者 は操作'), quote: '管理者' }, text);
+    // 上に 1 行足され、元の範囲は 1 つ目の「管理者」の近くを指すようになった
+    const now = `## 権限\n\n追記した段落の文。\n\n${text.slice('## 権限\n\n'.length)}`;
+    const shifted = { ...anchor, start: at(now, '管理者 は利用者').start, end: at(now, '管理者 は利用者').start + byteLength('管理者') };
+    const found = locateAnchor(shifted, now);
+    expect(found.start).toBe(at(now, '管理者 は操作').start);
+  });
+
+  it('文脈が無ければ、今までどおり範囲と近さで選ぶ', () => {
+    const anchor = { ...at(text, '管理者 は利用者'), quote: '管理者' };
+    expect(locateAnchor({ ...anchor, end: anchor.start + byteLength('管理者') }, text).state).toBe('same');
+  });
+
+  it('前後を書き換えても、語が 1 つしか無ければそこに付く', () => {
+    const anchor = withContext({ file: 'a.md', start: 0, end: byteLength('利用者'), quote: '利用者' }, '利用者 を登録する。');
+    expect(locateAnchor(anchor, 'まず 利用者 の一覧を出す。')).toMatchObject({ start: byteLength('まず '), state: 'moved' });
   });
 });

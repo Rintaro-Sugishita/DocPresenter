@@ -79,6 +79,7 @@ export:
       --show-removed none|strike  消えた行の見せ方
       --no-review-notes  PDF に指摘と回答を載せない（納品用）
       --no-diagram-notes 図の注釈（style の note:）を書き出しに入れない
+      --paper-width      HTML をブラウザの幅に広げず、用紙の幅で出す
       --range <名前>     表の名前付き範囲の行だけを書き出す
       --raw              表のセルを記法を除かず、書かれたままの文字で出す
       --bundle           表の JSON を 1 つのファイル（tables.json）にまとめる
@@ -191,6 +192,7 @@ export:
       --show-removed none|strike  How removed lines are shown
       --no-review-notes  Leave the review out of PDFs (a copy to deliver)
       --no-diagram-notes Leave the notes on drawings (note: in a style) out
+      --paper-width      HTML as wide as the paper, not the browser window
       --range <name>     Only the rows of a table's named range
       --raw              Tables' cells as written, notation and all
       --bundle           Every table's JSON in one file (tables.json)
