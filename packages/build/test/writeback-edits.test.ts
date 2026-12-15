@@ -79,7 +79,7 @@ describe('線', () => {
     const result = back(files, deck);
     expect(result.flow.text).toContain('a --> c "在庫引き当て"');
     expect(result.flow.text).not.toContain('a --> b');
-    expect(result.flow.changes).toEqual(['線 a → b を a → c につなぎ替え']);
+    expect(result.flow.changes).toEqual(['線 a → b の接続先を a → c に変更']);
   });
 
   it('線を消すと線の行が消え、ラベルの箱を消すとラベルが消える', async () => {
@@ -109,7 +109,7 @@ describe('線', () => {
     const hanging = back(files, loose);
     expect(hanging.flow.text).toBe(FLOW);
     expect(hanging.diagnostics.map(one => one.message)).toEqual([
-      'PowerPoint で引かれた線「直線矢印コネクタ 899」は、両端が図形に付いていないので読み戻せません（両端を図形の接続点に付けてください）',
+      'PowerPoint で引かれた線「直線矢印コネクタ 899」は、両端が図形に接続されていないため取り込めません（両端を図形の接続点に接続してください）',
     ]);
   });
 });
@@ -131,7 +131,7 @@ describe('図形の追加・削除', () => {
     const result = back(files, deck);
     expect(result.flow.text).toBe(FLOW);
     expect(result.diagnostics.map(one => one.message)).toEqual([
-      'スライドから図の図形がすべてなくなっているため、図形の削除は読み戻しません（図ごと差し替えた場合は図で直してください）',
+      'スライドから図の図形がすべて削除されているため、図形の削除は取り込みません（図ごと差し替えた場合は、図のファイルで修正してください）',
     ]);
   });
 
@@ -154,7 +154,7 @@ describe('図形の追加・削除', () => {
     expect(result.flow.text).toContain('b --> branch1');
     expect(result.flow.changes).toEqual(['branch1（在庫?）を追加', 'b → branch1 の線を追加']);
     expect(result.diagnostics.map(one => one.message)).toEqual([
-      expect.stringContaining('PowerPoint で追加された図形 星 5 901 は、図にない形なので読み戻せません'),
+      expect.stringContaining('PowerPoint で追加された図形 星 5 901 は、図で使用できない形のため取り込めません'),
     ]);
   });
 
@@ -207,7 +207,7 @@ describe('PowerPoint のグループ', () => {
   it('グループにしただけなら、図のグループになり、位置は何も変わらない', async () => {
     const files = filesWith(FREE);
     const result = back(files, withSlide(await deckOf(files), xml => grouped(xml, ['a', 'b'])));
-    expect(result.flow.changes).toEqual(['a・b をグループに']);
+    expect(result.flow.changes).toEqual(['a・b をグループ化']);
     expect(result.flow.text).toContain('  group group1 "" {\n    a\n    b\n  }');
     expect(result.flow.text).toContain('  a @ (0, 0) 150x60\n  b @ (0, 120) 150x60\n');
     expect(result.diagnostics).toEqual([]);
@@ -244,8 +244,8 @@ describe('PowerPoint のグループ', () => {
     }
     const result = writeBack(zipSync(parts), files);
     expect(result.diagnostics.map(one => one.message).sort()).toEqual([
-      'スライド 2: PowerPoint で追加された「グラフ 969」は読み戻せません（グラフ・SmartArt・図形・画像などは、文書や図のファイルで直してください）',
-      '読み戻せない図形があります: グラフ 969',
+      'スライド 2: PowerPoint で追加された「グラフ 969」は取り込めません（グラフ・SmartArt・図形・画像などは、文書や図のファイルで修正してください）',
+      '取り込めない図形があります: グラフ 969',
     ]);
   });
 });
@@ -256,6 +256,6 @@ describe('注記', () => {
     const deck = withSlide(await deckOf(files), xml => xml.replace('<a:t>あとで確認</a:t>', '<a:t>確認済み</a:t>'));
     const result = back(files, deck);
     expect(result.flow.text).toContain('a { note: "確認済み" }');
-    expect(result.flow.changes).toEqual(['a の注記を「確認済み」に']);
+    expect(result.flow.changes).toEqual(['a の注記を「確認済み」に変更']);
   });
 });

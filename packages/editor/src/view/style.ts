@@ -29,6 +29,9 @@ export const EDITOR_STYLE = `
   padding: var(--page-margin-top, 20mm) var(--page-margin-right, 18mm)
     var(--page-margin-bottom, 18mm) max(var(--page-margin-left, 18mm), 5.5em);
 }
+/* As wide as the pane, the paper set aside (the host's switch): a little room
+   at either side, and none of the paper's height. */
+.dp-editor-pane.dp-full-width > .dp-page { max-width: none; margin: 0 clamp(12px, 2vw, 32px) 2em; }
 /* The cover, as it will be printed: from the document's # to just before its
    first ##, a page of its own, centred, its fields under the title. */
 .dp-cover-sheet { text-align: center; }
@@ -418,6 +421,16 @@ mark.dp-review-mark.dp-review-lit { background: rgba(255, 196, 0, .62); }
 .dp-review-bubble-comment:hover, .dp-review-bubble-comment.dp-review-lit,
 .dp-review-bubble-comment:hover::before, .dp-review-bubble-comment.dp-review-lit::before { border-color: #3d73b9; }
 .dp-review-bubble-margin::before { left: -6px; top: 9px; transform: rotate(45deg); }
+/* With the list of comments open beside the page, a bubble is only a tab with
+   the comment's number: the words are in the list, and the margin is narrow. */
+.dp-editor-pane.dp-with-bubbles.dp-bubbles-compact { padding-right: 76px; }
+.dp-bubbles-compact .dp-review-bubbles-margin { width: 52px; }
+.dp-review-bubble.dp-review-bubble-compact {
+  padding: 1px 6px; font-weight: 600; white-space: nowrap; width: max-content; max-width: none;
+}
+.dp-review-bubble-margin.dp-review-bubble-compact { right: auto; }
+.dp-review-bubble-compact:not([data-open]) { opacity: .6; }
+.dp-review-bubble-compact.dp-review-bubble-margin::before { top: 6px; }
 .dp-review-bubble-above::before { left: var(--tail, 12px); bottom: -6px; transform: rotate(-45deg); }
 .dp-review-bubble-below::before { left: var(--tail, 12px); top: -6px; transform: rotate(135deg); }
 /* Reading (the review mode): nothing on the page offers to change the file. */

@@ -117,6 +117,12 @@ export interface SheetViewOptions {
   /** Key bindings and the like. See settings.ts for why this is a value. */
   readonly settings?: EditorSettings;
   /**
+   * The page as wide as the place it is shown in, the paper set aside: a
+   * wide table or drawing gets the room the window has. What is written and
+   * printed is not changed. Off unless said; `setFullWidth` switches it.
+   */
+  readonly fullWidth?: boolean;
+  /**
    * Called with the page after every redraw, for what only the host can draw
    * — Mermaid, which needs a library the editor does not carry.
    */
@@ -191,6 +197,8 @@ export interface SheetView {
    * them, through `decorate`).
    */
   setReadOnly(on: boolean): void;
+  /** The page as wide as its place, or as its paper (`fullWidth`). The place is kept. */
+  setFullWidth(on: boolean): void;
   /**
    * What is selected in the source box open now, as a byte range of the file
    * it came from: the document when `path` is undefined, otherwise the
@@ -246,6 +254,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   let dragging: number | undefined;
   /** Reading only: see `SheetView.setReadOnly`. */
   let readOnly = false;
+  /** Whether the page is as wide as its place rather than its paper. */
+  let fullWidth = options.fullWidth === true;
   let sections: HTMLElement[] = [];
   let tabs: HTMLElement[] = [];
   let editing: BlockEdit | undefined;
@@ -2455,8 +2465,11 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     // A document that leaves the paper to the theme but turns a part of it
     // over is shown on the theme's paper: a turned sheet is only seen as
     // turned beside the upright page it sticks out of.
-    const named = paperIn(source);
-    const paper = named ?? (page.querySelector('[data-page="landscape"], [data-page="portrait"]') ? themePaper() : undefined);
+    // As wide as the place it is shown in, there is no paper to show it on.
+    pane.classList.toggle('dp-full-width', fullWidth);
+    const named = fullWidth ? undefined : paperIn(source);
+    const paper = fullWidth ? undefined
+      : named ?? (page.querySelector('[data-page="landscape"], [data-page="portrait"]') ? themePaper() : undefined);
     if (paper) {
       page.dataset['paper'] = paper.name;
       if (named) page.style.cssText = paperStyle(paper);
@@ -3039,6 +3052,11 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       }
       readOnly = on;
       root.classList.toggle('dp-readonly', on);
+      draw();
+    },
+    setFullWidth(on) {
+      if (on === fullWidth) return;
+      fullWidth = on;
       draw();
     },
     configure(next) {

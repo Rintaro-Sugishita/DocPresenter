@@ -263,7 +263,7 @@ npx --no-install dgm export sample/shared --root sample --to svg,png --backgroun
 npx --no-install dgm format --root sample --check
 npx --no-install dgm items --root sample --check                    # 画面の項目一覧が画面と揃っているか
 npx --no-install dgm new ../my-docs/docs/order/design/order-screen --kind screen   # 画面と項目一覧を一緒に作る
-npx --no-install docpresenter init --root ../my-docs --title "注文管理 設計書"   # 作業場を用意する（上書きしない）
+npx --no-install docpresenter init --root ../my-docs --title "注文管理 設計書"   # ワークスペースを準備する（上書きしない）
 npx --no-install docpresenter new doc ../my-docs/docs/order/design --title "注文" --series SD-ORD-
 npx --no-install dgm new ../my-docs/docs/order/design/flow --kind flow
 ```
@@ -305,7 +305,7 @@ code --install-extension out\vsix\docpresenter-0.1.9.vsix           # 次にこ�
 DocPresenter Diagram のキャンバスは作図のパッケージ（`@docpresenter/base` と `@docpresenter/diagram`）だけから作り、
 文書側のものは何も含まない。
 
-新しいリポジトリでは「DocPresenter: 作業場を初期化する」で、推奨のフォルダ・最初の文書・エージェント向けの書き方の仕様書（`.docpresenter/guide.md`）が揃う。
+新しいリポジトリでは「DocPresenter: ワークスペースを初期化」で、推奨のフォルダ・最初の文書・エージェント向けの書き方の仕様書（`.docpresenter/guide.md`）が揃う。
 `.md` を開いて「DocPresenter: この文書を開く」。編集は **1 操作 ＝ 1 つのバイト範囲**の
 `WorkspaceEdit` として渡すので、**取り消し・未保存の点・git の差分は VS Code のものがそのまま効く**。
 開発中はリポジトリを VS Code で開いて **F5**（起動の前に `npm run build:vscode` が走り、2 つの拡張機能を読み込んで

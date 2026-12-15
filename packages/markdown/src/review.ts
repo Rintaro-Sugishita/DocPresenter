@@ -22,9 +22,11 @@ export interface StoredComment {
   readonly commit?: string | undefined;
   readonly uncommitted?: boolean | undefined;
   /**
-   * For an anchor measured on changes never committed: the git object the
-   * file was kept in as it was then (`git hash-object -w`), so the comment can
-   * be followed through the edits since as one on a commit is.
+   * The git object of the file the anchor was measured on. On changes never
+   * committed, the file kept as it was then (`git hash-object -w`), so the
+   * comment can be followed through the edits since as one on a commit is.
+   * On a commit, the file's object in it: the comment is still followed when
+   * the commit itself is gone (amended, rebased, not in this clone).
    */
   readonly snapshot?: string | undefined;
   /** The document the reviewer was reading (§3.5): comments show only there. */

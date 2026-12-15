@@ -108,6 +108,6 @@ describe('表を Excel で開いて書き戻す', () => {
     give({ 'docs/broken.table': 'これは表ではない\n' });
     const session = await openInExcel(Uri.file('/w/docs/broken.table'), Uri.file(storage), output, async () => true);
     expect(session).toBeUndefined();
-    expect(shown.some(line => line.includes('表として読めません'))).toBe(true);
+    expect(shown.some(line => line.includes('表として読み込めません'))).toBe(true);
   });
 });

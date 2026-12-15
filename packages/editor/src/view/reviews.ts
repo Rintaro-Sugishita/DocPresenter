@@ -332,6 +332,12 @@ export interface BubbleOptions {
   readonly locale?: Locale | undefined;
   /** Called with a comment's key when its bubble is pressed. */
   readonly onPick?: ((key: string) => void) | undefined;
+  /**
+   * Only a small tab with the comment's number, not what it says: the list
+   * beside the page has the words already. The tab says a comment is there,
+   * lights its words, and takes the reader to it in the list.
+   */
+  readonly compact?: boolean | undefined;
 }
 
 /**
@@ -365,9 +371,17 @@ export function layoutBubbles(page: HTMLElement, placed: readonly PlacedNote[], 
     const node = owner.createElement('div');
     // Only the author's own notes: a bubble with a review finding in it reads as one.
     const kind = keys.every(key => byKey.get(key)!.note.type === 'comment') ? 'comment' : 'review';
-    node.className = `dp-review-bubble ${className} dp-review-bubble-${kind}`;
+    node.className = `dp-review-bubble ${className} dp-review-bubble-${kind}${options.compact ? ' dp-review-bubble-compact' : ''}`;
     node.dataset['bubble'] = keys.join(' ');
-    node.append(...keys.map(key => noteItem(owner, byKey.get(key)!, t)));
+    if (options.compact) {
+      const ids = keys.map(key => `#${byKey.get(key)!.note.id}`).join(' ');
+      node.textContent = ids;
+      node.title = t('editor.review.inList', { ids });
+      for (const key of keys) {
+        const status = statusKey(byKey.get(key)!.note.status);
+        if (status !== 'resolved' && status !== 'wontfix') node.dataset['open'] = 'true';
+      }
+    } else node.append(...keys.map(key => noteItem(owner, byKey.get(key)!, t)));
     node.addEventListener('mousedown', event => event.stopPropagation());
     node.addEventListener('click', event => {
       event.stopPropagation();

@@ -528,6 +528,8 @@ function html(input: WriteInput): Artifact {
     ...(options.mermaidScript === undefined ? {} : { mermaidScript: options.mermaidScript }),
     ...(options.diagramNotes === false ? { diagramNotes: false } : {}),
     ...(options.htmlWidth === 'paper' ? {} : { fullWidth: true }),
+    // Read in a browser: light or dark, and wide or not, at the reader's word.
+    screenControls: true,
   });
   // P6: a drawing that will show as its source is said out loud.
   if (options.mermaidScript === undefined && hasMermaid(text)) {

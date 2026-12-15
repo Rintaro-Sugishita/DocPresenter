@@ -61,6 +61,24 @@ document.querySelector<HTMLButtonElement>('.dp-scheme')?.addEventListener('click
 });
 const send = (message: FromView): void => { vscode.postMessage(message); };
 
+// The page as wide as the screen, the paper set aside — for reading a wide
+// table or drawing. The author's, like light or dark: kept in the settings.
+let fullWidth = false;
+function useFullWidth(on: boolean): void {
+  fullWidth = on;
+  view?.setFullWidth(on);
+  const button = document.querySelector<HTMLButtonElement>('.dp-width');
+  if (!button) return;
+  const say = VSCODE_MESSAGES.in(settings.locale);
+  button.textContent = say('vscode.width.label');
+  button.title = say('vscode.width.title');
+  button.setAttribute('aria-pressed', String(on));
+}
+document.querySelector<HTMLButtonElement>('.dp-width')?.addEventListener('click', () => {
+  useFullWidth(!fullWidth);
+  send({ kind: 'full-width', on: fullWidth });
+});
+
 let documentPath = '';
 let source = '';
 let files: Record<string, string> = {};
@@ -190,6 +208,7 @@ function mount(keep = true): void {
     render,
     settings,
     history,
+    fullWidth,
     readResource: path => readFile(here(path)),
     openLink: href => send({ kind: 'open-link', href }),
     listResources: () => Object.keys(files)
@@ -361,6 +380,7 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
       locale: isLocale(message.locale) ? message.locale : DEFAULT_SETTINGS.locale,
     };
     useScheme(message.colorScheme ?? 'auto');
+    useFullWidth(message.fullWidth === true);
     mount(false);
     return;
   }
@@ -394,6 +414,7 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
   if (message.kind === 'settings') {
     settings = { ...settings, commitKey: message.commitKey };
     if (message.colorScheme !== undefined && message.colorScheme !== scheme) useScheme(message.colorScheme);
+    if (message.fullWidth !== undefined && message.fullWidth !== fullWidth) useFullWidth(message.fullWidth);
     view?.configure(settings);
     return;
   }

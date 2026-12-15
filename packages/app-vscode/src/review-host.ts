@@ -33,10 +33,12 @@ export async function loadNotes(root: vscode.Uri, documentPath: string, source =
     }
     return before.get(key)!;
   };
-  // A file kept as it was, when the comment was made on changes not committed.
+  // A file kept as it was, as a git object: the file the comment was measured on.
   const kept = (object: string): Promise<string | undefined> => {
     const key = `object:${object}`;
-    if (!before.has(key)) before.set(key, git(root.fsPath, ['cat-file', 'blob', object]));
+    if (!before.has(key)) {
+      before.set(key, git(root.fsPath, ['cat-file', 'blob', object]).then(text => text?.replace(/\r\n/g, '\n')));
+    }
     return before.get(key)!;
   };
   for (const uri of await vscode.workspace.findFiles(REVIEWS, IGNORED)) {
@@ -51,10 +53,13 @@ export async function loadNotes(root: vscode.Uri, documentPath: string, source =
       // on its commit: following it through the commit would mislead. The
       // working copy as it was is followed instead, when it was kept; git may
       // have let it go since (it is in no commit), and then the words either
-      // side of the quote find it.
+      // side of the quote find it. A comment on a commit is followed through
+      // the commit, or, when that commit is gone (amended, rebased, never
+      // fetched here), through the file's own object it names.
       const old = !comment.file ? undefined
         : comment.uncommitted ? (comment.snapshot ? await kept(comment.snapshot) : undefined)
-          : comment.commit ? await at(comment.commit, comment.file) : undefined;
+          : (comment.commit ? await at(comment.commit, comment.file) : undefined)
+            ?? (comment.snapshot ? await kept(comment.snapshot) : undefined);
       notes.push({
         key: `${round}#${comment.id}`,
         round, id: comment.id,
@@ -123,9 +128,15 @@ export async function addNote(
     : measured !== undefined
       ? measured !== committed
       : (await git(root.fsPath, ['status', '--porcelain', '--', note.anchor.file]))?.trim() !== '';
-  const snapshot = changed && measured !== undefined
-    ? (await git(root.fsPath, ['hash-object', '-w', '--stdin'], measured))?.trim() || undefined
-    : undefined;
+  // Committed, the file's own object in that commit is named as well. A
+  // commit amended or rebased away is let go of in time, and is not in a
+  // clone that never fetched it; the file's object stays wherever a commit
+  // still holds the file as it was — the amended one, most often.
+  const snapshot = changed
+    ? measured === undefined ? undefined
+      : (await git(root.fsPath, ['hash-object', '-w', '--stdin'], measured))?.trim() || undefined
+    : changed === false ? (await git(root.fsPath, ['rev-parse', `HEAD:./${note.anchor.file}`]))?.trim() || undefined
+      : undefined;
   const author = (await git(root.fsPath, ['config', 'user.name']))?.trim() || undefined;
   const before = document?.getText();
   const stem = documentPath.split('/').pop()!.replace(/\.md$/i, '');
@@ -134,7 +145,7 @@ export async function addNote(
     ...(note.type === 'comment' ? { type: 'comment' as const } : {}),
     document: documentPath, date: new Date().toISOString(), ...(number ? { number } : {}),
     ...(author ? { author } : {}), ...(commit ? { commit } : {}),
-    ...(changed ? { uncommitted: true, ...(snapshot ? { snapshot } : {}) } : {}),
+    ...(changed ? { uncommitted: true } : {}), ...(snapshot ? { snapshot } : {}),
   }, t('vscode.reviewMode.round', { document: stem }), chosen.file);
 
   if (document && before !== undefined) {

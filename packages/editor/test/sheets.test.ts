@@ -132,7 +132,7 @@ describe('シートの改名', () => {
     const edit = renameSheet(parseDocument(doc), doc, 2, '変更履歴', path => path === 'a/revision.md' ? revision : undefined);
     expect(edit.path).toBe('a/revision.md');
     expect(applyEdit(revision, edit)).toBe(revision.replace('改訂履歴', '変更履歴'));
-    expect(edit.description).toBe('シート「改訂履歴」を「変更履歴」に改名');
+    expect(edit.description).toBe('シート「改訂履歴」の名前を「変更履歴」に変更');
   });
 
   it('取り込んだ文書が読めなければ、見出しを先頭に足す', () => {

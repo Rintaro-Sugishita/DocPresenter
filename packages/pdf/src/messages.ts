@@ -3,13 +3,13 @@
 import { defineMessages } from '@docpresenter/base';
 
 export const PDF_MESSAGES = defineMessages({
-  'pdf.image': 'PDF に入れられない画像があります: {src}',
+  'pdf.image': 'PDF に埋め込めない画像があります: {src}',
   'pdf.tooTall': '1 ページに収まらない要素があります（高さ {height}px）',
   'pdf.subset.memory': 'フォントを読み込む領域を確保できません',
-  'pdf.subset.input': 'サブセットの指定を作れません',
-  'pdf.subset.failed': 'フォントを削れません（壊れているか、フォントの番号が違います）',
-  'pdf.font.cff': '{name} は CFF フォントのため、pdf-lib のサブセット化では文字が描かれません。subset を渡してください（design/pdf-engine.md §6.4）',
-  'pdf.font.empty': '{name} を削った結果に字形が入っていません（{count} 字は多すぎる可能性があります）',
+  'pdf.subset.input': 'サブセットの指定を作成できません',
+  'pdf.subset.failed': 'フォントをサブセット化できません（ファイルが壊れているか、フォント番号が正しくありません）',
+  'pdf.font.cff': '{name} は CFF フォントのため、pdf-lib のサブセット化では文字が描画されません。subset を渡してください（design/pdf-engine.md §6.4）',
+  'pdf.font.empty': '{name} のサブセット化の結果にグリフが含まれていません（{count} 文字は多すぎる可能性があります）',
   'pdf.review.notLast': '{path} は comments: が最後の項目ではないため、追記できません',
   'pdf.review.reviewer': '指摘',
   'pdf.review.answer': '回答',

@@ -61,7 +61,7 @@ sample/
 1. 書き出す: `npx --no-install docpresenter export --root sample`（VS Code なら文書を開いて「書き出し: PPTX」）
 2. `sample/out/build/docs/order-slides.pptx` を PowerPoint で開き、図形を動かす・文字を直す・大きさを変える。保存する
 3. 読み戻す: `npx --no-install docpresenter import sample/out/build/docs/order-slides.pptx --root sample`
-   （VS Code なら `.pptx` を右クリック →「PPTX の修正を図に読み戻す…」）。何が変わるかが出るので、
+   （VS Code なら `.pptx` を右クリック →「PPTX の修正を取り込む…」）。何が変わるかが出るので、
    よければ `--write` を付けて書き込む
 
 何も触らずに読み戻すと「変更なし」になる。図形を足す・線をつなぎ替える・線のラベルを直すのは読み戻せず、警告に出る。

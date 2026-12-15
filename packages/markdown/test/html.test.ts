@@ -164,7 +164,7 @@ describe('未知の属性', () => {
   it('黙って無視せず警告する', () => {
     const doc = parseDocument('# T\n\n@import "a.dgm" {#fig-a typo-attr=1}');
     const r = resolveDocument(doc);
-    expect(r.diagnostics.map(d => d.message)).toContain("未知の属性 'typo-attr' は無視される");
+    expect(r.diagnostics.map(d => d.message)).toContain("不明な属性 'typo-attr' は無視されます");
   });
 });
 

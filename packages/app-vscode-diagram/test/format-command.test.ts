@@ -47,14 +47,14 @@ describe('図を整形する', () => {
     give({ 'docs/a.dgm': 'free {\n  a [A]\n}\n\nlayout {\n  a @ (0, 0)\n}\n' });
     await formatDiagramFile(Uri.file('/w/docs/a.dgm'));
     expect(saved).toEqual([]);
-    expect(shown).toEqual(['DocPresenter Diagram: docs/a.dgm はすでに整形されています']);
+    expect(shown).toEqual(['DocPresenter Diagram: docs/a.dgm は既に整形されています']);
   });
 
   it('says why a drawing that cannot be read is left alone', async () => {
     give({ 'docs/a.dgm': 'free {\n  a [A\n}\n' });
     const edits = await formatEdits(await documentAt('docs/a.dgm'));
     expect(edits).toBeUndefined();
-    expect(shown[0]).toMatch(/^DocPresenter Diagram: docs\/a\.dgm を読めないため、整形しませんでした: /);
+    expect(shown[0]).toMatch(/^DocPresenter Diagram: docs\/a\.dgm を読み込めないため、整形しませんでした: /);
   });
 
   it('refuses anything but a drawing', async () => {

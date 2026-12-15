@@ -106,7 +106,7 @@ describe('本文の読み戻し', () => {
     const result = back(moved, deck);
     expect(result.doc).toBeUndefined();
     expect(result.diagnostics.map(one => one.message)).toEqual([
-      expect.stringContaining('デッキを作ったあとに文書のほうも書き換わっているため読み戻せません'),
+      expect.stringContaining('スライドを作成した後に文書も変更されているため取り込めません'),
     ]);
   });
 

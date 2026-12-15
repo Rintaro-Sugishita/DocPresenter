@@ -31,7 +31,7 @@ const NAMED: Record<string, string> = {
 };
 
 /** Hand-written rules for what turning colours round cannot fix. */
-const EXTRA = `
+export const DARK_EXTRA_STYLE = `
 html.${DARK_CLASS} { color-scheme: dark; }
 /* Mermaid draws in its own light palette, dark lines on nothing; on a dark page
    the lines would vanish. It keeps a light ground of its own instead. */
@@ -351,7 +351,7 @@ export function followColourScheme(document: Document, source: ColourSchemeSourc
   if (!document.getElementById('dp-dark-extra')) {
     const node = document.createElement('style');
     node.id = 'dp-dark-extra';
-    node.textContent = EXTRA;
+    node.textContent = DARK_EXTRA_STYLE;
     document.head.append(node);
   }
   const root = document.documentElement;

@@ -166,7 +166,10 @@ export interface ScreenComment {
   readonly commit?: string | undefined;
   /** True when the anchored file differs from the commit: the range is in the working copy. */
   readonly uncommitted?: boolean | undefined;
-  /** With `uncommitted`: the git object the file was kept in as it was measured. */
+  /**
+   * The git object of the file as it was measured: kept for the occasion
+   * with `uncommitted`, otherwise the file's object in `commit`.
+   */
   readonly snapshot?: string | undefined;
   /** `comment` for the author's own note, which no PDF carries; absent for a review finding. */
   readonly type?: 'comment' | undefined;
@@ -188,7 +191,7 @@ export function appendScreenComment(
   const lines = [`  - id: ${id}`, '    anchor:'];
   if (comment.commit) lines.push(`      commit: ${comment.commit}`);
   if (comment.uncommitted) lines.push('      uncommitted: true');
-  if (comment.uncommitted && comment.snapshot) lines.push(`      snapshot: ${comment.snapshot}`);
+  if (comment.snapshot) lines.push(`      snapshot: ${comment.snapshot}`);
   lines.push(
     ...anchorLines(anchor),
     '    context:', `      document: ${comment.document}`,

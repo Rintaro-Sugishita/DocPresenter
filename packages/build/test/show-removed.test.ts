@@ -66,11 +66,11 @@ describe('消えたものを取り消し線で見せる', () => {
     expect(page.indexOf('旧欄')).toBeGreaterThan(page.indexOf('>ID<'));
     expect(page.indexOf('旧欄')).toBeLessThan(page.indexOf('名前'));
     expect(page).toContain('<del class="dp-diff-was">text</del> char');
-    expect(page).toMatch(/削除した列：<\/span> <del class="dp-diff-removed">備考<\/del>/);
+    expect(page).toMatch(/削除した列:<\/span> <del class="dp-diff-removed">備考<\/del>/);
   });
 
   it('図は、消えた図形と線を図の下に名前で出す', async () => {
     const page = await html('strike');
-    expect(page).toMatch(/図から削除：<\/span> <del class="dp-diff-removed">旧処理<\/del> <del class="dp-diff-removed">確認 → 旧処理<\/del>/);
+    expect(page).toMatch(/図から削除:<\/span> <del class="dp-diff-removed">旧処理<\/del> <del class="dp-diff-removed">確認 → 旧処理<\/del>/);
   });
 });

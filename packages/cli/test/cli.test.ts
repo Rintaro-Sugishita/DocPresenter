@@ -97,7 +97,7 @@ describe('export', () => {
     give({ 'docs/a.md': '# a\n' });
     const { code, said } = await run('export', join(dir, 'docs/a.md'));
     expect(code).toBe(2);
-    expect(said).toContain('output: が無いので');
+    expect(said).toContain('output: がないため');
   });
 
   it('文書に図の形式だけを頼むと誤り', async () => {
@@ -142,7 +142,7 @@ describe('export（表）', () => {
     give({ 'docs/a.table': TABLE, 'docs/b.table': TABLE });
     await run('export', '--to', 'json');
     const again = await run('export', '--to', 'json');
-    expect(again.said).toContain('書き出し 0 件、変わらないので飛ばしたもの 2 件');
+    expect(again.said).toContain('書き出し 0 件、変更なしでスキップ 2 件');
     rmSync(join(dir, 'docs/b.table'));
     const pruned = await run('export', '--to', 'json');
     expect(pruned.said).toContain('削除 1 件');
@@ -223,11 +223,11 @@ describe('init と new', () => {
     const again = await runFrom(from, 'init');
     expect(again.code).toBe(0);
     expect(again.said).toContain('作成 0 件、更新 0 件、追記 0 件');
-    expect(again.said).toContain('最初の文書は作っていません');
+    expect(again.said).toContain('最初の文書は作成していません');
 
     const made = await run('new', 'doc', join(dir, 'docs/order/design'), '--title', '注文', '--series', 'SD-ORD-');
     expect(made.code).toBe(0);
-    expect(made.said).toContain('docs/order/design.md を作りました（文書番号 SD-ORD-001）');
+    expect(made.said).toContain('docs/order/design.md を作成しました（文書番号 SD-ORD-001）');
     const text = readFileSync(join(dir, 'docs/order/design.md'), 'utf8');
     expect(text).toMatch(/^document: SD-ORD-001$/m);
     expect(text).toContain('../../shared/');                     // {{root}} は 2 段上
@@ -248,7 +248,7 @@ describe('init と new', () => {
     give({ 'docs/a.md': '---\ndocument: SD-A-001\n---\n# a\n', 'docs/b.dgm': 'flow {\n}\n' });
     const taken = await run('new', 'doc', join(dir, 'docs/c'), '--title', 'c', '--number', 'SD-A-001');
     expect(taken.code).toBe(1);
-    expect(taken.said).toContain('文書番号 SD-A-001 は docs/a.md が使っています');
+    expect(taken.said).toContain('文書番号 SD-A-001 は docs/a.md で使用されています');
     expect((await run('new', 'doc', join(dir, 'docs/a'), '--title', 'a')).code).toBe(1);
     expect((await run('new', 'doc', join(dir, 'docs/c'))).code).toBe(2);
     expect((await run('new', 'diagram', join(dir, 'docs/b'))).code).toBe(1);

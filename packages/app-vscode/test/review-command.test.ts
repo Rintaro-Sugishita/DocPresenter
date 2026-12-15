@@ -68,7 +68,7 @@ describe('PDF の注釈を指摘として取り込むコマンド', () => {
 
     await importReview(output(), Uri.file('/w/out/build/a.pdf'));
     expect(held.get('reviews/round-1.review.yml')).toBe(after);
-    expect(shown.some(message => message.includes('すでに入っています'))).toBe(true);
+    expect(shown.some(message => message.includes('既に取り込まれています'))).toBe(true);
   });
 
   it('PDF に載せた指摘への返信は、聞かずにその指摘の下に入る', async () => {

@@ -384,9 +384,9 @@ describe('単独の線', () => {
       'free {\n  rule1 --\n  box1 [箱]\n}\n'
       + 'layout {\n  rule1 @ (0,0) 100x0\n  box1 @ (0,40)\n}\n'
       + 'style {\n  rule1 { arrow: ひだり, weight: 0 }\n  box1 { arrow: end }\n}\n'));
-    expect(laid.diagnostics.join(' / ')).toContain('arrow に書けるのは');
-    expect(laid.diagnostics.join(' / ')).toContain('太さは正の数で書いてください');
-    expect(laid.diagnostics.join(' / ')).toContain('arrow を持てるのは線だけです: box1');
+    expect(laid.diagnostics.join(' / ')).toContain('arrow に指定できるのは');
+    expect(laid.diagnostics.join(' / ')).toContain('太さは正の数で指定してください');
+    expect(laid.diagnostics.join(' / ')).toContain('arrow を指定できるのは線だけです: box1');
   });
 });
 
@@ -494,7 +494,7 @@ describe('入れ物', () => {
       '  frame @ (0, 0) 300x60',
       '  stack frame (down; gap: 10; pad: 10) { a ; b }',
       '}');
-    expect(laid.diagnostics.join(' / ')).toContain('入れ物に中身が入りきりません: frame');
+    expect(laid.diagnostics.join(' / ')).toContain('入れ物に中身が収まりません: frame');
     expect(laid.boxes.has('b')).toBe(true);       // 隠さない
   });
 
@@ -504,7 +504,7 @@ describe('入れ物', () => {
       'layout {',
       '  stack frame (down) { a }',
       '}');
-    expect(laid.diagnostics.join(' / ')).toContain('入れ物の置き場所がありません: frame');
+    expect(laid.diagnostics.join(' / ')).toContain('入れ物を配置できる場所がありません: frame');
   });
 
   it('tabs：見出しは全部、中身は 1 枚だけ', () => {
@@ -630,7 +630,7 @@ describe('行を持つ部品', () => {
     const laid = layOutDiagram(withParts(parseDiagram(
       'use "default"\n\nfree {\n  box textbox: {\n    - あ\n  }\n}\n'
       + 'layout {\n  box @ (0,0)\n}\n'), () => undefined));
-    expect(laid.diagnostics.join(' ')).toContain('この部品は一覧を持たない');
+    expect(laid.diagnostics.join(' ')).toContain('この部品は一覧を表示しない');
   });
 });
 
@@ -705,7 +705,7 @@ describe('画面部品', () => {
 
   it('読めない部品ファイルもそう言う', () => {
     expect(() => withParts(parseDiagram(screen('  idBox textbox:')), () => undefined))
-      .toThrow('部品の定義が読めません');
+      .toThrow('部品の定義を読み込めません');
   });
 
   it('自分で宣言した部品が、取り込んだものに勝つ', () => {

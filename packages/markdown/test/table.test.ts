@@ -54,7 +54,7 @@ describe('セル結合', () => {
 
   it('結合先が無ければ行番号付きで失敗する', () => {
     expect(() => parseTable('| a |\n|---|\n| ^ |')).toThrow(TableParseError);
-    expect(() => parseTable('| a |\n|---|\n| < |')).toThrow(/左に結合できるセルがない/);
+    expect(() => parseTable('| a |\n|---|\n| < |')).toThrow(/左に結合できるセルがありません/);
   });
 });
 

@@ -4,53 +4,53 @@
 import { defineMessages } from '@docpresenter/base';
 
 export const CLI_MESSAGES = defineMessages({
-  'cli.unknownOption': '知らないオプションです: {option}',
+  'cli.unknownOption': '不明なオプションです: {option}',
   'cli.noValue': '{option} は値を取りません',
-  'cli.needsValue': '{option} には値が要ります',
-  'cli.noCommand': 'コマンドを指定してください（{name} --help で一覧が出ます）',
-  'cli.unknownCommand': '知らないコマンドです: {command}（{name} --help で一覧が出ます）',
-  'cli.rootMissing': '作業場のフォルダがありません: {path}',
-  'cli.pathMissing': 'ありません: {path}',
-  'cli.outsideRoot': '{path} は作業場（{root}）の外にあります。--root で作業場を指定してください',
-  'cli.collision': '{first} と {second} が、どちらも {file} に書き出されます。--flat を外すか、別々に書き出してください',
-  'cli.unknownFormat': '知らない形式です: {format}（使えるのは {known}）',
+  'cli.needsValue': '{option} には値が必要です',
+  'cli.noCommand': 'コマンドを指定してください（{name} --help で一覧を表示します）',
+  'cli.unknownCommand': '不明なコマンドです: {command}（{name} --help で一覧を表示します）',
+  'cli.rootMissing': 'ワークスペースのフォルダがありません: {path}',
+  'cli.pathMissing': '見つかりません: {path}',
+  'cli.outsideRoot': '{path} はワークスペース（{root}）の外にあります。--root でワークスペースを指定してください',
+  'cli.collision': '{first} と {second} の書き出し先がどちらも {file} になります。--flat を外すか、別々に書き出してください',
+  'cli.unknownFormat': '不明な形式です: {format}（指定できるのは {known}）',
   'cli.formatMismatch': '{path} は {format} に書き出せません（書き出せるのは {allowed}）',
   'cli.notDrawing': '{path} は図（.dgm）ではありません',
   'cli.badLang': '--lang は ja か en で指定してください: {value}',
   'cli.badScale': '--scale は正の数で指定してください: {value}',
-  'cli.noChromium': 'PNG と PDF を書くための Chromium 系ブラウザが見つかりません。Chrome か Edge を入れるか、--chromium <path> で場所を指定してください（環境変数 DOCPRESENTER_CHROMIUM でも可）',
-  'cli.chromiumMissing': '指定された Chromium がありません: {path}',
+  'cli.noChromium': 'PNG と PDF の出力に使う Chromium 系ブラウザが見つかりません。Chrome か Edge をインストールするか、--chromium <path> で場所を指定してください（環境変数 DOCPRESENTER_CHROMIUM でも指定できます）',
+  'cli.chromiumMissing': '指定された Chromium が見つかりません: {path}',
   'cli.nothing': '対象のファイルがありません',
-  'cli.parts': '{path} は部品の定義なので、絵にはなりません',
-  'cli.overlaySvg': '{path} は画面キャプチャへの注釈なので SVG にはなりません（PNG にはなります）',
+  'cli.parts': '{path} は部品の定義のため、画像には変換できません',
+  'cli.overlaySvg': '{path} は画面キャプチャへの注釈のため、SVG には変換できません（PNG には変換できます）',
   'cli.wrote': '{file}（{source} → {format}、{size} KB）',
   'cli.failed': '{path}: {format} に書き出せませんでした: {message}',
   'cli.exportSummary': '{written} 件を書き出しました。失敗 {failed} 件',
   'cli.label.error': 'エラー',
   'cli.label.warning': '警告',
-  'cli.label.info': 'お知らせ',
-  'cli.checkDrawings': '図 {drawings} 件を確かめました。エラー {errors} 件、警告 {warnings} 件（何も書き出していません）',
+  'cli.label.info': '情報',
+  'cli.checkDrawings': '図 {drawings} 件を検証しました。エラー {errors} 件、警告 {warnings} 件（書き出しは行っていません）',
   'cli.format.formatted': '{path} を整形しました',
   'cli.format.needed': '{path} は整形されていません',
-  'cli.format.summaryWrite': '図 {count} 件のうち、整形したもの {changed} 件、読めないもの {failed} 件',
-  'cli.format.summary': '図 {count} 件のうち、整形が要るもの {changed} 件、読めないもの {failed} 件',
-  'cli.items.synced': '{table} を {path} に合わせました',
-  'cli.items.created': '{table} を {path} から作り、結びました',
-  'cli.items.linked': '{path} に、もうある {table} を結びました',
-  'cli.items.needed': '{table} は {path} と揃っていません',
-  'cli.items.summaryWrite': '項目一覧のある画面 {count} 件のうち、表を合わせたもの {changed} 件、読めないもの {failed} 件',
-  'cli.items.summary': '項目一覧のある画面 {count} 件のうち、表を合わせる必要があるもの {changed} 件、読めないもの {failed} 件',
+  'cli.format.summaryWrite': '図 {count} 件のうち、整形 {changed} 件、読み込めないもの {failed} 件',
+  'cli.format.summary': '図 {count} 件のうち、整形が必要なもの {changed} 件、読み込めないもの {failed} 件',
+  'cli.items.synced': '{table} を {path} に合わせて更新しました',
+  'cli.items.created': '{table} を {path} から作成し、関連付けました',
+  'cli.items.linked': '{path} に、既存の {table} を関連付けました',
+  'cli.items.needed': '{table} は {path} と一致していません',
+  'cli.items.summaryWrite': '項目一覧のある画面 {count} 件のうち、表を更新したもの {changed} 件、読み込めないもの {failed} 件',
+  'cli.items.summary': '項目一覧のある画面 {count} 件のうち、表の更新が必要なもの {changed} 件、読み込めないもの {failed} 件',
   'cli.dryRun': '（--write を付けると書き込みます）',
-  'cli.new.needsPath': '作るファイルのパスを指定してください',
-  'cli.new.onePath': '一度に作れるのは 1 つです',
-  'cli.new.exists': '{path} はもうあります。上書きはしません',
-  'cli.new.badKind': '--kind は flow・swim・free・screen のどれかで指定してください: {value}',
-  'cli.new.made': '{path} を作りました',
+  'cli.new.needsPath': '作成するファイルのパスを指定してください',
+  'cli.new.onePath': '一度に作成できるのは 1 つだけです',
+  'cli.new.exists': '{path} は既に存在します。上書きはしません',
+  'cli.new.badKind': '--kind は flow・swim・free・screen のいずれかで指定してください: {value}',
+  'cli.new.made': '{path} を作成しました',
   'cli.name.empty': '名前が空です',
-  'cli.name.characters': '「{name}」にはファイル名に使えない文字があります（\\ : * ? " < > |）',
-  'cli.name.reserved': '「{name}」は Windows が予約している名前なので使えません',
-  'cli.name.ending': '「{name}」は空白か . で始まる・終わるので使えません',
-  'cli.help.dgm': `dgm — .dgm の図を書き出す・確かめる・整形する
+  'cli.name.characters': '「{name}」にはファイル名に使用できない文字が含まれています（\\ : * ? " < > |）',
+  'cli.name.reserved': '「{name}」は Windows の予約名のため使用できません',
+  'cli.name.ending': '「{name}」は空白かピリオドで始まるか終わるため、使用できません',
+  'cli.help.dgm': `dgm — .dgm の図の書き出し・検証・整形
 
 使い方:
   dgm export [<ファイル|フォルダ>...] [--to svg,png] [--out <dir>] [--flat]
@@ -59,36 +59,36 @@ export const CLI_MESSAGES = defineMessages({
   dgm items  [<ファイル|フォルダ>...] [--write] [--check] [--create]
   dgm new    <ファイル> [--kind flow|swim|free|screen]
 
-  ファイルとフォルダはいくつでも指定でき、フォルダは中の .dgm を全部扱います。
-  何も指定しなければ作業場全体です。
+  ファイルとフォルダはいくつでも指定でき、フォルダを指定すると中の .dgm をすべて対象にします。
+  何も指定しなければワークスペース全体が対象です。
 
 export:
-  -t, --to <形式>        svg・png（カンマ区切りか、繰り返し）。既定は svg
-  -o, --out <dir>        書き出し先。既定は作業場の out/build/
-      --flat             フォルダ構成を保たず、書き出し先の直下に置く
-      --scale <n>        PNG の倍率（既定 2）
+  -t, --to <形式>        svg・png（カンマ区切りか、繰り返し指定）。既定は svg
+  -o, --out <dir>        書き出し先。既定はワークスペースの out/build/
+      --flat             フォルダ構成を保持せず、書き出し先の直下に置く
+      --scale <n>        PNG の拡大率（既定 2）
       --background <色>  PNG の背景（既定 white。transparent で透明）
-      --chromium <path>  PNG を描くブラウザ（既定はこの機械の Chrome / Edge）
+      --chromium <path>  PNG の描画に使うブラウザ（既定はこの PC の Chrome / Edge）
 check:
-      --strict           警告でも終了コード 1 にする
+      --strict           警告がある場合も終了コード 1 にする
 format:
-      --write            書き換える（無ければ整形が要る図を挙げるだけ）
-      --check            整形が要る図があれば終了コード 1 にする（CI 向け）
-items:                   画面の項目一覧（items "….table"）に、画面の項目を画面の順で並べる
-      --write            表を書き換える（無ければ揃っていない表を挙げるだけ）
-      --check            揃っていない表があれば終了コード 1 にする（CI 向け）
-      --create           項目一覧の無い画面に、横に <画面>-items.table を作って結ぶ（書き込む）
-new:                     新しい図を作る（既にあるファイルは上書きしない）
+      --write            ファイルを書き換える（指定しなければ、整形が必要な図を一覧表示するだけ）
+      --check            整形が必要な図があれば終了コード 1 にする（CI 向け）
+items:                   画面の項目一覧（items "….table"）に、画面の項目を画面の順序で並べる
+      --write            表を書き換える（指定しなければ、一致していない表を一覧表示するだけ）
+      --check            一致していない表があれば終了コード 1 にする（CI 向け）
+      --create           項目一覧のない画面に、同じ場所に <画面>-items.table を作成して関連付ける（書き込む）
+new:                     新しい図を作成する（既存のファイルは上書きしない）
       --kind flow|swim|free|screen
-                         矢印から並べる図か、置いた所に描く図か、項目一覧つきの画面か（既定 flow）
+                         自動配置の図・自由配置の図・項目一覧付きの画面のいずれか（既定 flow）
 
 共通:
-      --root <dir>       作業場のルート（既定は .docpresenter/ か .git のある所）
-      --lang ja|en       表示の言語（既定はこの機械の言語設定）
-      --json             結果を JSON で出す
-  -q, --quiet            結果のまとめと誤りだけを出す
-  -h, --help             この説明
-  -v, --version          版
+      --root <dir>       ワークスペースのルート（既定は .docpresenter/ か .git があるフォルダ）
+      --lang ja|en       表示言語（既定はこの PC の言語設定）
+      --json             結果を JSON で出力する
+  -q, --quiet            結果の概要とエラーだけを出力する
+  -h, --help             このヘルプを表示する
+  -v, --version          バージョンを表示する
 
 終了コード: 0 成功、1 内容の問題、2 使い方の誤り`,
 }, {

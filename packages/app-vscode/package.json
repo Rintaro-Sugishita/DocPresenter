@@ -2,7 +2,7 @@
   "name": "docpresenter",
   "displayName": "DocPresenter",
   "description": "%extension.description%",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "publisher": "rintaro-sugishita",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.md",
@@ -151,6 +151,11 @@
           ],
           "default": "auto",
           "description": "%config.colorScheme.description%"
+        },
+        "docpresenter.screenFullWidth": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.screenFullWidth.description%"
         },
         "docpresenter.watchExclude": {
           "type": "array",

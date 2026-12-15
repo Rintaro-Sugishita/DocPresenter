@@ -422,7 +422,7 @@ describe('部品を足す', () => {
   it('図形の行・ピン・絵の指定が 1 回で入る', () => {
     const source = 'free {\n  a [A]\n}\n\nlayout {\n  a @ (0, 0)\n}\n\nstyle {\n  theme: default\n}';
     const written = applyEdit(source, addNode(parseDiagram(source), source, {
-      shape: 'text', text: 'ルータ', at: { x: 40, y: 120 }, icon: 'net/router',
+      shape: 'text', text: 'ルーター', at: { x: 40, y: 120 }, icon: 'net/router',
     }));
     const file = parseDiagram(written);
     expect(file.nodes.map(n => n.id)).toEqual(['a', 'router1']);
@@ -432,7 +432,7 @@ describe('部品を足す', () => {
 
   it('セクションが無ければ、まとめて 1 回で作る', () => {
     const written = applyEdit(BARE, addNode(parseDiagram(BARE), BARE, {
-      shape: 'text', text: 'ルータ', at: { x: 10, y: 10 }, icon: 'net/router',
+      shape: 'text', text: 'ルーター', at: { x: 10, y: 10 }, icon: 'net/router',
     }));
     expect(written).toContain('layout {');
     expect(written).toContain('style {');
@@ -680,7 +680,7 @@ describe('入れ物の中での並べ替え', () => {
     // 図形の行も枠のピンも 1 文字も動かない
     expect(written).toContain('  a [あ]');
     expect(written).toContain('  frame @ (0, 0) 300x400');
-    expect(edit.description).toBe('並びを変える');
+    expect(edit.description).toBe('並び順を変更');
   });
 
   it('1 行で書かれた stack は、並べ替えると 1 行に 1 つずつになる', () => {
@@ -725,7 +725,7 @@ describe('一覧の行を変える', () => {
       items[2]!,
     ]);
     const written = applyEdit(ROWS, edit);
-    expect(edit.description).toBe('一覧を変える');
+    expect(edit.description).toBe('一覧を変更');
     expect(written).toContain('      - 営業\n      - 新しい行\n      - 管理 *');
     // ほかの行は 1 文字も動かない
     expect(written).toContain('  bare list:');
@@ -821,7 +821,7 @@ describe('部品を変える', () => {
   // 何が起きたかを名前で言う——黙って捨てないため。
   it('図形の種類を変えると、部品をやめたと言う', () => {
     const file = parseDiagram(SCREEN);
-    expect(setNodeShape(file, 'dept', 'ellipse').description).toBe('部品をやめて図形にする');
+    expect(setNodeShape(file, 'dept', 'ellipse').description).toBe('部品から図形に変更');
     expect(setNodeShape(file, 'plain', 'ellipse').description).toBe('図形の種類を変更');
   });
 
@@ -838,7 +838,7 @@ describe('部品を変える', () => {
   });
 });
 
-describe('入れ物に入れる', () => {
+describe('入れ物に追加', () => {
   const HOLDS = [
     'use "default"',
     '',
@@ -861,7 +861,7 @@ describe('入れ物に入れる', () => {
     const file = parseDiagram(HOLDS);
     const edit = putIntoContainer(file, HOLDS, 'frame', [['a'], ['loose'], ['b']], 'loose');
     const written = applyEdit(HOLDS, edit);
-    expect(edit.description).toBe('入れ物に入れる');
+    expect(edit.description).toBe('入れ物に追加');
     expect(written).toContain('{\n    a\n    loose\n    b\n  }');
     expect(written).not.toContain('loose @');
     expect(written).toContain('  frame @ (0, 0) 300x400');

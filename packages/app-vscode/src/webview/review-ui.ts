@@ -90,8 +90,12 @@ export function createReviewUi(options: ReviewUiOptions) {
       if (!page || !page.isConnected) return;
       const pane = page.parentElement;
       const shown = bubbles() ? placed.filter(one => one.shown) : [];
+      // The list beside the page says what each comment is: on the page, a
+      // tab is enough to say one is there.
+      const compact = !!panel && !panel.hidden;
       pane?.classList.toggle('dp-with-bubbles', shown.length > 0);
-      layoutBubbles(page, shown, { locale: options.locale(), onPick: key => pick(key) });
+      pane?.classList.toggle('dp-bubbles-compact', compact);
+      layoutBubbles(page, shown, { locale: options.locale(), onPick: key => pick(key), compact });
     });
   }
   const watcher = new ResizeObserver(() => layout());

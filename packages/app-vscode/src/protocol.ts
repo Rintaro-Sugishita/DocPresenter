@@ -71,6 +71,8 @@ export type ToView =
     readonly commitKey: CommitKey;
     /** Light or dark, or as VS Code's colour theme is (`docpresenter.colorScheme`). */
     readonly colorScheme?: ColorScheme;
+    /** The page as wide as the screen rather than its paper (`docpresenter.screenFullWidth`). */
+    readonly fullWidth?: boolean;
     /** VS Code's display language, so the editor speaks the same one as the host. */
     readonly locale: Locale;
     /** The repository's settings (`.docpresenter/settings.yml`), read. */
@@ -81,7 +83,7 @@ export type ToView =
   | { readonly kind: 'image'; readonly path: string; readonly url: string }
   /** A workbook saved, or added: its bytes, base64. */
   | { readonly kind: 'workbook'; readonly path: string; readonly data: string }
-  | { readonly kind: 'settings'; readonly commitKey: CommitKey; readonly colorScheme?: ColorScheme }
+  | { readonly kind: 'settings'; readonly commitKey: CommitKey; readonly colorScheme?: ColorScheme; readonly fullWidth?: boolean }
   /**
    * The workspace's own theme for the document on screen, in place of the one
    * the extension ships — sent on opening and whenever it is saved. Absent
@@ -188,6 +190,8 @@ export type FromView =
   | { readonly kind: 'reload' }
   /** The author switched the screen light or dark (or back to VS Code's), for every editor. */
   | { readonly kind: 'color-scheme'; readonly scheme: ColorScheme }
+  /** The author switched the page as wide as the screen, or back to its paper, for every editor. */
+  | { readonly kind: 'full-width'; readonly on: boolean }
   /** The author asked to export with what changed since an earlier version marked. */
   | { readonly kind: 'export-changes' }
   /** A table of the document, to be opened in Excel and written back when Excel saves it. */

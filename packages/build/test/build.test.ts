@@ -129,7 +129,7 @@ describe('成果物', () => {
   it('書けない形式は黙って落とさず、そう言う', async () => {
     const result = await build(workspace({ 'a.md': root('# A', '[pdf]'), ...THEME }));
     expect(result.artifacts).toEqual([]);
-    expect(result.diagnostics.some(d => d.message.includes('pdf の出力はこの環境では書き出せません'))).toBe(true);
+    expect(result.diagnostics.some(d => d.message.includes('この環境では pdf を書き出せません'))).toBe(true);
   });
 
   it('テーマが無ければエラー', async () => {
@@ -334,7 +334,7 @@ describe('Mermaid', () => {
     });
     const html = (path: string) => result.artifacts.find(a => a.path === path)?.text ?? '';
     expect(html('dist/a.html')).toContain('<script>window.__drawn = true;</script>');
-    expect(html('dist/b.html')).not.toContain('<script>');
+    expect(html('dist/b.html')).not.toContain('window.__drawn');
   });
 
   it('スクリプトが無ければ、コードのまま出ると言う', async () => {
