@@ -97,25 +97,25 @@ describe('新しい文書', () => {
     picks.inputs = ['T', 'x/'];
     await newDocument();
     expect(picks.refused).toEqual([
-      '\\ : * ? " < > | はファイル名に使えません',
-      'CON は Windows が予約している名前なので使えません',
-      '名前を入れてください（/ の前後も空にしない）',
+      '\\ : * ? " < > | はファイル名に使用できません',
+      'CON は Windows の予約名のため使用できません',
+      '名前を入力してください（/ の前後も空にはできません）',
     ]);
   });
 
   it('新しい系列は 001 から', async () => {
     give(REPO);
-    choosing(labels => labels.indexOf('新しい系列を作る…'));
+    choosing(labels => labels.indexOf('新しい系列を作成…'));
     picks.inputs = ['SD-PAY-'];
     expect(await pickNumber('t')).toBe('SD-PAY-001');
   });
 
   it('使われている番号は受け付けない', async () => {
     give(REPO);
-    choosing(labels => labels.indexOf('自分で入力する…'));
+    choosing(labels => labels.indexOf('直接入力…'));
     picks.inputs = ['SD-AUTH-002'];
     expect(await pickNumber('t')).toBeUndefined();
-    expect(picks.refused).toEqual(['SD-AUTH-002 はすでに docs/b.md で使われています']);
+    expect(picks.refused).toEqual(['SD-AUTH-002 は既に docs/b.md で使用されています']);
   });
 
   it('同じ名前の文書があれば作らない', async () => {
@@ -123,7 +123,7 @@ describe('新しい文書', () => {
     choosing(() => 0);
     picks.inputs = ['T', 'a'];
     await newDocument();
-    expect(picks.refused).toEqual(['docs/a.md はすでにあります']);
+    expect(picks.refused).toEqual(['docs/a.md は既に存在します']);
     expect(held.get('docs/a.md')).toBe(doc('SD-AUTH-001'));
   });
 

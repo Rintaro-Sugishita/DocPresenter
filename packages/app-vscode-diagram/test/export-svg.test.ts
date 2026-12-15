@@ -34,6 +34,6 @@ describe('SVG に書き出す', () => {
     give({ 'docs/bad.dgm': 'free {\n  a [A\n}\n', '/ext/media/theme.css': THEME });
     await exportSvg(Uri.file('/ext'), Uri.file('/w/docs/bad.dgm'));
     expect(held.has('docs/bad.svg')).toBe(false);
-    expect(shown[0]).toMatch(/^DocPresenter Diagram: docs\/bad\.dgm を読めないため、書き出しませんでした: /);
+    expect(shown[0]).toMatch(/^DocPresenter Diagram: docs\/bad\.dgm を読み込めないため、書き出しませんでした: /);
   });
 });

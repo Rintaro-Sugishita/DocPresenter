@@ -3,11 +3,11 @@
 import { defineMessages } from '@docpresenter/base';
 
 export const PPTX_MESSAGES = defineMessages({
-  'pptx.part': '部品の絵は PPTX にまだ出せない: {id}',
-  'pptx.tabs': 'タブの見出しは PPTX にまだ出せない: {id}',
-  'pptx.scroll': 'スクロールの印は PPTX にまだ出せない: {id}',
-  'pptx.unnamed': 'スライド {index}: どの図から作られたか分からない（名前が失われている）',
-  'pptx.unread': 'スライド {index}: PowerPoint で追加された「{name}」は読み戻せません（グラフ・SmartArt・図形・画像などは、文書や図のファイルで直してください）',
+  'pptx.part': '部品の絵はまだ PPTX に出力できません: {id}',
+  'pptx.tabs': 'タブの見出しはまだ PPTX に出力できません: {id}',
+  'pptx.scroll': 'スクロールの印はまだ PPTX に出力できません: {id}',
+  'pptx.unnamed': 'スライド {index}: どの図から作成されたか特定できません（名前が失われています）',
+  'pptx.unread': 'スライド {index}: PowerPoint で追加された「{name}」は取り込めません（グラフ・SmartArt・図形・画像などは、文書や図のファイルで修正してください）',
 }, {
   'pptx.part': 'Part pictures cannot go into PPTX yet: {id}',
   'pptx.tabs': 'Tab headings cannot go into PPTX yet: {id}',

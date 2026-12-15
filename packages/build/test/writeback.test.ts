@@ -50,7 +50,7 @@ describe('読み戻し', () => {
     const deck = moved(edited(pptx, 'flow.dgm', '<a:t>アカウントロック画面へ移動する</a:t>', '<a:t>ロック画面</a:t>'),
       'flow.dgm', 'c', 914400);
     const back = writeBack(deck, files).files.find(file => file.path === 'docs/flow.dgm')!;
-    expect(back.changes).toEqual(['b の文字を「ロック画面」に', 'c の位置を更新']);
+    expect(back.changes).toEqual(['b の文字を「ロック画面」に変更', 'c の位置を更新']);
     expect(back.text).toMatch(/^\s*c\s*@/m);
     expect(back.text).not.toMatch(/^\s*[ab]\s*@/m);
   });
@@ -71,7 +71,7 @@ describe('読み戻し', () => {
 
     const back = writeBack(edited(pptx, 'login.dgm', '<a:t>ホーム</a:t>', '<a:t>トップ</a:t>'), files);
     const login = back.files.find(file => file.path === 'docs/login.dgm')!;
-    expect(login.changes).toEqual(['b の文字を「トップ」に']);
+    expect(login.changes).toEqual(['b の文字を「トップ」に変更']);
     expect(login.text).toContain('b [トップ]');
     expect(login.text).not.toContain('150x56');
   });
@@ -116,7 +116,7 @@ describe('線のラベル', () => {
     const back = writeBack(changed, files);
     const flow = back.files.find(file => file.path === 'docs/flow.dgm')!;
     expect(flow.text).toBe(FLOW.replace('a --> b "在庫引き当て"', 'a --> b "引き当て済み"'));
-    expect(flow.changes).toEqual(['a → b の線のラベルを「引き当て済み」に']);
+    expect(flow.changes).toEqual(['a → b の線のラベルを「引き当て済み」に変更']);
     expect(back.diagnostics).toEqual([]);
   });
 });
@@ -162,7 +162,7 @@ describe('表の書き換え', () => {
     const back = writeBack(added, files);
     expect(back.files).toEqual([]);
     expect(back.diagnostics.map(one => one.message)).toEqual([
-      '1 枚目の表（docs/terms.table）は PowerPoint で行か列が増減しているため、セルを突き合わせられず読み戻せません（docs/terms.table を直してください）',
+      '1 枚目の表（docs/terms.table）は PowerPoint で行または列が増減しているため、セルを照合できず取り込めません（docs/terms.table を修正してください）',
     ]);
   });
 
@@ -176,7 +176,7 @@ describe('表の書き換え', () => {
     const back = writeBack(tableEdited(pptx, xml => xml.replace('<a:t>認可に用いる</a:t>', '<a:t>認可に使う</a:t>')), some);
     expect(back.files).toEqual([]);
     expect(back.diagnostics.map(one => one.message)).toEqual([
-      expect.stringContaining('この表は読み戻せません（一部の行だけの表'),
+      expect.stringContaining('この表は取り込めません（一部の行だけの表'),
     ]);
   });
 });

@@ -312,7 +312,7 @@ describe('ビルドのコマンド', () => {
     const made = [...written.keys()];
     expect(made).toContain('out/build/docs/design.html');
     expect(new TextDecoder().decode(written.get('out/build/docs/design.html'))).toContain('試し');
-    expect(output.lines.join('\n')).toContain('成果物 1 件');
+    expect(output.lines.join('\n')).toContain('出力ファイル 1 件');
   });
 
   it('PDF は書けないと、黙らずに言う', async () => {
@@ -324,7 +324,7 @@ describe('ビルドのコマンド', () => {
       appendLine(line: string) { this.lines.push(line); }, dispose() {} };
     await runBuild(output as never, ':root { --dp-text: #000 }');
     // まとめてのビルドでは書けない。開いた文書の PDF ボタンで書けると言う。
-    expect(output.lines.join('\n')).toContain('PDF は、文書を DocPresenter で開いて上の「PDF」ボタンで書き出せます');
+    expect(output.lines.join('\n')).toContain('PDF は、文書を DocPresenter で開き、上部の［PDF］ボタンで書き出せます');
     // 書けないものを黙って落とさない。HTML は出る。
     expect([...written.keys()]).toContain('out/build/docs/design.html');
   });

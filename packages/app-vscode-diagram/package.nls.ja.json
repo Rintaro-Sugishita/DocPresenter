@@ -1,13 +1,13 @@
 {
-  "extension.description": "図をテキストでも、キャンバス上でも描く。フローチャートや自由配置の図を .dgm ファイルに書き、色分け・入力候補・整形・SVG 書き出しができる。どの変更も読める Git の差分になる。",
+  "extension.description": "図をテキストでもキャンバス上でも描けます。フローチャートや自由配置の図を .dgm ファイルに記述し、色分け・入力候補・整形・SVG 書き出しができます。すべての変更が読みやすい Git の差分になります。",
   "customEditor.canvas.displayName": "DocPresenter Diagram（キャンバス）",
   "command.open.title": "DocPresenter Diagram で開く",
-  "command.openToSide.title": "DocPresenter Diagram を横に開く",
-  "command.format.title": "図を整形する（並び順と空白をそろえる）",
+  "command.openToSide.title": "DocPresenter Diagram で横に並べて開く",
+  "command.format.title": "図を整形（並び順と空白を揃える）",
   "command.exportSvg.title": "図を SVG に書き出す…",
   "command.exportHtml.title": "画面を HTML に書き出す…",
   "command.exportXaml.title": "画面を XAML（WPF）に書き出す…",
-  "command.toMermaid.title": "図を Mermaid（flowchart）に変換する",
-  "command.fromMermaid.title": "Mermaid の flowchart を図（.dgm）に変換する",
-  "command.renameShape.title": "図形の名前を変える（線・配置・項目一覧も一緒に変わります）"
+  "command.toMermaid.title": "図を Mermaid（flowchart）に変換",
+  "command.fromMermaid.title": "Mermaid の flowchart を図（.dgm）に変換",
+  "command.renameShape.title": "図形の名前を変更（線・配置・項目一覧も連動して変更）"
 }

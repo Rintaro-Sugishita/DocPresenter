@@ -31,11 +31,11 @@ describe('messages', () => {
   it('keeps Japanese as what an error and an edit say by default', () => {
     const phrase = BASE_MESSAGES.phrase('base.cancel');
     const error = new LocalizedError(phrase);
-    expect(error.message).toBe('やめる');
+    expect(error.message).toBe('キャンセル');
     expect(describeError(error, 'en')).toBe('Cancel');
     expect(describeError(new Error('plain'), 'en')).toBe('plain');
     const edit = { span: { start: 0, end: 0 }, text: '', ...described(phrase) };
-    expect(edit.description).toBe('やめる');
+    expect(edit.description).toBe('キャンセル');
     expect(localizeEdit(edit, 'en').description).toBe('Cancel');
   });
 });

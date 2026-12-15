@@ -371,6 +371,9 @@ The templates and theme set up by the command are **files in your repository**: 
 - **Light or dark:** the **◐ Auto** button at the top switches Auto (as VS Code's colour theme) → Light → Dark at each
   press. It is kept in the user setting `docpresenter.colorScheme` and applies to every document open. This is the screen
   only: exported PDFs and the like are unaffected.
+- **Full width:** **↔ Full width** at the top spreads the page to the width of the screen, the paper set aside on screen;
+  press it again for the paper's width. It is kept in the user setting `docpresenter.screenFullWidth`. The document's paper
+  and exported PDFs and the like are not changed.
 - **Reloading:** **↻** at the top (command "Reload This Editor from Disk") draws the screen again from the files, for when
   it did not follow a change (a file in a folder left unwatched, say).
 - **Leaving a folder unwatched:** for the output folder of a tool that writes many files at once, right-click the folder
@@ -454,6 +457,8 @@ Switch with **"Edit / Read (review)"** at the top of the screen (remembered per 
 - **Bubbles:** review comments and notes stay on the page as bubbles (review comments yellow, notes blue): those on words
   in the margin to the right of the page, those on a shape just above the shape. Switch them with **"Comments"** at the
   top (in Edit this hides the marks too; in Read the marks stay, and hovering one shows the comment).
+  While the list of comments is open beside the page in Read, the words are in the list, and the margin shows only a tab
+  with the number, such as `#3` (press it to go to that comment in the list; resolved and won't-fix ones are faint).
 - **On a shape:** right-click a shape and choose **"Comment on this shape"** (Edit, a note) or **"Add a review comment on
   this shape"** (Read). It is anchored to that shape's line in the `.dgm`.
 - Where the text has changed since the comment, the mark is dotted and says so. Comments whose place can no longer
@@ -472,11 +477,14 @@ Switch with **"Edit / Read (review)"** at the top of the screen (remembered per 
 | Every document with `output:`, as each one says | **"DocPresenter: Export Every Output (as each document's output: says)"** |
 | Every document with `output:`, in formats you choose | **"DocPresenter: Export Every Output in Formats of My Choice…"** (choose from HTML / PDF / PPTX; this overrides `output:`) |
 
-- Each export asks **what goes in** (the drawings' callouts; for a PDF, the review comments and answers as annotations; for HTML,
-  whether the page spreads to the browser's width). The settings `docpresenter.exportDiagramNotes`, `docpresenter.pdfReviewNotes`
-  and `docpresenter.htmlFullWidth` say what is ticked to begin with; Enter exports as they say.
-- HTML spreads to **the width of the browser window** unless told otherwise: it is read on screen, where there is no paper.
-  Unticked, it is as wide as the theme's paper. Printed, it is the paper's either way.
+- Each export asks **what goes in** (the drawings' callouts; for a PDF, the review comments and answers as annotations). The
+  settings `docpresenter.exportDiagramNotes` and `docpresenter.pdfReviewNotes` say what is ticked to begin with; Enter
+  exports as they say.
+- HTML opens as wide as **the browser window**: it is read on screen, where there is no paper. To have it open as wide as the
+  theme's paper, turn the setting `docpresenter.htmlFullWidth` off. Printed, it is the paper's either way.
+- The exported HTML has buttons at its top right, **↔ Full width** and **☀ Light / ☾ Dark**, for the reader.
+  The width is the export's again at each opening; light or dark is remembered by that browser. Printed, the buttons are
+  not there, and the page is light and the paper's width.
 - Exports go to `out/build` (set `docpresenter.outDir` to change it), keeping the workspace's folders (`docs/order/design.md` → `out/build/docs/order/design.pdf`).
 - PDF pages are laid out by DocPresenter's own screen. When exporting several documents, a "DocPresenter export" panel
   opens beside the editor and closes when done. Fonts installed on this PC are embedded

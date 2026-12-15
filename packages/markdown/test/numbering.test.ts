@@ -26,7 +26,7 @@ describe('図表の採番', () => {
   it('ラベルの種別が拡張子と食い違えば警告する', () => {
     const r = resolve('# 題名\n\n@import "a.dgm" {#tbl-wrong}');
     expect(r.diagnostics[0]!.severity).toBe('warning');
-    expect(r.diagnostics[0]!.message).toContain('食い違う');
+    expect(r.diagnostics[0]!.message).toContain('一致しません');
   });
 });
 

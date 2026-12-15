@@ -10,6 +10,7 @@ import {
   type DiffMarks, type DocumentFile,
   type ResolvedDocument, type ResourceLoader, hasMath, KATEX_STYLE, MATH_RULES, TASK_STYLE,
 } from '@docpresenter/markdown';
+import { DARK_CLASS, DARK_EXTRA_STYLE, darkStyle } from '@docpresenter/base';
 import { parse as parseYaml } from 'yaml';
 import { asLf, type Workspace } from './workspace.js';
 import { BUILD_MESSAGES } from './messages.js';
@@ -67,6 +68,12 @@ export interface PageOptions {
    * the theme's as ever.
    */
   readonly fullWidth?: boolean;
+  /**
+   * Whether the page carries its own buttons for the screen: light or dark,
+   * and as wide as the window or as the paper. A page written as HTML has
+   * them; a page laid out for a PDF does not. Printed, they are not there.
+   */
+  readonly screenControls?: boolean;
 }
 
 /**
@@ -77,6 +84,30 @@ export interface PageOptions {
  */
 const FULL_WIDTH_STYLE = '@media screen { body { max-width: none; margin-left: 0; margin-right: 0;'
   + ' padding-left: clamp(1.5em, 4vw, 5em); padding-right: clamp(1.5em, 4vw, 5em); } }';
+
+/** The class on `<html>` that spreads the page, when its own button does it. */
+const FULL_WIDTH_CLASS = 'dp-full-width';
+
+/** The same, switched by the page's button rather than fixed at export. */
+const FULL_WIDTH_SWITCHED = `@media screen { html.${FULL_WIDTH_CLASS} body { max-width: none; margin-left: 0; margin-right: 0;`
+  + ' padding-left: clamp(1.5em, 4vw, 5em); padding-right: clamp(1.5em, 4vw, 5em); } }';
+
+/**
+ * The page's own buttons, top right, out of the way of the text. Light, so
+ * that the dark rules made from it turn it dark with the page.
+ */
+const SCREEN_BAR_STYLE = '.dp-screen-bar { position: fixed; top: 8px; right: 8px; z-index: 50; display: flex; gap: 4px; }'
+  + ' .dp-screen-bar button { font: 12px/1.4 system-ui, sans-serif; cursor: pointer; opacity: .8;'
+  + ' background: #ffffff; color: #3a4048; border: 1px solid #c9ced6; border-radius: 4px; padding: 3px 10px; }'
+  + ' .dp-screen-bar button:hover, .dp-screen-bar button:focus-visible { opacity: 1; border-color: #1f5fa8; color: #1f5fa8; }'
+  + ' .dp-screen-bar .dp-screen-width[aria-pressed="true"] { background: #e8f0fb; border-color: #1f5fa8; color: #1f5fa8; }'
+  + ' @media print { .dp-screen-bar { display: none; } }';
+
+/**
+ * What the page looks like on a browser that shows it on its own: a white
+ * ground, said out loud so that the dark ground is made from it.
+ */
+const SCREEN_GROUND = '@media screen { html { background: #ffffff; } }';
 
 export function renderPage(options: PageOptions): string {
   const { document, resolved, style } = options;
@@ -122,7 +153,9 @@ export function renderPage(options: PageOptions): string {
 ${MATH_RULES}</style>`] : []),
     // The paper the document names, over the theme's: the PDF is cut to it.
     ...(paper === undefined ? [] : [`<style>:root { ${paperStyle(paper)} }</style>`]),
-    ...(options.fullWidth ? [`<style>${FULL_WIDTH_STYLE}</style>`] : []),
+    ...(options.screenControls
+      ? screenStyles(style, options.fullWidth === true, body.includes('class="dp-annotation"'))
+      : options.fullWidth ? [`<style>${FULL_WIDTH_STYLE}</style>`] : []),
     '</head><body>',
     front(options, titled?.title),
     body,
@@ -135,20 +168,78 @@ ${MATH_RULES}</style>`] : []),
     // A drawing with notes gets a switch for them, as in the editor. Printed,
     // the switch is not there and the notes are as the page shows them.
     ...(body.includes('class="dp-annotation"') ? [notesSwitch(resolved.locale)] : []),
+    ...(options.screenControls ? [screenBar(resolved.locale)] : []),
     '</body></html>',
   ].join('\n');
 }
 
 /** The page's switch for each drawing's notes: a button on the figure, shown or hidden. */
+/**
+ * The styles of a page that switches itself: the width its button spreads,
+ * and the dark colours, made from every light sheet the page has — the
+ * theme's included, a team's own theme too. Dark is for the screen only: the
+ * rules sit in `@media screen`, so a page printed in the dark prints light.
+ * The page opens wide or not as the export said, and light or dark as the
+ * reader last left a page in that browser, else light.
+ */
+function screenStyles(theme: string, wide: boolean, notes: boolean): string[] {
+  const light = [SCREEN_GROUND, BASE_PAGE_STYLE, theme, ...(notes ? [NOTES_SWITCH_STYLE] : []), SCREEN_BAR_STYLE].join('\n');
+  return [
+    // Before anything is drawn, so the page does not flash light first.
+    `<script>(function () { var root = document.documentElement;${wide ? ` root.classList.add('${FULL_WIDTH_CLASS}');` : ''}`
+      + ` try { var said = localStorage.getItem('${SCHEME_KEY}'); } catch (e) {}`
+      + ` if (said === 'dark') root.classList.add('${DARK_CLASS}'); })();</script>`,
+    `<style>${SCREEN_GROUND}\n${FULL_WIDTH_SWITCHED}\n${SCREEN_BAR_STYLE}</style>`,
+    `<style>@media screen {\n${DARK_EXTRA_STYLE}\n${darkStyle(light)}\n}</style>`,
+  ];
+}
+
+/**
+ * Where a browser keeps the reader's light or dark, for every page
+ * DocPresenter wrote. The width is not kept: it is the export's to say, and
+ * the button changes it for this reading only.
+ */
+const SCHEME_KEY = 'docpresenter.colorScheme';
+
+/** The buttons themselves: light or dark, and as wide as the window or as the paper. */
+function screenBar(locale: string): string {
+  const ja = locale === 'ja';
+  const say = {
+    light: ja ? '☀ ライト' : '☀ Light',
+    dark: ja ? '☾ ダーク' : '☾ Dark',
+    schemeTitle: ja ? 'ライト表示とダーク表示を切り替えます（印刷は常にライト表示です）'
+      : 'Switch between light and dark (printed, it is always light)',
+    width: ja ? '↔ 全幅表示' : '↔ Full width',
+    widthTitle: ja ? 'ページをウィンドウの幅に合わせて表示します。もう一度クリックすると用紙の幅に戻ります（印刷は常に用紙の幅です）'
+      : 'Fit the page to the window\'s width; click again for the paper\'s width (printed, it is always the paper\'s)',
+  };
+  return `<div class="dp-screen-bar" role="toolbar">`
+    + `<button type="button" class="dp-screen-width" title="${escape(say.widthTitle)}"></button>`
+    + `<button type="button" class="dp-screen-scheme" title="${escape(say.schemeTitle)}"></button></div>`
+    + `<script>(function () { var root = document.documentElement; var say = ${JSON.stringify(say)};`
+    + ` var scheme = document.querySelector('.dp-screen-scheme'); var width = document.querySelector('.dp-screen-width');`
+    + ` var keep = function (key, value) { try { localStorage.setItem(key, value); } catch (e) {} };`
+    // Each button says what the page is now, as the one in the editor does.
+    + ` var show = function () { var dark = root.classList.contains('${DARK_CLASS}'); var wide = root.classList.contains('${FULL_WIDTH_CLASS}');`
+    + ` scheme.textContent = dark ? say.dark : say.light; scheme.setAttribute('aria-pressed', String(dark));`
+    + ` width.textContent = say.width; width.setAttribute('aria-pressed', String(wide)); };`
+    + ` scheme.addEventListener('click', function () { var dark = root.classList.toggle('${DARK_CLASS}'); keep('${SCHEME_KEY}', dark ? 'dark' : 'light'); show(); });`
+    + ` width.addEventListener('click', function () { root.classList.toggle('${FULL_WIDTH_CLASS}'); show(); });`
+    + ` show(); })();</script>`;
+}
+
+/** The look of the notes' switch; the dark page makes its dark one from it. */
+const NOTES_SWITCH_STYLE = `.dp-notes-switch { float: right; font: 11px system-ui, sans-serif; cursor: pointer;`
+  + ` background: #fff8d6; border: 1px solid #c9a227; border-radius: 3px; padding: 2px 8px; }`
+  + ` .dp-annotations-off .dp-notes-switch { background: #fff; border-color: #c9ced6; }`
+  + ` @media print { .dp-notes-switch { display: none; } }`;
+
 function notesSwitch(locale: string): string {
   const label = locale === 'ja' ? '注釈' : 'Notes';
   const title = locale === 'ja'
-    ? '注釈の吹き出しを表示・非表示にします（非表示でも、図形にマウスを乗せると読めます）'
+    ? '注釈の吹き出しの表示・非表示を切り替えます（非表示でも、図形にマウスを合わせると表示されます）'
     : 'Show or hide the notes (hidden, a note still shows when the pointer rests on its shape)';
-  return `<style>.dp-notes-switch { float: right; font: 11px system-ui, sans-serif; cursor: pointer;`
-    + ` background: #fff8d6; border: 1px solid #c9a227; border-radius: 3px; padding: 2px 8px; }`
-    + ` .dp-annotations-off .dp-notes-switch { background: #fff; border-color: #c9ced6; }`
-    + ` @media print { .dp-notes-switch { display: none; } }</style>`
+  return `<style>${NOTES_SWITCH_STYLE}</style>`
     + `<script>document.querySelectorAll('.dp-figure').forEach(function (figure) {`
     + ` if (!figure.querySelector('.dp-annotation')) return;`
     + ` var button = document.createElement('button'); button.type = 'button'; button.className = 'dp-notes-switch';`

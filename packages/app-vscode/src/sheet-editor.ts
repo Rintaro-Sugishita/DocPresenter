@@ -233,6 +233,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         files, images, workbooks,
         commitKey: commitKey(),
         colorScheme: colorScheme(),
+        fullWidth: fullWidth(),
         locale: hostLocale(),
         ...(settings === undefined ? {} : { settings }),
       });
@@ -452,6 +453,12 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
             .update('colorScheme', message.scheme === 'auto' ? undefined : message.scheme, vscode.ConfigurationTarget.Global);
           return;
         }
+        // So is the width the page is shown at.
+        if (message.kind === 'full-width') {
+          await vscode.workspace.getConfiguration('docpresenter')
+            .update('screenFullWidth', message.on ? true : undefined, vscode.ConfigurationTarget.Global);
+          return;
+        }
         if (message.kind === 'open-external') {
           await openWithSystem(vscode.Uri.joinPath(root, ...message.path.split('/')));
           return;
@@ -565,8 +572,9 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     });
 
     const settings = vscode.workspace.onDidChangeConfiguration(event => {
-      if (event.affectsConfiguration('docpresenter.commitKey') || event.affectsConfiguration('docpresenter.colorScheme')) {
-        post({ kind: 'settings', commitKey: commitKey(), colorScheme: colorScheme() });
+      if (event.affectsConfiguration('docpresenter.commitKey') || event.affectsConfiguration('docpresenter.colorScheme')
+        || event.affectsConfiguration('docpresenter.screenFullWidth')) {
+        post({ kind: 'settings', commitKey: commitKey(), colorScheme: colorScheme(), fullWidth: fullWidth() });
       }
     });
 
@@ -640,6 +648,11 @@ function commitKey(): 'ctrl-enter' | 'enter' | 'shift-enter' | 'alt-enter' {
     ? written : 'ctrl-enter';
 }
 
+/** Whether the page is shown as wide as the screen, the paper set aside. */
+function fullWidth(): boolean {
+  return vscode.workspace.getConfiguration('docpresenter').get<boolean>('screenFullWidth') === true;
+}
+
 function colorScheme(): ColorScheme {
   const written = vscode.workspace.getConfiguration('docpresenter').get<string>('colorScheme');
   return written === 'light' || written === 'dark' ? written : 'auto';
@@ -682,6 +695,7 @@ ${exportBar ? `<div class="dp-export" role="toolbar" aria-label="${t('vscode.exp
     <button type="button" data-minutes="action" title="${t('vscode.minutes.actionTitle')}">${t('vscode.minutes.action')}</button>
   </span>
   <span class="dp-bar-gap"></span>
+  <button type="button" class="dp-width" aria-pressed="false"></button>
   <button type="button" class="dp-scheme" data-scheme="auto"></button>
   <button type="button" class="dp-reload" title="${t('vscode.reloadTitle')}" aria-label="${t('vscode.reloadTitle')}">↻</button>
   <span class="dp-export-label">${t('vscode.exportBar')}</span>

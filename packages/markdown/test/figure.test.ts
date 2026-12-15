@@ -93,7 +93,7 @@ describe('図の名前を変える', () => {
         return describeError(error, 'ja');
       }
     };
-    expect(refuse({ label: 'login' })).toContain('使えない');
+    expect(refuse({ label: 'login' })).toContain('使用できません');
     expect(refuse({ label: 'tbl-login' })).toContain('fig-');
     expect(refuse({ label: 'tbl-terms' })).toContain('fig-');
     expect(refuse({ label: 'sec-note' })).toContain('fig-');

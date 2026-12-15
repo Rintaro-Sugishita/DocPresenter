@@ -55,13 +55,32 @@ describe('未コミットの変更に付けた指摘', () => {
     expect(found.start).toBe(at(now, '管理者 は操作').start);
   });
 
-  it('コミットと同じファイルなら、未コミットとも書かず、git にも何も足さない', async () => {
+  it('コミットと同じファイルなら、未コミットとは書かず、そのコミットの中のファイルのオブジェクトを書く', async () => {
     give({ [key('docs/a.md')]: committed });
     const anchor = withContext({ file: 'docs/a.md', ...at(committed, '管理者 は利用者', '管理者') }, committed);
     const chosen = { file: 'reviews/s.review.yml' };
     expect(await addNote(root, 'docs/a.md', { anchor, precision: 'text', body: '登録の条件は' }, chosen)).toBeUndefined();
     const [comment] = parseReviewFile(held.get(key('reviews/s.review.yml'))!, 'reviews/s.review.yml');
     expect(comment!.uncommitted).toBe(false);
-    expect(comment!.snapshot).toBeUndefined();
+    expect(comment!.snapshot).toBe(run('rev-parse', 'HEAD:docs/a.md').trim());
+  });
+
+  it('コミットが amend で消えても、ファイルのオブジェクトから差分をたどる', async () => {
+    give({ [key('docs/a.md')]: committed });
+    const anchor = withContext({ file: 'docs/a.md', ...at(committed, '管理者 は操作', '管理者') }, committed);
+    const chosen = { file: 'reviews/t.review.yml' };
+    expect(await addNote(root, 'docs/a.md', { anchor, precision: 'text', body: '記録の保存期間は' }, chosen)).toBeUndefined();
+    const [comment] = parseReviewFile(held.get(key('reviews/t.review.yml'))!, 'reviews/t.review.yml');
+
+    // 文書は変えずに amend し、さらに編集してコミットする。元のコミットは
+    // もう読めないものとして（gc 後や別の clone）、オブジェクトだけで追う
+    run('commit', '-q', '--amend', '-m', 'first, amended');
+    const now = committed.replace('# 設計\n\n', '# 設計\n\n管理者 の定義を先に書く。\n\n');
+    writeFileSync(join(repo, 'docs', 'a.md'), now);
+    run('commit', '-q', '-am', 'second');
+    const kept = run('cat-file', 'blob', comment!.snapshot!);
+    expect(kept).toBe(committed);
+    const found = locateAnchor(comment as never, now, kept);
+    expect(found.start).toBe(at(now, '管理者 は操作').start);
   });
 });

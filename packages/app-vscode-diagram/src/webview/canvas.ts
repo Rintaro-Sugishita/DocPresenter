@@ -99,7 +99,7 @@ function useScheme(next: ColorScheme): void {
   schemeButton.dataset['scheme'] = next;
   schemeButton.textContent = now;
   schemeButton.title = say(
-    `画面の明るさ: ${now}。押すと 自動（VS Code のテーマに合わせる）→ ライト → ダーク の順に切り替わる。書き出す SVG などは変わらない`,
+    `画面の明るさ: ${now}。クリックするたびに 自動（VS Code のテーマに合わせる）→ ライト → ダーク の順に切り替わります。SVG などの出力には影響しません`,
     `Screen: ${now}. Press to switch Auto (as VS Code's theme) → Light → Dark. Exported SVGs and the like are not affected`);
 }
 schemeButton?.addEventListener('click', () => {

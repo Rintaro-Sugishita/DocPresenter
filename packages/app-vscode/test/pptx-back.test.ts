@@ -40,7 +40,7 @@ describe('PPTX の修正を読み戻すコマンド', () => {
     expect(saved).toContain('docs/flow.dgm');
     expect(said.lines.join('\n')).toContain('-   b [ホーム]');
     expect(said.lines.join('\n')).toContain('+   b [マイページ]');
-    expect(shown.some(message => message.includes('1 個のファイルに書き戻しました'))).toBe(true);
+    expect(shown.some(message => message.includes('1 個のファイルに反映しました'))).toBe(true);
   });
 
   it('選ばなければ何も書かない', async () => {
@@ -57,7 +57,7 @@ describe('PPTX の修正を読み戻すコマンド', () => {
     picks.dialog = [Uri.file('/w/out/build/a.pptx')];
     await readBackDeck(output());
     expect(held.get('docs/flow.dgm')).toBe(DGM);
-    expect(shown.some(message => message.includes('読み戻す変更がありません'))).toBe(true);
+    expect(shown.some(message => message.includes('取り込む変更がありません'))).toBe(true);
   });
 
   it('読んだあとで図が変わっていたら、書き戻さずに言う', async () => {
@@ -71,7 +71,7 @@ describe('PPTX の修正を読み戻すコマンド', () => {
     };
     await readBackDeck(output(), Uri.file('/w/out/build/a.pptx'));
     expect(held.get('docs/flow.dgm')).toBe(`# 外から\n${DGM}`);
-    expect(shown.some(message => message.includes('docs/flow.dgm') && message.includes('変わっていた'))).toBe(true);
+    expect(shown.some(message => message.includes('docs/flow.dgm') && message.includes('変更されていた'))).toBe(true);
   });
 });
 

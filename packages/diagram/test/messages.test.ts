@@ -15,7 +15,7 @@ describe('diagram messages', () => {
       expect(part.group).not.toMatch(/^diagram\./);
     }
     expect(stencilParts('en').find(part => part.name === 'net/router')?.label).toBe('Router');
-    expect(stencilParts().find(part => part.name === 'net/router')?.label).toBe('ルータ');
+    expect(stencilParts().find(part => part.name === 'net/router')?.label).toBe('ルーター');
   });
 
   // The menu of parts is grouped by the headings the library is written under.

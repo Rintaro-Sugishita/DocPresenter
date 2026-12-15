@@ -4,115 +4,115 @@
 import { defineMessages } from '@docpresenter/base';
 
 export const DOC_MESSAGES = defineMessages({
-  'doc.unsupported': '{path} は扱えません（.md・.dgm・.table を指定してください）',
-  'doc.table.removed': '削除しました: {file}（{source} が無くなったためです）',
-  'doc.table.wouldRemove': '{file} は {source} が無くなったので消せます（--no-prune のため残しています）',
-  'doc.table.edited': '{file} は {source} が無くなったが、書き出した後に書き換えられているので消しません',
-  'doc.table.summary': '表: 書き出し {written} 件、変わらないので飛ばしたもの {skipped} 件、削除 {removed} 件、失敗 {failed} 件',
-  'doc.table.notIgnored': '{ledger} は git の管理下にあり、.gitignore で除外されていません。書き出しの台帳は作業場のものなので、.gitignore に {name} を足してください',
-  'doc.table.stdoutOne': '-o - で標準出力に書けるのは 1 ファイルになるときだけです（表を 1 つ指定するか、--bundle を付けてください）',
-  'doc.table.stdoutTables': '-o - で標準出力に書けるのは表（.table）だけです',
-  'doc.table.optionsWithoutTable': '{option} は表（.table）を書き出すときだけ使えます',
-  'doc.noOutput': '{path} には output: が無いので、--to で形式を指定してください',
-  'doc.noFont': 'PDF に埋め込む日本語フォントが見つかりません。--font <ttf/ttc のパス> で指定してください（環境変数 DOCPRESENTER_FONT でも可）',
-  'doc.fontMissing': '指定されたフォントが読めません: {path}',
+  'doc.unsupported': '{path} は対象外です（.md・.dgm・.table を指定してください）',
+  'doc.table.removed': '削除しました: {file}（{source} がなくなったため）',
+  'doc.table.wouldRemove': '{file} は {source} がなくなったため削除できます（--no-prune が指定されているため残しています）',
+  'doc.table.edited': '{file} は {source} がなくなりましたが、書き出した後に変更されているため削除しません',
+  'doc.table.summary': '表: 書き出し {written} 件、変更なしでスキップ {skipped} 件、削除 {removed} 件、失敗 {failed} 件',
+  'doc.table.notIgnored': '{ledger} が git で管理され、.gitignore で除外されていません。書き出しの台帳は各ワークスペース固有のものなので、.gitignore に {name} を追加してください',
+  'doc.table.stdoutOne': '-o - で標準出力に書き出せるのは、出力が 1 ファイルの場合だけです（表を 1 つ指定するか、--bundle を付けてください）',
+  'doc.table.stdoutTables': '-o - で標準出力に書き出せるのは表（.table）だけです',
+  'doc.table.optionsWithoutTable': '{option} は表（.table）を書き出す場合にのみ使用できます',
+  'doc.noOutput': '{path} には output: がないため、--to で形式を指定してください',
+  'doc.noFont': 'PDF に埋め込む日本語フォントが見つかりません。--font <ttf/ttc のパス> で指定してください（環境変数 DOCPRESENTER_FONT でも指定できます）',
+  'doc.fontMissing': '指定されたフォントを読み込めません: {path}',
   'doc.badShowRemoved': '--show-removed は none か strike で指定してください: {value}',
-  'doc.noPdf': 'PDF は書けません: {message}',
-  'doc.noMermaid': 'Mermaid の図をスライドに描けません: {message}',
-  'doc.fetched': '取り込み {address}（{size} KB）',
+  'doc.noPdf': 'PDF を書き出せません: {message}',
+  'doc.noMermaid': 'Mermaid の図をスライドに描画できません: {message}',
+  'doc.fetched': '取得 {address}（{size} KB）',
   'doc.pdfReport': '{pages} ページ、{font}',
-  'doc.missingGlyphs': '欠字 {count}',
-  'doc.checked': '文書 {documents}・図 {drawings}・表 {tables} を確かめました。エラー {errors} 件、警告 {warnings} 件（何も書き出していません）',
+  'doc.missingGlyphs': '欠落文字 {count}',
+  'doc.checked': '文書 {documents}・図 {drawings}・表 {tables} を検証しました。エラー {errors} 件、警告 {warnings} 件（書き出しは行っていません）',
   'doc.import.nothing': 'import には .pptx か .pdf を指定してください',
   'doc.import.unsupported': '{path} は取り込めません（.pptx か .pdf を指定してください）',
   'doc.import.unchanged': '{path}: 変更なし',
   'doc.import.changed': '{path}: {changes}',
   'doc.import.pdf': '== {pdf}（文書 {document}、文書番号 {number}）',
-  'doc.import.pdfNoMap': '== {pdf}（DocPresenter の対応表が無いので、指摘は場所を持たずに orphaned として入ります）',
-  'doc.import.ours': 'PDF に載せていた指摘と回答 {count} 件は取り込みません',
+  'doc.import.pdfNoMap': '== {pdf}（DocPresenter の対応表がないため、指摘は位置を持たない orphaned として取り込みます）',
+  'doc.import.ours': 'PDF に含めていた指摘と回答 {count} 件は取り込みません',
   'doc.import.reply': '{round} #{id} への返信: {body}',
-  'doc.import.nowhere': '（場所なし）',
-  'doc.import.noRound': '{round} が無いので、返信 {count} 件を入れられません',
-  'doc.import.replies': '{round}: 返信 {added} 件を追加（除いたもの {skipped} 件）',
-  'doc.import.added': '{into}: {added} 件を追加（前に取り込んだので除いたもの {skipped} 件）',
+  'doc.import.nowhere': '（位置不明）',
+  'doc.import.noRound': '{round} がないため、返信 {count} 件を追加できません',
+  'doc.import.replies': '{round}: 返信 {added} 件を追加（スキップ {skipped} 件）',
+  'doc.import.added': '{into}: {added} 件を追加（取り込み済みのためスキップ {skipped} 件）',
   'doc.import.round': '{stem} へのレビュー',
-  'doc.title.needed': '--title で文書の題名を指定してください',
-  'doc.number.both': '--number と --series は一緒に指定できません',
+  'doc.title.needed': '--title で文書のタイトルを指定してください',
+  'doc.number.both': '--number と --series は同時に指定できません',
   'doc.number.empty': '文書番号が空です',
-  'doc.number.taken': '文書番号 {number} は {path} が使っています',
-  'doc.init.noPaths': 'init はパスを取りません。場所は --root で指定してください',
-  'doc.init.noGuide': '同梱の書き方の仕様書（init/guide.md）が見つかりません。npm run build:cli を実行してください',
+  'doc.number.taken': '文書番号 {number} は {path} で使用されています',
+  'doc.init.noPaths': 'init にはパスを指定できません。場所は --root で指定してください',
+  'doc.init.noGuide': '同梱の記法ガイド（init/guide.md）が見つかりません。npm run build:cli を実行してください',
   'doc.init.made': '作成 {path}',
   'doc.init.appended': '追記 {path}',
   'doc.init.updated': '更新 {path}',
-  'doc.init.kept': 'そのまま {path}',
-  'doc.init.done': '作業場を用意しました（作成 {made} 件、更新 {updated} 件、追記 {appended} 件、そのまま {kept} 件）。最初の文書は {document}（文書番号 {number}）',
-  'doc.init.doneNoDocument': '作業場を用意しました（作成 {made} 件、更新 {updated} 件、追記 {appended} 件、そのまま {kept} 件）。文書はもうあるので、最初の文書は作っていません（--name で作れます）',
-  'doc.new.what': 'new のあとに doc か diagram を指定してください',
-  'doc.new.made': '{path} を作りました（文書番号 {number}）',
-  'doc.new.noTemplate': 'ひな形 {name} がありません（あるのは {known}）',
-  'doc.help': `docpresenter — 設計書を書き出す・確かめる・整形する・取り込む
+  'doc.init.kept': '変更なし {path}',
+  'doc.init.done': 'ワークスペースを準備しました（作成 {made} 件、更新 {updated} 件、追記 {appended} 件、変更なし {kept} 件）。最初の文書は {document}（文書番号 {number}）です',
+  'doc.init.doneNoDocument': 'ワークスペースを準備しました（作成 {made} 件、更新 {updated} 件、追記 {appended} 件、変更なし {kept} 件）。文書が既にあるため、最初の文書は作成していません（--name で作成できます）',
+  'doc.new.what': 'new の後に doc か diagram を指定してください',
+  'doc.new.made': '{path} を作成しました（文書番号 {number}）',
+  'doc.new.noTemplate': 'ひな形 {name} がありません（使用できるのは {known}）',
+  'doc.help': `docpresenter — 設計書の書き出し・検証・整形・取り込み
 
 使い方:
   docpresenter export [<ファイル|フォルダ>...] [--to <形式>[,<形式>...]] [--out <dir>] [--flat]
   docpresenter check  [<ファイル|フォルダ>...] [--strict]
   docpresenter format [<ファイル|フォルダ>...] [--write] [--check]
   docpresenter import <file.pptx|file.pdf>... [--write] [--into <reviews/x.review.yml>]
-  docpresenter init   --title <題名> [--name <名前>] [--number <番号> | --series <接頭辞>]
-  docpresenter new doc <ファイル> --title <題名> [--number <番号> | --series <接頭辞>] [--template <ひな形>]
+  docpresenter init   --title <タイトル> [--name <名前>] [--number <番号> | --series <接頭辞>]
+  docpresenter new doc <ファイル> --title <タイトル> [--number <番号> | --series <接頭辞>] [--template <ひな形>]
   docpresenter new diagram <ファイル> [--kind flow|swim|free|screen]
 
-  ファイルとフォルダはいくつでも指定できます。何も指定しなければ作業場全体です。
-  フォルダから拾う .md は output: を持つ文書だけです（部品の .md は書き出しません）。
+  ファイルとフォルダはいくつでも指定できます。何も指定しなければワークスペース全体が対象です。
+  フォルダを指定した場合、対象となる .md は output: を持つ文書だけです（部品の .md は書き出しません）。
 
 export:
   -t, --to <形式>        .md は html・pdf・pptx、.dgm は svg・png、.table は json・csv・tsv・xlsx
-                         （カンマ区切りか、繰り返し）。無ければ .md は frontmatter の output: のとおり、
-                         .dgm は svg、.table は json。フォルダの中の .table は --to に表の形式があるときだけ
-  -o, --out <dir>        書き出し先。既定は作業場の out/build/（フォルダ構成を保つ）。- で標準出力（表 1 つのとき）
-      --flat             フォルダ構成を保たず、書き出し先の直下に置く
-      --chromium <path>  PDF と PNG を描くブラウザ（既定はこの機械の Chrome / Edge）
-      --font <path>      PDF に埋め込むフォント（既定はこの機械の日本語フォント）
-      --scale <n>        PNG の倍率（既定 2）
+                         （カンマ区切りか、繰り返し指定）。指定しなければ .md は frontmatter の output: のとおり、
+                         .dgm は svg、.table は json。フォルダ内の .table は --to に表の形式がある場合のみ
+  -o, --out <dir>        書き出し先。既定はワークスペースの out/build/（フォルダ構成を保持）。- で標準出力（表 1 つの場合）
+      --flat             フォルダ構成を保持せず、書き出し先の直下に置く
+      --chromium <path>  PDF と PNG の描画に使うブラウザ（既定はこの PC の Chrome / Edge）
+      --font <path>      PDF に埋め込むフォント（既定はこの PC の日本語フォント）
+      --scale <n>        PNG の拡大率（既定 2）
       --background <色>  PNG の背景（既定 white。transparent で透明）
-      --diff-from <rev|dir>   その版からの変更に印を付ける
-      --show-removed none|strike  消えた行の見せ方
-      --no-review-notes  PDF に指摘と回答を載せない（納品用）
-      --no-diagram-notes 図の注釈（style の note:）を書き出しに入れない
-      --paper-width      HTML をブラウザの幅に広げず、用紙の幅で出す
+      --diff-from <rev|dir>   指定した版からの変更箇所に印を付ける
+      --show-removed none|strike  削除箇所の表示方法
+      --no-review-notes  PDF に指摘と回答を含めない（納品用）
+      --no-diagram-notes 図の注釈（style の note:）を出力に含めない
+      --paper-width      HTML を開いたときの幅を、ブラウザの幅ではなく用紙の幅にする
       --range <名前>     表の名前付き範囲の行だけを書き出す
-      --raw              表のセルを記法を除かず、書かれたままの文字で出す
+      --raw              表のセルの文字を、記法を除かずにそのまま出力する
       --bundle           表の JSON を 1 つのファイル（tables.json）にまとめる
-      --force            変わっていない表も書き出す（既定は台帳 .table-export.json で変わったものだけ）
-      --no-prune         無くなった表の書き出しを消さず、挙げるだけにする
+      --force            変更のない表も書き出す（既定では台帳 .table-export.json をもとに、変更された表だけ）
+      --no-prune         なくなった表の書き出し結果を削除せず、一覧表示だけにする
       --no-bom           表の CSV・TSV の先頭に BOM を付けない
 check:
-      --strict           警告でも終了コード 1 にする
-format:                  .dgm を決まった形に整える
-      --write            書き換える（無ければ整形が要る図を挙げるだけ）
-      --check            整形が要る図があれば終了コード 1 にする（CI 向け）
-import:                  .pptx は図への読み戻し、.pdf は注釈を指摘として取り込む
-      --write            書き込む（無ければ書き込む中身を見せるだけ）
-      --into <file>      新しい指摘を入れるレビューファイル（.pdf のとき）
-init:                    作業場を用意する（VS Code の「作業場を初期化する」と同じ。既にあるファイルは上書きしない）
-      --title <題名>     最初の文書の題名（最初の文書を作るときは必須）
-      --name <名前>      最初の文書のファイル名。docs/ に置く（既定 design）。文書がもうある作業場では、
-                         これを指定したときだけ最初の文書を作る
-new doc:                 文書と改訂履歴をテンプレートから作る（.docpresenter/templates/ があればそれを使う。--template minutes で議事録）
-      --title <題名>     題名（必須）
-      --number <番号>    文書番号。使われていれば断る
-      --series <接頭辞>  その系列の次の番号を採る（新しい系列なら 001）。どちらも無ければ一番多い系列の次
+      --strict           警告がある場合も終了コード 1 にする
+format:                  .dgm を決まった形式に整形する
+      --write            ファイルを書き換える（指定しなければ、整形が必要な図を一覧表示するだけ）
+      --check            整形が必要な図があれば終了コード 1 にする（CI 向け）
+import:                  .pptx は修正を図に取り込み、.pdf は注釈を指摘として取り込む
+      --write            書き込む（指定しなければ、書き込む内容を表示するだけ）
+      --into <file>      新しい指摘を追加するレビューファイル（.pdf の場合）
+init:                    ワークスペースを準備する（VS Code の「ワークスペースを初期化」と同じ。既存のファイルは上書きしない）
+      --title <タイトル> 最初の文書のタイトル（最初の文書を作成する場合は必須）
+      --name <名前>      最初の文書のファイル名。docs/ に作成する（既定 design）。文書が既にあるワークスペースでは、
+                         これを指定した場合のみ最初の文書を作成する
+new doc:                 文書と改訂履歴をひな形から作成する（.docpresenter/templates/ があればそれを使用。--template minutes で議事録）
+      --title <タイトル> タイトル（必須）
+      --number <番号>    文書番号。既に使用されている場合はエラー
+      --series <接頭辞>  その系列の次の番号を採番する（新しい系列なら 001）。どちらもなければ最も多い系列の次の番号
 new diagram:
       --kind flow|swim|free|screen
-                         矢印から並べる図か、置いた所に描く図か、項目一覧つきの画面か（既定 flow）
+                         自動配置の図・自由配置の図・項目一覧付きの画面のいずれか（既定 flow）
 
 共通:
-      --root <dir>       作業場のルート（既定は .docpresenter/ か .git のある所）
-      --lang ja|en       表示と、書き出す文書の見出しの言語（既定はこの機械の言語設定）
-      --json             結果を JSON で出す
-  -q, --quiet            結果のまとめと誤りだけを出す
-  -h, --help             この説明
-  -v, --version          版
+      --root <dir>       ワークスペースのルート（既定は .docpresenter/ か .git があるフォルダ）
+      --lang ja|en       表示と、書き出す文書の見出しの言語（既定はこの PC の言語設定）
+      --json             結果を JSON で出力する
+  -q, --quiet            結果の概要とエラーだけを出力する
+  -h, --help             このヘルプを表示する
+  -v, --version          バージョンを表示する
 
 終了コード: 0 成功、1 内容の問題、2 使い方の誤り`,
 }, {

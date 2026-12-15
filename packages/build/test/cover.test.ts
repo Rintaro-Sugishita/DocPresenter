@@ -31,7 +31,7 @@ describe('表紙', () => {
     expect(body.indexOf('<h2')).toBeGreaterThan(-1);
     // 既定の欄
     expect(front).toContain('<dt>文書番号</dt><dd>F-001</dd>');
-    expect(front).toContain('<dt>作成</dt><dd>山田</dd>');
+    expect(front).toContain('<dt>作成者</dt><dd>山田</dd>');
   });
 
   it('リポジトリの設定で、出す欄・順・名前を決められ、空なら表を出さない', async () => {
