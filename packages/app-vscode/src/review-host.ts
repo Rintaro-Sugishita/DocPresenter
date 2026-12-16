@@ -13,7 +13,7 @@ import { anchorFileOf, documentNumberOf, isAbout, parseReviewFile } from '@docpr
 import type { Anchor, Precision } from '@docpresenter/base';
 import { t } from './l10n.js';
 import type { ReviewNoteMessage } from './protocol.js';
-import { git } from './workspace-files.js';
+import { git } from './git.js';
 
 const REVIEWS = '**/*.review.yml';
 const IGNORED = '**/{node_modules,out,dist,.git}/**';

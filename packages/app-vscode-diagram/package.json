@@ -17,6 +17,7 @@
     "作図", "図", "フローチャート", "構成図", "画面設計", "状態遷移図"
   ],
   "main": "./media/extension.cjs",
+  "browser": "./media/extension-web.js",
   "activationEvents": ["onLanguage:dgm", "workspaceContains:.docpresenter/icons.yml"],
   "contributes": {
     "languages": [

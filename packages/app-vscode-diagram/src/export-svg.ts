@@ -2,7 +2,7 @@
 // goes. The theme's drawing rules go inside it (`standaloneSvg`), so it looks
 // as it does in a document wherever it is opened.
 
-import { describeError } from '@docpresenter/base';
+import { base64Of, describeError } from '@docpresenter/base';
 import { parseDiagram, renderDiagram, standaloneSvg, withParts } from '@docpresenter/diagram';
 import * as vscode from 'vscode';
 import { DGM_LANGUAGE, librariesUsed } from './dgm-language.js';
@@ -82,7 +82,7 @@ export async function pictureData(
     if (icon === undefined || type === undefined || icon in found) continue;
     try {
       const bytes = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(drawing, '..', ...icon.split('/')));
-      found[icon] = `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
+      found[icon] = `data:${type};base64,${base64Of(bytes)}`;
     } catch { /* 読めない絵は名前で描かれる */ }
   }
   return found;

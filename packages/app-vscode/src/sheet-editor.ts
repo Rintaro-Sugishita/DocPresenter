@@ -12,7 +12,7 @@
 
 import * as vscode from 'vscode';
 import { openWithSystem } from './open-file.js';
-import { spanInFile } from '@docpresenter/base';
+import { base64Of, byteLength, spanInFile } from '@docpresenter/base';
 import { retargetImports, readSettings, SETTINGS_FILE } from '@docpresenter/markdown';
 import { unitsBefore } from './bytes.js';
 import { inWorkspace } from './paths.js';
@@ -25,7 +25,9 @@ import { addNote, deleteNote, loadNotes, updateNote, watchReviews } from './revi
 import { documentNumberOf, parseDocument } from '@docpresenter/markdown';
 import { themePaths } from '@docpresenter/build';
 import { PAGE_STYLE } from './page-style.js';
-import { onTablesMade, splitTables, tableToExcel } from './md-table-command.js';
+import { onTablesMade, splitTables } from './md-table-command.js';
+import { tableToExcel } from './excel-command.js';
+import { onWeb } from './platform.js';
 import { importedDocuments, importedWorkbooks, inParallel } from './document-imports.js';
 
 /**
@@ -73,7 +75,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     const { document } = editor;
     // The screen counts bytes of the LF text (protocol.ts).
     const before = document.getText(new vscode.Range(new vscode.Position(0, 0), editor.selection.active));
-    const offset = Buffer.byteLength(before.replace(/\r\n/g, '\n'), 'utf8');
+    const offset = byteLength(before.replace(/\r\n/g, '\n'));
     const key = document.uri.toString();
     for (const [panel, view] of this.views) {
       if (view.documentUri !== key) continue;
@@ -192,7 +194,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     /** A workbook, base64, as the screen is sent one. */
     const readWorkspaceBytes = async (path: string): Promise<string | undefined> => {
       const bytes = await readWorkspaceFile(path);
-      return bytes === undefined ? undefined : Buffer.from(bytes).toString('base64');
+      return bytes === undefined ? undefined : base64Of(bytes);
     };
 
     const open = async (): Promise<void> => {
@@ -589,7 +591,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     const workbookChanged = [workbookWatcher.onDidChange, workbookWatcher.onDidCreate].map(on => on(async uri => {
       if (/(^|\/)~\$/.test(uri.path) || isExcluded(pathOf(uri))) return;
       try {
-        post({ kind: 'workbook', path: pathOf(uri), data: Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('base64') });
+        post({ kind: 'workbook', path: pathOf(uri), data: base64Of(await vscode.workspace.fs.readFile(uri)) });
       } catch { /* 保存の途中。次の知らせで読む */ }
     }));
 
@@ -681,7 +683,7 @@ function page(webview: vscode.Webview, extensionUri: vscode.Uri, exportBar = tru
 <style>
 ${PAGE_STYLE}
 </style>
-</head><body>
+</head><body${onWeb ? ' data-web' : ''}>
 ${exportBar ? `<div class="dp-export" role="toolbar" aria-label="${t('vscode.exportBar')}">
   <span class="dp-modes" role="group" aria-label="${t('vscode.mode.group')}">
     <button type="button" data-mode="edit" aria-pressed="true">${t('vscode.mode.edit')}</button>
@@ -701,10 +703,8 @@ ${exportBar ? `<div class="dp-export" role="toolbar" aria-label="${t('vscode.exp
   <button type="button" class="dp-reload" title="${t('vscode.reloadTitle')}" aria-label="${t('vscode.reloadTitle')}">↻</button>
   <span class="dp-export-label">${t('vscode.exportBar')}</span>
   <button type="button" data-format="html">HTML</button>
-  <button type="button" data-format="pdf">PDF</button>
-  <button type="button" data-format="pptx">PPTX</button>
-  <button type="button" class="dp-export-changes" title="${t('vscode.changes.buttonTitle')}">${t('vscode.changes.button')}</button>
-  <span class="dp-export-status" role="status" aria-live="polite"></span>
+${onWeb ? '' : '  <button type="button" data-format="pdf">PDF</button>\n'}  <button type="button" data-format="pptx">PPTX</button>
+${onWeb ? '' : `  <button type="button" class="dp-export-changes" title="${t('vscode.changes.buttonTitle')}">${t('vscode.changes.button')}</button>\n`}  <span class="dp-export-status" role="status" aria-live="polite"></span>
 </div>` : ''}
 <div class="dp-main"><div id="editor"></div><aside class="dp-review-panel" hidden></aside></div>
 <script nonce="${nonce}" src="${media('webview.js')}"></script>

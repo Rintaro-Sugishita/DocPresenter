@@ -10,7 +10,7 @@
 // the CLI makes with its own browser.
 
 import * as vscode from 'vscode';
-import { openWithSystem } from './open-file.js';
+import { openWithSystem, revealFile } from './open-file.js';
 import {
   build, readGraph, renderPage, reviewSourceOf, themeOf, type Artifact, type FormatWriter,
 } from '@docpresenter/build';
@@ -20,7 +20,8 @@ import { describeError } from '@docpresenter/base';
 import { hostLocale, t } from './l10n.js';
 import { systemFonts } from './pdf-fonts.js';
 import type { ExportFormat, FromView, ToView } from './protocol.js';
-import { gitState, outDirOf, readWorkspace } from './workspace-files.js';
+import { gitState } from './git.js';
+import { outDirOf, readWorkspace } from './workspace-files.js';
 
 /** A WebView that answers the build's requests: an open editor, or the export panel. */
 export interface OpenView {
@@ -336,8 +337,7 @@ export async function exportAll(
       : vscode.window.showInformationMessage(`DocPresenter: ${said}`, reveal));
     const folder = vscode.workspace.workspaceFolders?.[0];
     if (choice === reveal && folder && result.written[0]) {
-      await vscode.commands.executeCommand('revealFileInOS',
-        vscode.Uri.joinPath(folder.uri, ...result.written[0].split('/')));
+      await revealFile(vscode.Uri.joinPath(folder.uri, ...result.written[0].split('/')));
     }
   } catch (error) {
     output.show(true);
@@ -355,7 +355,7 @@ async function offerToOpen(path: string): Promise<void> {
   const open = await vscode.window.showInformationMessage(
     `DocPresenter: ${t('vscode.export.done', { path })}`, opening, reveal);
   if (open === opening) await openWithSystem(uri);
-  if (open === reveal) await vscode.commands.executeCommand('revealFileInOS', uri);
+  if (open === reveal) await revealFile(uri);
 }
 
 /**

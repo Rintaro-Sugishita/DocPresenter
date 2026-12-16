@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { exportDocument, FORMAT_LABEL, type Changes, type OpenView } from './export-command.js';
 import { t } from './l10n.js';
 import type { ExportFormat } from './protocol.js';
-import { git } from './workspace-files.js';
+import { git } from './git.js';
 
 /** What the author picked last time, offered first next time. */
 interface Remembered { readonly from?: string; readonly format?: ExportFormat; readonly showRemoved?: 'none' | 'strike' }

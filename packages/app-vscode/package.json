@@ -18,6 +18,7 @@
     "設計書", "仕様書", "作図", "図", "表", "フローチャート", "画面設計", "レビュー"
   ],
   "main": "./media/extension.cjs",
+  "browser": "./media/extension-web.js",
   "activationEvents": ["onLanguage:markdown"],
   "extensionPack": ["rintaro-sugishita.docpresenter-diagram"],
   "contributes": {
@@ -77,17 +78,17 @@
       "editor/title": [
         { "command": "docpresenter.openEditor", "when": "resourceExtname == .md && !activeCustomEditorId", "group": "navigation@1" },
         { "command": "docpresenter.openToSide", "when": "resourceExtname == .md && !activeCustomEditorId", "group": "navigation@2" },
-        { "command": "docpresenter.openInExcel", "when": "resourceExtname == .table", "group": "navigation@1" },
+        { "command": "docpresenter.openInExcel", "when": "resourceExtname == .table && !isWeb", "group": "navigation@1" },
         { "command": "docpresenter.exportHtml", "when": "activeCustomEditorId == docpresenter.sheets", "group": "docpresenter@1" },
-        { "command": "docpresenter.exportPdf", "when": "activeCustomEditorId == docpresenter.sheets", "group": "docpresenter@2" },
+        { "command": "docpresenter.exportPdf", "when": "activeCustomEditorId == docpresenter.sheets && !isWeb", "group": "docpresenter@2" },
         { "command": "docpresenter.exportPptx", "when": "activeCustomEditorId == docpresenter.sheets", "group": "docpresenter@3" },
-        { "command": "docpresenter.exportChanges", "when": "activeCustomEditorId == docpresenter.sheets", "group": "docpresenter@4" }
+        { "command": "docpresenter.exportChanges", "when": "activeCustomEditorId == docpresenter.sheets && !isWeb", "group": "docpresenter@4" }
       ],
       "editor/context": [
         { "command": "docpresenter.openToSide", "when": "resourceExtname == .md && !activeCustomEditorId", "group": "navigation@9" },
-        { "command": "docpresenter.exportTables", "when": "resourceExtname == .table", "group": "docpresenter@1" },
+        { "command": "docpresenter.exportTables", "when": "resourceExtname == .table && !isWeb", "group": "docpresenter@1" },
         { "command": "docpresenter.splitMarkdownTables", "when": "editorLangId == markdown", "group": "docpresenter@5" },
-        { "command": "docpresenter.markdownTableToExcel", "when": "editorLangId == markdown", "group": "docpresenter@6" },
+        { "command": "docpresenter.markdownTableToExcel", "when": "editorLangId == markdown && !isWeb", "group": "docpresenter@6" },
         { "command": "docpresenter.pasteExcelTable", "when": "editorLangId == markdown && !editorReadonly", "group": "docpresenter@7" },
         { "command": "docpresenter.formatMarkdownTables", "when": "editorLangId == markdown && !editorReadonly", "group": "docpresenter@8" }
       ],
@@ -99,17 +100,17 @@
         { "command": "docpresenter.exportSingleMarkdownEmbedded", "when": "resourceExtname == .md", "group": "docpresenter@4" },
         { "command": "docpresenter.exportZip", "when": "resourceExtname == .md", "group": "docpresenter@5" },
         { "command": "docpresenter.readBackPptx", "when": "resourceExtname == .pptx", "group": "navigation@9" },
-        { "command": "docpresenter.openInExcel", "when": "resourceExtname == .table", "group": "navigation@9" },
-        { "command": "docpresenter.exportTables", "when": "resourceExtname == .table || explorerResourceIsFolder", "group": "docpresenter@1" },
+        { "command": "docpresenter.openInExcel", "when": "resourceExtname == .table && !isWeb", "group": "navigation@9" },
+        { "command": "docpresenter.exportTables", "when": "(resourceExtname == .table || explorerResourceIsFolder) && !isWeb", "group": "docpresenter@1" },
         { "command": "docpresenter.importPdfReview", "when": "resourceExtname == .pdf", "group": "navigation@9" },
         { "command": "docpresenter.toggleWatchExclude", "when": "explorerResourceIsFolder && workspaceFolderCount > 0", "group": "docpresenter@9" }
       ],
       "commandPalette": [
         { "command": "docpresenter.init", "when": "workspaceFolderCount > 0" },
         { "command": "docpresenter.toggleWatchExclude", "when": "false" },
-        { "command": "docpresenter.openInExcel", "when": "workspaceFolderCount > 0" },
-        { "command": "docpresenter.exportTables", "when": "workspaceFolderCount > 0" },
-        { "command": "docpresenter.exportAllTables", "when": "workspaceFolderCount > 0" },
+        { "command": "docpresenter.openInExcel", "when": "workspaceFolderCount > 0 && !isWeb" },
+        { "command": "docpresenter.exportTables", "when": "workspaceFolderCount > 0 && !isWeb" },
+        { "command": "docpresenter.exportAllTables", "when": "workspaceFolderCount > 0 && !isWeb" },
         { "command": "docpresenter.check", "when": "workspaceFolderCount > 0" },
         { "command": "docpresenter.newDocument", "when": "workspaceFolderCount > 0" },
         { "command": "docpresenter.newDiagram", "when": "workspaceFolderCount > 0" },
@@ -117,7 +118,7 @@
         { "command": "docpresenter.importPdfReview", "when": "workspaceFolderCount > 0" },
         { "command": "docpresenter.formatMarkdownTables", "when": "editorLangId == markdown" },
         { "command": "docpresenter.splitMarkdownTables", "when": "editorLangId == markdown" },
-        { "command": "docpresenter.markdownTableToExcel", "when": "editorLangId == markdown" },
+        { "command": "docpresenter.markdownTableToExcel", "when": "editorLangId == markdown && !isWeb" },
         { "command": "docpresenter.pasteExcelTable", "when": "editorLangId == markdown" },
         { "command": "docpresenter.exportSingleMarkdown", "when": "resourceExtname == .md || activeCustomEditorId == docpresenter.sheets" },
         { "command": "docpresenter.exportSingleMarkdownEmbedded", "when": "resourceExtname == .md || activeCustomEditorId == docpresenter.sheets" },
@@ -125,9 +126,9 @@
         { "command": "docpresenter.openEditor", "when": "resourceExtname == .md" },
         { "command": "docpresenter.openToSide", "when": "resourceExtname == .md" },
         { "command": "docpresenter.exportHtml", "when": "activeCustomEditorId == docpresenter.sheets" },
-        { "command": "docpresenter.exportPdf", "when": "activeCustomEditorId == docpresenter.sheets" },
+        { "command": "docpresenter.exportPdf", "when": "activeCustomEditorId == docpresenter.sheets && !isWeb" },
         { "command": "docpresenter.exportPptx", "when": "activeCustomEditorId == docpresenter.sheets" },
-        { "command": "docpresenter.exportChanges", "when": "activeCustomEditorId == docpresenter.sheets" }
+        { "command": "docpresenter.exportChanges", "when": "activeCustomEditorId == docpresenter.sheets && !isWeb" }
       ]
     },
     "configuration": {

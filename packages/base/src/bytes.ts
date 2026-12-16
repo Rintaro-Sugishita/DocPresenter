@@ -62,3 +62,16 @@ export function unitsBefore(text: string, byteOffset: number): number {
   while (start > 0 && (bytes[start]! & 0xc0) === 0x80) start -= 1;
   return new TextDecoder().decode(bytes.subarray(0, start)).length;
 }
+
+/**
+ * Bytes as base64, without Node's Buffer: the same code runs in VS Code for
+ * the Web, whose extension host is a browser worker.
+ */
+export function base64Of(bytes: Uint8Array): string {
+  let binary = '';
+  // In slices: one call per byte is slow, one call for all of them overflows.
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}

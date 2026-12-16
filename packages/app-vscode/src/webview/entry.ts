@@ -30,6 +30,8 @@ declare function acquireVsCodeApi(): {
 };
 
 const vscode = acquireVsCodeApi();
+/** Opened by VS Code for the Web, which has no Excel: the host marks the page (sheet-editor.ts). */
+const onWeb = document.body.hasAttribute('data-web');
 // Light or dark as VS Code's colour theme is, unless the author chose one
 // (`docpresenter.colorScheme`, or the button on the bar): a document may be
 // wanted light in a dark VS Code, or the other way. The page's own frame goes
@@ -315,7 +317,8 @@ function mount(keep = true): void {
       const say = VSCODE_MESSAGES.in(settings.locale);
       return [
         { label: say('vscode.tables.menuSplit'), run: () => send({ kind: 'split-table', line: table.line }) },
-        { label: say('vscode.tables.menuExcel'), run: () => send({ kind: 'table-excel', text: table.text }) },
+        // VS Code for the Web has no Excel to open it in.
+        ...(onWeb ? [] : [{ label: say('vscode.tables.menuExcel'), run: () => send({ kind: 'table-excel', text: table.text }) }]),
       ];
     },
     // A comment on one shape of a drawing, from the menu on it; a table,
@@ -325,7 +328,7 @@ function mount(keep = true): void {
     figureMenu: (figure, target) => {
       const path = figure.dataset['path'];
       const say = VSCODE_MESSAGES.in(settings.locale);
-      const excel = path === undefined ? []
+      const excel = path === undefined || onWeb ? []
         : /\.table$/i.test(path) ? [{ label: say('vscode.excel.menu'), run: () => send({ kind: 'open-in-excel', path: here(path) }) }]
           // A sheet imported from a workbook: the workbook is the team's own, opened as it is.
           : isWorkbookPath(path) ? [{ label: say('vscode.excel.openSource'), run: () => send({ kind: 'open-external', path: here(splitWorkbookPath(path).file) }) }]

@@ -30,3 +30,8 @@ export function openWithSystem(file: vscode.Uri): Thenable<boolean> {
     }
   });
 }
+
+/** Shows a file in the system's file manager. */
+export function revealFile(file: vscode.Uri): Thenable<unknown> {
+  return vscode.commands.executeCommand('revealFileInOS', file);
+}

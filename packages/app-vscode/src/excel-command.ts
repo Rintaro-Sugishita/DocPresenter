@@ -251,6 +251,36 @@ export function sweepWorkbooks(storage: vscode.Uri, now = Date.now()): void {
   }
 }
 
+/**
+ * A table written in a document, opened in Excel to look at, sort or print.
+ * It is a copy: what is changed there stays there. A table to be edited in
+ * Excel and kept is moved into a `.table` first, which Excel writes back to.
+ */
+export async function tableToExcel(storage: vscode.Uri, text: string, name: string): Promise<void> {
+  let grid;
+  try {
+    grid = gridOfTable(parseTable(text));
+  } catch (error) {
+    void vscode.window.showErrorMessage(`DocPresenter: ${describeError(error, hostLocale())}`);
+    return;
+  }
+  const folder = join(storage.fsPath, 'excel', `md-${createHash('sha1').update(text).digest('hex').slice(0, 12)}`);
+  const sheet = name.replace(/[\\/:*?"<>|[\]]/g, '_').slice(0, 31) || 'table';
+  const workbook = join(folder, `${sheet}.xlsx`);
+  try {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(workbook, writeXlsx(grid, { sheet }));
+  } catch (error) {
+    void vscode.window.showErrorMessage(`DocPresenter: ${t('vscode.excel.cannotWrite', { message: describeError(error, hostLocale()) })}`);
+    return;
+  }
+  if (!await openWithSystem(vscode.Uri.file(workbook))) {
+    void vscode.window.showErrorMessage(`DocPresenter: ${t('vscode.excel.cannotOpen', { file: workbook })}`);
+    return;
+  }
+  void vscode.window.showInformationMessage(`DocPresenter: ${t('vscode.tables.excelCopy')}`);
+}
+
 /** The command: the table right-clicked, the one in the editor, or one picked from the workspace. */
 export function registerExcel(context: vscode.ExtensionContext, output: vscode.OutputChannel): vscode.Disposable {
   sweepWorkbooks(context.globalStorageUri);

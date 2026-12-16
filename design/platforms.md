@@ -49,6 +49,40 @@ VS Code そのものはこの検証環境に無いので、**ホスト側は VS 
 ブラウザで動かして**確かめている（`tools/check-vscode.mjs`）。最初に本物の VS Code で
 動かすのは利用者である。
 
+### Web 拡張 — VS Code for the Web（vscode.dev / github.dev）でも動かす（2026-12-16）
+
+ブラウザで**編集**したい人には、自前の Web 編集画面（[web-viewer.md](web-viewer.md) §11、凍結）
+ではなく、**VS Code の Web 版にこの拡張を入れて使ってもらう**。取り消し・保存・差分・
+GitHub への commit を VS Code が持っているので、作り直さずに済む（§1 の表と同じ理屈）。
+
+| 決めたこと | |
+|---|---|
+| **同じ拡張に `browser` 入口を足す**（`media/extension-web.js`） | 別の拡張にすると Marketplace の項目と設定が二つに割れる。図の拡張（`docpresenter-diagram`）も同じく足す |
+| **コードは一つ、機械に要るモジュールだけ差し替える** | ビルド（`tools/build-vscode.mjs` の `WEB_SWAPS`）が `src/X.ts` を `src/web/X.ts` に差し替える。差し替え側は `typeof import('../X.js')` で型を揃えるので、デスクトップ側の関数の形が変われば型検査で落ちる |
+| **Node の組み込みが混ざったらビルドを落とす** | Web の拡張ホストはブラウザの worker で、`require` に答えられないものは起動時に止まる。`Buffer` は `base64Of`（`@docpresenter/base`）に置き換えた |
+| **出来ないものは隠し、呼ばれたら一言いう** | メニューとパレットは `!isWeb` で隠す。キー割り当てなどで届いた場合は「デスクトップ版で使えます」と出す。画面（WebView）は `body[data-web]` を見て Excel の項目と PDF・変更点のボタンを出さない |
+
+Web 版で**使えないもの**と理由：
+
+| 機能 | 理由 |
+|---|---|
+| Excel で開く・Excel から書き戻す | 開く Excel が無い |
+| PDF 書き出し | システムのフォントを読めず、拡張はフォントを同梱しない（[pdf-engine.md](pdf-engine.md)）。HTML を書き出してブラウザで PDF に印刷する |
+| 版を選んでの変更点書き出し、表の書き出し | git を動かせない |
+| レビューコメントのスナップショット・作者名 | 同上。コメント自体は付けられ、commit を持たないだけ |
+
+文書画面・図のキャンバス・HTML / PPTX 書き出し・1 ファイル Markdown / ZIP 書き出し・
+検査（問題パネル）・Markdown 補助・新規文書／図は Web 版でも動く。
+
+確かめ方：
+
+- `tools/check-vscode-web.mjs`（`npm run build:vscode` の最後に走る）— 両方の
+  `extension-web.js` を **Node を持たない V8 コンテキスト**で読み込んで `activate` し、
+  package.json が出すコマンドが全部登録されること、後から失敗する非同期処理が無いことを見る。
+- 本物の VS Code for the Web でも一度動かした（`@vscode/test-web`、2026-12-16）：文書画面が
+  開き PDF・変更点ボタンが出ないこと、HTML 書き出しが `out/build/` に書かれること、`.dgm` の
+  言語とキャンバスが動くことを確認。VS Code 本体をダウンロードするので常設の検査にはしていない。
+
 ### 割り切り
 
 ErCreator の「自己完結の単一ファイルを配って終わり」に相当する体験は**提供しない**。

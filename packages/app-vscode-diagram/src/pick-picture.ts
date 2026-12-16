@@ -8,6 +8,7 @@
 // pointed at there.
 
 import * as vscode from 'vscode';
+import { base64Of } from '@docpresenter/base';
 import { t } from './l10n.js';
 
 const TYPES: Readonly<Record<string, string>> = {
@@ -46,7 +47,7 @@ export async function choosePicture(drawing: vscode.Uri): Promise<{ path: string
   const type = TYPES[/\.([a-z]+)$/i.exec(file.path)?.[1]?.toLowerCase() ?? ''];
   if (type === undefined) return undefined;
   const bytes = await vscode.workspace.fs.readFile(file);
-  const url = `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
+  const url = `data:${type};base64,${base64Of(bytes)}`;
 
   const inside = vscode.workspace.getWorkspaceFolder(file) !== undefined
     && vscode.workspace.getWorkspaceFolder(file)?.uri.toString() === vscode.workspace.getWorkspaceFolder(drawing)?.uri.toString();

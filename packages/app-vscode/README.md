@@ -617,6 +617,10 @@ VS Code's "Configure Display Language"; the extension has no setting of its own.
 - This page is in English whatever the display language: VS Code shows one README for every language.
   The Japanese version is linked at the top.
 
+## VS Code for the Web
+
+The extension also runs in VS Code for the Web (vscode.dev, github.dev). The document screen, the diagram canvas, HTML and PPTX export, single-file Markdown and zip export, checking, and new documents and diagrams all work there. A browser has no Excel, no git and no system fonts, so these are desktop only and are hidden on the web: opening tables in Excel, PDF export (export HTML and print it to PDF from the browser), marking changes against an earlier version, and exporting tables for programs. Review comments can be added, but without the commit they were made on.
+
 ## Not in this version
 
 | | |

@@ -8,19 +8,16 @@
 // document made of many files is written out as one ordinary Markdown file
 // for whoever reads it without this tool.
 
-import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { describeError } from '@docpresenter/base';
 import { relatedFiles, singleMarkdown, themeOf } from '@docpresenter/build';
 import { zipSync } from 'fflate';
 import {
-  markdownTables, parseDocument, parseTable, splitMarkdownTables, tableFromTsv, withVariables,
+  markdownTables, parseDocument, splitMarkdownTables, tableFromTsv, withVariables,
 } from '@docpresenter/markdown';
-import { gridOfTable, writeXlsx } from '@docpresenter/xlsx';
 import { readWorkspace } from './workspace-files.js';
-import { openWithSystem } from './open-file.js';
+import { tableToExcel } from './excel-command.js';
+import { revealFile } from './open-file.js';
 import { hostLocale, t } from './l10n.js';
 
 /**
@@ -90,36 +87,6 @@ async function pasteExcel(editor: vscode.TextEditor): Promise<void> {
   const before = line.isEmptyOrWhitespace ? '' : eol + eol;
   const at = line.isEmptyOrWhitespace ? line.range.start : line.range.end;
   await editor.edit(edit => edit.insert(at, `${before}${table.split('\n').join(eol)}${eol}`));
-}
-
-/**
- * A table written in a document, opened in Excel to look at, sort or print.
- * It is a copy: what is changed there stays there. A table to be edited in
- * Excel and kept is moved into a `.table` first, which Excel writes back to.
- */
-export async function tableToExcel(storage: vscode.Uri, text: string, name: string): Promise<void> {
-  let grid;
-  try {
-    grid = gridOfTable(parseTable(text));
-  } catch (error) {
-    void vscode.window.showErrorMessage(`DocPresenter: ${describeError(error, hostLocale())}`);
-    return;
-  }
-  const folder = join(storage.fsPath, 'excel', `md-${createHash('sha1').update(text).digest('hex').slice(0, 12)}`);
-  const sheet = name.replace(/[\\/:*?"<>|[\]]/g, '_').slice(0, 31) || 'table';
-  const workbook = join(folder, `${sheet}.xlsx`);
-  try {
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(workbook, writeXlsx(grid, { sheet }));
-  } catch (error) {
-    void vscode.window.showErrorMessage(`DocPresenter: ${t('vscode.excel.cannotWrite', { message: describeError(error, hostLocale()) })}`);
-    return;
-  }
-  if (!await openWithSystem(vscode.Uri.file(workbook))) {
-    void vscode.window.showErrorMessage(`DocPresenter: ${t('vscode.excel.cannotOpen', { file: workbook })}`);
-    return;
-  }
-  void vscode.window.showInformationMessage(`DocPresenter: ${t('vscode.tables.excelCopy')}`);
 }
 
 /** The document, everything it takes in included, as one Markdown file and its drawings as SVG. */
@@ -207,7 +174,7 @@ export async function exportZip(uri?: vscode.Uri): Promise<void> {
   const action = t('vscode.zip.reveal');
   const picked = await vscode.window.showInformationMessage(
     `DocPresenter: ${t('vscode.zip.done', { path: pathOf(chosen), count: paths.length })}`, action);
-  if (picked === action) await vscode.commands.executeCommand('revealFileInOS', chosen);
+  if (picked === action) await revealFile(chosen);
 }
 
 /** The file of the editor in front, when it is a custom editor rather than a text one. */
