@@ -14,7 +14,8 @@
 // a slide.
 
 import {
-  EDITOR_MESSAGES, attachReviewCards, clearReviews, layoutBubbles, nodeAnchor, paintReviews, selectionAnchor,
+  EDITOR_MESSAGES, attachReviewCards, cellAnchor, clearReviews, layoutBubbles, nodeAnchor, paintReviews, selectionAnchor,
+  tagChips,
   type PlacedNote, type ReviewNote, type SheetView,
 } from '@docpresenter/editor';
 import type { Locale, MenuItem } from '@docpresenter/base';
@@ -28,7 +29,10 @@ export type Mode = 'edit' | 'view';
 /** What a new comment is about: where, how exactly, and the words, to show on the form. */
 type Found = NonNullable<ReturnType<typeof selectionAnchor>>;
 
-interface Saved { mode?: Mode; marks?: boolean; panel?: boolean }
+interface Saved { mode?: Mode; marks?: boolean; panel?: boolean; panelWidth?: number }
+
+/** How wide the list beside the page can be made, in pixels. */
+const PANEL_WIDTH = { min: 200, initial: 280, max: 900 } as const;
 
 export interface ReviewUiOptions {
   readonly send: (message: FromView) => void;
@@ -37,6 +41,8 @@ export interface ReviewUiOptions {
   readonly documentPath: () => string;
   readonly locale: () => Locale;
   readonly view: () => SheetView | undefined;
+  /** The tags the repository offers for comments (`review: tags:` in its settings). */
+  readonly tags?: (() => readonly string[]) | undefined;
   readonly state: { get(): Saved | undefined; set(state: Saved): void };
 }
 
@@ -55,15 +61,25 @@ export function createReviewUi(options: ReviewUiOptions) {
   let marks = saved.marks !== false;
   /** Whether the list beside the page is open, while reading with the comments shown. */
   let panelOpen = saved.panel !== false;
+  let panelWidth = clampWidth(saved.panelWidth ?? PANEL_WIDTH.initial);
   let notes: readonly ReviewNote[] = [];
   let placed: PlacedNote[] = [];
   let page: HTMLElement | undefined;
+  /** The tag the list is narrowed to, if it is. */
+  let filter: string | undefined;
+
+  /** The tags to choose from: the repository's, then any others the comments already carry. */
+  const candidates = (): string[] => {
+    const out = [...(options.tags?.() ?? [])];
+    for (const note of notes) for (const tag of note.tags ?? []) if (!out.includes(tag)) out.push(tag);
+    return out;
+  };
 
   // With the bubbles on, the comment is already on the page; the card under
   // the pointer is for when they are off.
   attachReviewCards(editor, () => (bubbles() ? [] : placed), options.locale());
 
-  const remember = (): void => options.state.set({ mode, marks, panel: panelOpen });
+  const remember = (): void => options.state.set({ mode, marks, panel: panelOpen, panelWidth });
   const showing = (): boolean => !!bar && (mode === 'view' || marks);
   /** Whether the comments stay on the page as bubbles. The same switch as the marks. */
   const bubbles = (): boolean => !!bar && marks;
@@ -113,8 +129,10 @@ export function createReviewUi(options: ReviewUiOptions) {
     if (mode !== 'view' || !panel) return;
     // Pressed while the list is shut: it opens, to show the entry.
     if (panel.hidden && marks) { panelOpen = true; remember(); list(); }
-    const index = placed.findIndex(one => one.note.key === key);
-    const entry = panel.querySelectorAll<HTMLElement>('.dp-review-entry')[index];
+    // Narrowed to a tag the comment does not carry, the list shows everything again.
+    const note = placed.find(one => one.note.key === key)?.note;
+    if (filter !== undefined && !(note?.tags ?? []).includes(filter)) { filter = undefined; list(); }
+    const entry = [...panel.querySelectorAll<HTMLElement>('.dp-review-entry')].find(one => one.dataset['key'] === key);
     entry?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     entry?.classList.remove('dp-review-flash');
     void entry?.getBoundingClientRect();
@@ -148,16 +166,35 @@ export function createReviewUi(options: ReviewUiOptions) {
     close.setAttribute('aria-label', t()('vscode.review.panelClose'));
     close.addEventListener('click', () => setPanel(false));
     heading.append(title, close);
-    const items = placed.map(({ note, state, shown }) => {
+    // Narrowing by tag: only the tags the comments here carry.
+    const used = candidates().filter(tag => notes.some(note => (note.tags ?? []).includes(tag)));
+    if (filter !== undefined && !used.includes(filter)) filter = undefined;
+    const filters = document.createElement('div');
+    filters.className = 'dp-review-filter';
+    if (used.length > 0) {
+      const chip = (label: string, value: string | undefined): HTMLButtonElement => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.setAttribute('aria-pressed', String(filter === value));
+        button.addEventListener('click', () => { filter = value; list(); });
+        return button;
+      };
+      filters.append(chip(t()('vscode.review.tagAll'), undefined), ...used.map(tag => chip(tag, tag)));
+    }
+    const items = placed.filter(({ note }) => filter === undefined || (note.tags ?? []).includes(filter)).map(({ note, state, shown }) => {
       const item = document.createElement('div');
       item.className = 'dp-review-entry';
       item.dataset['state'] = state;
+      item.dataset['key'] = note.key;
       const head = document.createElement('div');
       head.className = 'dp-review-head';
       head.textContent = [`#${note.id}`, note.author, statusLabel(note.status)].filter(Boolean).join('　');
       const body = document.createElement('div');
       body.textContent = note.body;
-      item.append(head, body);
+      item.append(head);
+      if (note.tags && note.tags.length > 0) item.append(tagChips(document, note.tags));
+      item.append(body);
       const said = state === 'lost' ? t()('vscode.review.lost')
         : state === 'changed' ? t()('vscode.review.changed')
           : !shown ? t()('vscode.review.notShown') : undefined;
@@ -173,7 +210,94 @@ export function createReviewUi(options: ReviewUiOptions) {
     });
     const empty = document.createElement('p');
     empty.textContent = t()('vscode.review.panelEmpty');
-    panel.replaceChildren(heading, ...(items.length > 0 ? items : [empty]));
+    panel.style.flexBasis = `${panelWidth}px`;
+    panel.replaceChildren(resizer(), heading, ...(used.length > 0 ? [filters] : []), ...(items.length > 0 ? items : [empty]));
+  }
+
+  /**
+   * The edge of the list that is dragged to make it wider or narrower. The
+   * width is remembered with the rest of the editor's state; a double press
+   * puts it back.
+   */
+  function resizer(): HTMLElement {
+    const edge = document.createElement('div');
+    edge.className = 'dp-review-resize';
+    edge.title = t()('vscode.review.panelResize');
+    edge.setAttribute('role', 'separator');
+    edge.setAttribute('aria-orientation', 'vertical');
+    edge.addEventListener('pointerdown', event => {
+      if (!panel || event.button !== 0) return;
+      event.preventDefault();
+      edge.setPointerCapture(event.pointerId);
+      const from = { x: event.clientX, width: panel.getBoundingClientRect().width };
+      document.body.classList.add('dp-resizing');
+      const move = (next: PointerEvent): void => {
+        panelWidth = clampWidth(from.width + (from.x - next.clientX));
+        panel.style.flexBasis = `${panelWidth}px`;
+        layout();
+      };
+      const up = (): void => {
+        edge.removeEventListener('pointermove', move);
+        edge.removeEventListener('pointerup', up);
+        edge.removeEventListener('pointercancel', up);
+        document.body.classList.remove('dp-resizing');
+        remember();
+      };
+      edge.addEventListener('pointermove', move);
+      edge.addEventListener('pointerup', up);
+      edge.addEventListener('pointercancel', up);
+    });
+    edge.addEventListener('dblclick', () => {
+      panelWidth = PANEL_WIDTH.initial;
+      if (panel) panel.style.flexBasis = `${panelWidth}px`;
+      remember();
+      layout();
+    });
+    return edge;
+  }
+
+  /**
+   * The tags to choose for a comment: one button for each the repository
+   * offers (pressed while chosen), and a field for one it does not.
+   */
+  function tagPicker(chosen: readonly string[], onChange: (tags: string[]) => void): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'dp-review-tag-picker';
+    let now = [...chosen];
+    const draw = (): void => {
+      const all = [...candidates(), ...now.filter(tag => !candidates().includes(tag))];
+      const buttons = all.map(tag => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'dp-review-tag-toggle';
+        button.textContent = tag;
+        button.setAttribute('aria-pressed', String(now.includes(tag)));
+        button.addEventListener('click', () => {
+          now = now.includes(tag) ? now.filter(one => one !== tag) : [...now, tag];
+          draw();
+          onChange(now);
+        });
+        return button;
+      });
+      const field = document.createElement('input');
+      field.type = 'text';
+      field.className = 'dp-review-tag-new';
+      field.placeholder = t()('vscode.review.tagAdd');
+      field.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const typed = field.value.trim();
+        if (typed === '' || now.includes(typed)) { field.value = ''; return; }
+        now = [...now, typed];
+        draw();
+        onChange(now);
+        row.querySelector<HTMLInputElement>('.dp-review-tag-new')?.focus();
+      });
+      row.replaceChildren(...buttons, field);
+    };
+    draw();
+    return row;
   }
 
   /**
@@ -234,6 +358,7 @@ export function createReviewUi(options: ReviewUiOptions) {
       save.type = 'button';
       save.className = 'dp-review-save';
       save.textContent = t()('vscode.review.save');
+      save.title = t()('vscode.review.submitKey');
       const cancel = document.createElement('button');
       cancel.type = 'button';
       cancel.textContent = t()('vscode.review.cancel');
@@ -241,7 +366,11 @@ export function createReviewUi(options: ReviewUiOptions) {
         options.send({ kind: 'review-update', round: note.round, id: note.id, reply: area.value });
       });
       cancel.addEventListener('click', show);
-      area.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); show(); } });
+      area.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); show(); }
+        // Ctrl+Enter (⌘+Enter) saves, so the answer can be finished without the mouse.
+        if (isSubmitKey(event)) { event.preventDefault(); save.click(); }
+      });
       const buttons = document.createElement('div');
       buttons.className = 'dp-review-buttons';
       buttons.append(cancel, save);
@@ -289,7 +418,12 @@ export function createReviewUi(options: ReviewUiOptions) {
       // Focus starts on the safe answer, as a dialog would put it.
       keep.focus();
     });
-    box.append(label, answer, remove);
+    const tags = document.createElement('div');
+    tags.className = 'dp-review-tag-row';
+    tags.append(`${t()('vscode.review.tagLabel')} `, tagPicker(note.tags ?? [], next => {
+      options.send({ kind: 'review-update', round: note.round, id: note.id, tags: next });
+    }));
+    box.append(label, tags, answer, remove);
     return box;
   }
 
@@ -401,11 +535,25 @@ export function createReviewUi(options: ReviewUiOptions) {
   /** The line on the menu of a drawing's shape that makes a comment on it. */
   function figureMenu(target: Element): readonly MenuItem[] {
     if (!bar || form) return [];
+    const cell = cellMenu(target);
+    if (cell.length > 0) return cell;
     const found = nodeAnchor(target, options.documentPath(), options.read);
     if (!found) return [];
     const rect = (target.closest('[data-node]') ?? target).getBoundingClientRect();
     return [{
       label: t()(mode === 'edit' ? 'vscode.review.addOnShape' : 'vscode.review.reviewOnShape'),
+      run: () => openForm(found, rect),
+    }];
+  }
+
+  /** The line on the menu of a table's cell that makes a comment on that cell. */
+  function cellMenu(target: Element): readonly MenuItem[] {
+    if (!bar || form) return [];
+    const found = cellAnchor(target, options.documentPath(), options.read);
+    if (!found) return [];
+    const rect = (target.closest('td, th') ?? target).getBoundingClientRect();
+    return [{
+      label: t()(mode === 'edit' ? 'vscode.review.addOnCell' : 'vscode.review.reviewOnCell'),
       run: () => openForm(found, rect),
     }];
   }
@@ -431,12 +579,19 @@ export function createReviewUi(options: ReviewUiOptions) {
     const ok = document.createElement('button');
     ok.type = 'submit';
     ok.textContent = t()('vscode.review.submit');
+    ok.title = t()('vscode.review.submitKey');
     buttons.append(cancel, ok);
-    box.append(on, area, buttons);
+    let chosen: string[] = [];
+    const tags = tagPicker([], next => { chosen = next; });
+    box.append(on, area, tags, buttons);
     box.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - 330))}px`;
     box.style.top = `${Math.min(at.bottom + 8, window.innerHeight - 180)}px`;
     cancel.addEventListener('click', closeAdd);
-    box.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeAdd(); } });
+    box.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { event.preventDefault(); closeAdd(); }
+      // Ctrl+Enter (⌘+Enter) adds it, so a comment can be written without the mouse.
+      if (isSubmitKey(event)) { event.preventDefault(); box.requestSubmit(); }
+    });
     box.addEventListener('submit', event => {
       event.preventDefault();
       const body = area.value.trim();
@@ -444,6 +599,7 @@ export function createReviewUi(options: ReviewUiOptions) {
       options.send({
         kind: 'review-add', anchor: found.anchor, precision: found.precision, body,
         ...(asComment ? { type: 'comment' as const } : {}),
+        ...(chosen.length > 0 ? { tags: chosen } : {}),
       });
       closeAdd();
       window.getSelection()?.removeAllRanges();
@@ -463,7 +619,20 @@ export function createReviewUi(options: ReviewUiOptions) {
     layout,
     /** The lines a drawing's menu gets, for the shape pressed. */
     figureMenu,
+    /** The lines a table's menu gets, for the cell pressed. */
+    cellMenu,
     /** Applies the remembered mode to a newly mounted view. */
     apply(): void { setMode(mode); },
   };
+}
+
+/** Ctrl+Enter, or ⌘+Enter on a Mac: what finishes a comment or an answer being written. */
+function isSubmitKey(event: KeyboardEvent): boolean {
+  return event.key === 'Enter' && !event.isComposing && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+}
+
+/** A width for the list beside the page that leaves the page room. */
+function clampWidth(width: number): number {
+  const room = typeof window === 'undefined' ? PANEL_WIDTH.max : Math.max(PANEL_WIDTH.min, window.innerWidth * 0.7);
+  return Math.round(Math.min(PANEL_WIDTH.max, room, Math.max(PANEL_WIDTH.min, Number.isFinite(width) ? width : PANEL_WIDTH.initial)));
 }

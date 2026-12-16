@@ -26,7 +26,26 @@ export const PAGE_STYLE = `
     flex: 0 0 280px; overflow: auto; border-left: 1px solid #e3e6ea; background: #fafbfc;
     font: 12px/1.5 system-ui, sans-serif; color: #1f2329; padding: 8px 10px; box-sizing: border-box;
   }
+  .dp-review-panel { position: relative; }
   .dp-review-panel[hidden] { display: none; }
+  /* The list's left edge, dragged to make it wider or narrower. */
+  .dp-review-resize { position: absolute; top: 0; bottom: 0; left: 0; width: 6px; cursor: col-resize; z-index: 2; }
+  .dp-review-resize:hover, body.dp-resizing .dp-review-resize { background: rgba(31, 95, 168, .25); }
+  body.dp-resizing { cursor: col-resize; user-select: none; }
+  /* Tags: shown on a comment, chosen on the form and in the list, and a way to narrow the list. */
+  .dp-review-tags { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0; }
+  .dp-review-tag { padding: 0 6px; border-radius: 8px; background: #e8eef7; color: #1f4f8a; font-size: 11px; line-height: 16px; }
+  .dp-review-filter { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
+  .dp-review-filter button, .dp-review-tag-toggle {
+    font: inherit; font-size: 11px; padding: 0 8px; line-height: 18px; border-radius: 9px;
+    border: 1px solid #c9ced6; background: #fff; color: #3a4048; cursor: pointer;
+  }
+  .dp-review-filter button[aria-pressed="true"], .dp-review-tag-toggle[aria-pressed="true"] { background: #1f5fa8; border-color: #1f5fa8; color: #fff; }
+  .dp-review-tag-row { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; color: #6b7280; }
+  .dp-review-tag-picker { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; flex: 1; }
+  .dp-review-form .dp-review-tag-picker { margin-top: 6px; }
+  .dp-review-form .dp-review-tag-toggle { padding: 0 8px; border-radius: 9px; }
+  .dp-review-tag-new { font: inherit; font-size: 11px; width: 8em; padding: 1px 4px; border: 1px solid #c9ced6; border-radius: 3px; }
   .dp-review-panel h2 { font-size: 13px; margin: 2px 0 8px; display: flex; align-items: center; }
   .dp-review-panel h2 > span { flex: 1; }
   .dp-review-close { font: 16px/1 system-ui, sans-serif; border: 0; background: none; color: #6b7280; cursor: pointer; padding: 0 4px; border-radius: 3px; }

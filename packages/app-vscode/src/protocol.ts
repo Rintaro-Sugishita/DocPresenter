@@ -49,6 +49,8 @@ export interface ReviewNoteMessage {
   readonly replies: readonly { readonly body: string; readonly author?: string }[];
   /** `comment` for the author's own note; absent for a review finding. */
   readonly type?: 'comment';
+  /** The labels put on it. */
+  readonly tags?: readonly string[];
 }
 
 /** Host → WebView. */
@@ -168,6 +170,8 @@ export type FromView =
     readonly body: string;
     /** `comment` when made while editing: the author's own note, never put in a PDF. */
     readonly type?: 'comment';
+    /** The labels chosen for it. */
+    readonly tags?: readonly string[];
   }
   /** The state of a review comment, or the answer to it, set in the review panel. */
   | {
@@ -176,6 +180,8 @@ export type FromView =
     readonly id: number;
     readonly status?: string;
     readonly reply?: string;
+    /** Every tag it carries now; empty takes them all off. */
+    readonly tags?: readonly string[];
   }
   /** A review comment taken out of its review file; the host asks before it does. */
   | { readonly kind: 'review-delete'; readonly round: string; readonly id: number }

@@ -10,7 +10,7 @@ import { DARK_CLASS, followColourScheme, isLocale, toLf, useDarkStyle } from '@d
 import { PAGE_STYLE } from '../page-style.js';
 import { VSCODE_MESSAGES } from '../messages.js';
 import { isWorkbookPath, splitWorkbookPath, withWorkbooks } from '@docpresenter/xlsx';
-import { coverFieldsFrom, coverRows, isMinutes, joinPath, parseDocument, renderDocument, resolveDocument } from '@docpresenter/markdown';
+import { coverFieldsFrom, coverRows, isMinutes, joinPath, parseDocument, renderDocument, resolveDocument, reviewTagsFrom } from '@docpresenter/markdown';
 import {
   createHistory, DEFAULT_SETTINGS, mountSheetView, starterResource,
   type BlockKey, type EditorSettings, type Picture, type ResourceKind, type SheetView,
@@ -148,8 +148,9 @@ const reviews = createReviewUi({
   documentPath: () => documentPath,
   locale: () => settings.locale,
   view: () => view,
+  tags: () => reviewTagsFrom(repository),
   state: {
-    get: () => vscode.getState() as { mode?: 'edit' | 'view'; marks?: boolean; panel?: boolean } | undefined,
+    get: () => vscode.getState() as { mode?: 'edit' | 'view'; marks?: boolean; panel?: boolean; panelWidth?: number } | undefined,
     set: state => keepState(state),
   },
 });
@@ -320,6 +321,7 @@ function mount(keep = true): void {
     // A comment on one shape of a drawing, from the menu on it; a table,
     // opened in Excel and written back when Excel saves it.
     openFile: path => send({ kind: 'open-file', path: here(path) }),
+    proseTableMenu: target => reviews.cellMenu(target),
     figureMenu: (figure, target) => {
       const path = figure.dataset['path'];
       const say = VSCODE_MESSAGES.in(settings.locale);

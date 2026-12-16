@@ -76,6 +76,7 @@ export async function loadNotes(root: vscode.Uri, documentPath: string, source =
         ...(comment.date === undefined ? {} : { date: comment.date }),
         replies: comment.replies.map(one => ({ body: one.body, ...(one.author ? { author: one.author } : {}) })),
         ...(comment.type === 'comment' ? { type: 'comment' as const } : {}),
+        ...(comment.tags && comment.tags.length > 0 ? { tags: comment.tags } : {}),
       });
     }
   }
@@ -89,7 +90,7 @@ export async function loadNotes(root: vscode.Uri, documentPath: string, source =
  */
 export async function addNote(
   root: vscode.Uri, documentPath: string,
-  note: { anchor: Anchor; precision: Precision; body: string; type?: 'comment' | undefined },
+  note: { anchor: Anchor; precision: Precision; body: string; type?: 'comment' | undefined; tags?: readonly string[] | undefined },
   chosen: { file?: string },
   number?: string,
 ): Promise<string | undefined> {
@@ -143,6 +144,7 @@ export async function addNote(
   const { text } = appendScreenComment(before, {
     anchor: note.anchor, precision: note.precision, body: note.body,
     ...(note.type === 'comment' ? { type: 'comment' as const } : {}),
+    ...(note.tags && note.tags.length > 0 ? { tags: note.tags } : {}),
     document: documentPath, date: new Date().toISOString(), ...(number ? { number } : {}),
     ...(author ? { author } : {}), ...(commit ? { commit } : {}),
     ...(changed ? { uncommitted: true } : {}), ...(snapshot ? { snapshot } : {}),
@@ -175,7 +177,7 @@ async function measuredText(root: vscode.Uri, path: string): Promise<string | un
  * changes. Returns why it could not, or undefined when it did.
  */
 export async function updateNote(
-  root: vscode.Uri, round: string, id: number, update: { status?: string; reply?: string },
+  root: vscode.Uri, round: string, id: number, update: { status?: string; reply?: string; tags?: readonly string[] },
 ): Promise<string | undefined> {
   const uri = vscode.Uri.joinPath(root, ...round.split('/'));
   let document: vscode.TextDocument;

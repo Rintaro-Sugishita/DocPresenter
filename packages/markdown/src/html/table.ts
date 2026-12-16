@@ -36,7 +36,9 @@ export function renderTable(table: TableFile, marks?: TableMarks): string {
       const rules = [...columnRules(table, c.header), ...headerRules(table, c.header)];
       // A header is a cell. It takes the same inline Markdown the others do —
       // dropping it there would show the notation to the reader.
-      return `<th${styleAttrs(headerAlignOf(table, c.header), rules)}>`
+      // `data-cell` names the cell in the file (`h/<column>` for a heading,
+      // `<row>/<column>` below), so a comment can be put on one cell.
+      return `<th data-cell="h/${i}"${styleAttrs(headerAlignOf(table, c.header), rules)}>`
         + `${inlineMarkdown(c.header)}</th>`;
     })
     .join('');
@@ -115,6 +117,7 @@ function renderCell(table: TableFile, cell: Cell, row: number, marks?: TableMark
   const key = `${row}/${cell.column}`;
   const changed = markClass(marks?.cells.get(key));
   const attributes = [
+    ` data-cell="${cell.row}/${cell.column}"`,
     cell.rowspan > 1 ? ` rowspan="${cell.rowspan}"` : '',
     cell.colspan > 1 ? ` colspan="${cell.colspan}"` : '',
     styleAttrs(alignOf(table, cell.column, rules), rules, changed),

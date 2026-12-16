@@ -45,6 +45,36 @@ export interface StoredComment {
    * screen, never put in a PDF. Absent for a review finding (指摘), which is.
    */
   readonly type?: 'comment' | undefined;
+  /** Labels a reviewer put on it (`誤記`, `仕様`…), to sort and filter by. */
+  readonly tags?: readonly string[] | undefined;
+}
+
+/**
+ * The tags of a comment as written: a list, or one line parted by commas
+ * (a person typing into the file writes either). Blank ones and repeats are dropped.
+ */
+export function tagsOf(value: unknown): string[] {
+  const raw = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,、，]/u) : [];
+  const out: string[] = [];
+  for (const one of raw) {
+    const text = typeof one === 'string' ? one.trim() : typeof one === 'number' ? String(one) : '';
+    if (text !== '' && !out.includes(text)) out.push(text);
+  }
+  return out;
+}
+
+/**
+ * The tags a repository offers for review comments, from its settings
+ * (`.docpresenter/settings.yml`):
+ *
+ * ```yaml
+ * review:
+ *   tags: [誤記, 仕様, 体裁, 質問]
+ * ```
+ */
+export function reviewTagsFrom(settings: unknown): string[] {
+  const review = (settings as { review?: unknown } | null | undefined)?.review;
+  return tagsOf((review as { tags?: unknown } | null | undefined)?.tags);
 }
 
 /**
@@ -103,6 +133,7 @@ export function parseReviewFile(text: string, round: string): StoredComment[] {
         body: str(one['body']) ?? '', author: str(one['author']), date: str(one['date']),
       })),
       ...(entry['type'] === 'comment' ? { type: 'comment' as const } : {}),
+      ...(tagsOf(entry['tags']).length > 0 ? { tags: tagsOf(entry['tags']) } : {}),
     }];
   });
 }

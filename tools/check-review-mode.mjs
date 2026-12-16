@@ -218,7 +218,7 @@ check('閲覧モードでも「コメント」の切り替えがあり、印は�
   await page.locator('.dp-marks').isVisible() && await page.locator('mark.dp-review-mark').count() >= 2);
 const listed = await page.locator('.dp-review-panel').innerText();
 check('横に指摘の一覧が出る', /指摘 5 件/.test(listed) && listed.includes('12 文字にしてほしい'), listed.split('\n')[0]);
-check('　場所を見失った指摘も一覧に残り、そう書かれる', listed.includes('消えた箇所への指摘') && listed.includes('場所が見つからない'));
+check('　場所を見失った指摘も一覧に残り、そう書かれる', listed.includes('消えた箇所への指摘') && listed.includes('位置が見つかりません'));
 check('編集の入口（挿入・タブの追加）が出ない', await page.locator('.dp-append:visible, .dp-tab-add:visible').count() === 0);
 
 // 吹き出しを外すと、閲覧モードでは印は残り、マウスを合わせると指摘が出る。

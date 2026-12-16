@@ -22,6 +22,7 @@ import {
 } from '@docpresenter/base';
 import { nodeAtSpan, nodeSpan, parseDiagram } from '@docpresenter/diagram';
 import { EDITOR_MESSAGES } from '../messages.js';
+import { cellAnchor, proseCellAt, proseCellElement, tableCellAt } from './review-cells.js';
 
 export interface ReviewNote {
   /** Unique on the page: the review file and the comment's id. */
@@ -45,6 +46,8 @@ export interface ReviewNote {
   readonly replies: readonly { readonly body: string; readonly author?: string | undefined }[];
   /** `comment` for the author's own note (never in a PDF); absent for a review finding. */
   readonly type?: 'comment' | undefined;
+  /** The labels put on it. */
+  readonly tags?: readonly string[] | undefined;
 }
 
 /** Where a note was found on this page, for the list beside it. */
@@ -84,8 +87,9 @@ export function paintReviews(page: HTMLElement, notes: readonly ReviewNote[], op
     if (at.state === 'lost') return { note, state: at.state, shown: false };
     const words = sliceBytes(current, at.start, at.end);
     const shown = note.file === options.documentPath
-      ? markInDocument(page, note, at, words, at.state)
-      : markInFigures(page, note, words, at.state, options.documentPath, nodeOf(note.file, current, at));
+      ? markInDocument(page, note, at, words, at.state, current)
+      : markInFigures(page, note, words, at.state, options.documentPath, nodeOf(note.file, current, at),
+        /\.table$/i.test(note.file) ? tableCellAt(current, at.start, at.end) : undefined);
     return { note, state: at.state, shown };
   });
 }
@@ -112,6 +116,7 @@ function nodeOf(file: string, current: string, at: { start: number; end: number 
 /** A comment on the document's own text: its words in the block that holds them. */
 function markInDocument(
   page: HTMLElement, note: ReviewNote, at: { start: number; end: number }, words: string, state: AnchorState,
+  current: string,
 ): boolean {
   let best: HTMLElement | undefined;
   for (const node of page.querySelectorAll<HTMLElement>('[data-span]')) {
@@ -122,6 +127,16 @@ function markInDocument(
     if (!best || (best.contains(node) && node !== best)) best = node;
   }
   if (!best) return false;
+  // On one cell of a table written in the prose: that cell, not the first
+  // place in the block the same words are.
+  const [start, end] = (best.dataset['span'] ?? '').split(',').map(Number);
+  const cell = best.classList.contains('dp-prose') && best.querySelector('table')
+    ? proseCellAt(current, { start: start!, end: end! }, at.start, at.end) : undefined;
+  const element = cell ? proseCellElement(best, cell) : undefined;
+  if (element) {
+    if (!wrapWords(element, words, note.key, state)) tag(element, note.key, state);
+    return true;
+  }
   if (best.classList.contains('dp-figure') || !wrapWords(best, words, note.key, state)) tag(best, note.key, state);
   return true;
 }
@@ -129,7 +144,7 @@ function markInDocument(
 /** A comment on a drawing or a table: the figures that show that file. */
 function markInFigures(
   page: HTMLElement, note: ReviewNote, words: string, state: AnchorState, documentPath: string,
-  node: string | undefined,
+  node: string | undefined, cell?: string | undefined,
 ): boolean {
   let shown = false;
   for (const figure of page.querySelectorAll<HTMLElement>('.dp-figure[data-path]')) {
@@ -140,6 +155,12 @@ function markInFigures(
     const shape = node === undefined ? null
       : figure.querySelector<SVGElement>(`svg.dp-diagram [data-node="${cssEscape(node)}"]`);
     if (shape) { tag(shape, note.key, state, 'dp-review-node'); continue; }
+    // One cell of a table: that cell, words or not.
+    const box = cell === undefined ? null : figure.querySelector<HTMLElement>(`[data-cell="${cssEscape(cell)}"]`);
+    if (box) {
+      if (!wrapWords(box, words, note.key, state)) tag(box, note.key, state);
+      continue;
+    }
     if (!wrapWords(figure, words, note.key, state)) tag(figure, note.key, state);
   }
   return shown;
@@ -258,7 +279,9 @@ function noteItem(
   const body = owner.createElement('div');
   body.className = 'dp-review-body';
   body.textContent = note.body || t('editor.review.noBody');
-  item.append(head, body);
+  item.append(head);
+  if (note.tags && note.tags.length > 0) item.append(tagChips(owner, note.tags));
+  item.append(body);
   if (state === 'changed') {
     const warn = owner.createElement('div');
     warn.className = 'dp-review-changed';
@@ -272,6 +295,19 @@ function noteItem(
     item.append(reply);
   }
   return item;
+}
+
+/** A comment's tags, as small labels. */
+export function tagChips(owner: Document, tags: readonly string[]): HTMLElement {
+  const row = owner.createElement('div');
+  row.className = 'dp-review-tags';
+  for (const tag of tags) {
+    const chip = owner.createElement('span');
+    chip.className = 'dp-review-tag';
+    chip.textContent = tag;
+    row.append(chip);
+  }
+  return row;
 }
 
 /** The statuses the review model names; anything else reads as open. */
@@ -292,6 +328,11 @@ export function selectionAnchor(
   if (marked.trim() === '') return undefined;
   const start = selection.getRangeAt(0).startContainer;
   const element = start instanceof Element ? start : start.parentElement;
+  // In a table, the cell the selection starts in: searching the whole table
+  // for the words finds nothing certain where they are in more than one cell,
+  // and a selection over several cells is not words of the source at all.
+  const cell = element ? cellAnchor(element, documentPath, read, marked) : undefined;
+  if (cell) return cell;
   // The innermost block with a range of its own; a figure is its import line.
   const block = element?.closest<HTMLElement>('[data-span]:not(.dp-sheet)');
   if (!block || block.closest('[data-doc]')) return undefined;
@@ -301,6 +342,8 @@ export function selectionAnchor(
   return { anchor, precision, marked };
 }
 
+
+export { cellAnchor } from './review-cells.js';
 
 /**
  * The anchor for a comment on one shape of a drawing on the page: the line

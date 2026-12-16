@@ -83,3 +83,19 @@ describe('指摘の削除', () => {
     expect(removeReviewEntry(REVIEW, 9)).toBeUndefined();
   });
 });
+
+describe('指摘のタグ', () => {
+  it('タグを付けると 1 行だけ足され、読み直すとタグになる', async () => {
+    const after = updateReviewEntry(REVIEW, 1, { tags: ['誤記', '仕様'] })!;
+    expect(changed(REVIEW, after)).toEqual(['    tags: ["誤記", "仕様"]']);
+    const { parseReviewFile } = await import('@docpresenter/markdown');
+    expect(parseReviewFile(after, 'r')[0]!.tags).toEqual(['誤記', '仕様']);
+  });
+
+  it('付け直すとその行だけが変わり、空にすると行ごと消える', () => {
+    const once = updateReviewEntry(REVIEW, 1, { tags: ['誤記'] })!;
+    const twice = updateReviewEntry(once, 1, { tags: ['質問'] })!;
+    expect(changed(once, twice)).toEqual(['    tags: ["質問"]', '-    tags: ["誤記"]']);
+    expect(updateReviewEntry(twice, 1, { tags: [] })).toBe(REVIEW);
+  });
+});

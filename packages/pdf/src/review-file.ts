@@ -173,6 +173,13 @@ export interface ScreenComment {
   readonly snapshot?: string | undefined;
   /** `comment` for the author's own note, which no PDF carries; absent for a review finding. */
   readonly type?: 'comment' | undefined;
+  /** Labels the reviewer chose for it. */
+  readonly tags?: readonly string[] | undefined;
+}
+
+/** Tags as one YAML line, a flow list: short, and one line in a diff. */
+function tagList(tags: readonly string[]): string {
+  return `[${tags.map(q).join(', ')}]`;
 }
 
 /**
@@ -199,6 +206,7 @@ export function appendScreenComment(
     `    body:   ${q(comment.body)}`,
     '    status: open',
     ...(comment.type === 'comment' ? ['    type:   comment'] : []),
+    ...(comment.tags && comment.tags.length > 0 ? [`    tags:   ${tagList(comment.tags)}`] : []),
   );
   if (comment.author) lines.push(`    author: ${q(comment.author)}`);
   lines.push(`    date:   ${q(comment.date)}`, '    source:', '      via:        editor', `      precision:  ${comment.precision}`);
@@ -344,10 +352,12 @@ export interface ReviewEntryUpdate {
   readonly status?: string | undefined;
   /** The answer. An empty one takes the answer off. */
   readonly reply?: string | undefined;
+  /** The tags, all of them. An empty list takes the line off. */
+  readonly tags?: readonly string[] | undefined;
 }
 
 /**
- * Sets a comment's `status:` and `reply:` — the two lines of a review file
+ * Sets a comment's `status:`, `reply:` and `tags:` — the lines of a review file
  * that are an engineer's to write (design/review-model.md §8). Only those
  * lines change: the comment, its anchor and everything around it stay as they
  * are. A line that is not there yet is added at the end of the comment. An
@@ -389,13 +399,14 @@ export function updateReviewEntry(existing: string, id: number, update: ReviewEn
       if (now) lines.splice(now.at, now.count);
       return;
     }
-    const written = `${pad}${name}: ${name === 'status' ? value : q(value)}`;
+    const written = `${pad}${name}: ${name === 'status' || name === 'tags' ? value : q(value)}`;
     if (now) { lines.splice(now.at, now.count, written); return; }
     const anchor = after === undefined ? undefined : find(after);
     lines.splice(anchor ? anchor.at + anchor.count : endOf(), 0, written);
   };
   if (update.status !== undefined) set('status', update.status, 'body');
   if (update.reply !== undefined) set('reply', update.reply.trim() === '' ? undefined : update.reply, 'status');
+  if (update.tags !== undefined) set('tags', update.tags.length === 0 ? undefined : tagList(update.tags), 'status');
   return lines.join('\n');
 }
 

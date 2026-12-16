@@ -511,6 +511,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
             const refused = await updateNote(root, message.round, message.id, {
               ...(message.status === undefined ? {} : { status: message.status }),
               ...(message.reply === undefined ? {} : { reply: message.reply }),
+              ...(message.tags === undefined ? {} : { tags: message.tags }),
             });
             if (refused !== undefined) void vscode.window.showWarningMessage(`DocPresenter: ${refused}`);
             await sendReviews();

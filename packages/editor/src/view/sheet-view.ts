@@ -167,6 +167,11 @@ export interface SheetViewOptions {
    */
   readonly tableMenu?: (table: { line: number; text: string }) => readonly MenuItem[];
   /**
+   * More lines for the menu on a table written in the prose, about the cell
+   * that was pressed (a comment on it). Offered while reading too.
+   */
+  readonly proseTableMenu?: (target: Element) => readonly MenuItem[];
+  /**
    * What Ctrl+Z takes back. A host that mounts the view again — because a
    * picture arrived, or a file changed — passes the same one each time, so the
    * history outlives the view. Without it the view keeps its own.
@@ -318,9 +323,9 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     if (target?.closest('.dp-grid, .dp-canvas, .dp-canvas-host, .dp-block-source')) return;
     const figure = target?.closest<HTMLElement>('.dp-figure');
     const written = figure ? undefined : target?.closest('table');
-    if (written && target && !readOnly && options.tableMenu) {
-      const found = proseTable(written);
-      const items = found ? options.tableMenu(found) : [];
+    if (written && target && ((!readOnly && options.tableMenu) || options.proseTableMenu)) {
+      const found = !readOnly && options.tableMenu ? proseTable(written) : undefined;
+      const items = [...(found ? options.tableMenu!(found) : []), ...(options.proseTableMenu?.(target) ?? [])];
       if (items.length > 0) {
         event.preventDefault();
         menu.open(event.clientX, event.clientY, items);
@@ -1822,7 +1827,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       if (figure && (nameable(figure) || options.figureMenu)
         && !pressed?.closest('.dp-grid, .dp-canvas, .dp-canvas-host, .dp-block-source')) return;
       // A table written in the prose has its menu too; opening the text would take it away.
-      if (!figure && options.tableMenu && pressed?.closest('.dp-prose table')) return;
+      if (!figure && (options.tableMenu || options.proseTableMenu) && pressed?.closest('.dp-prose table')) return;
       // So has a heading (the paper under it): opening its text would take the heading away.
       const heading = figure ? undefined : pressed?.closest<HTMLElement>('.dp-sheet > :is(h1, h2, h3, h4, h5, h6)');
       if (heading && heading.dataset['doc'] === undefined && spanOf(heading)) return;
