@@ -44,6 +44,9 @@ export function shapeIcon(shape: ShapeKind | 'balloon'): string {
           + `<path d="M4 2.5 L4 13.5 M14 2.5 L14 13.5" ${OUTLINE}/>`;
       case 'document':
         return `<path d="M1.5 2.5 L16.5 2.5 L16.5 12 Q12.75 9.5 9 12 T1.5 12 Z" ${OUTLINE}/>`;
+      case 'gauge':
+        return `<rect x="1.5" y="3.5" width="9" height="9" fill="currentColor" opacity=".35"/>`
+          + `<rect x="1.5" y="3.5" width="15" height="9" ${OUTLINE}/>`;
     }
   })();
   return `<svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true">${body}</svg>`;

@@ -61,6 +61,9 @@ html.${DARK_CLASS} .dp-zoom-bar button, html.${DARK_CLASS} .dp-zoom-bar .dp-zoom
 html.${DARK_CLASS} .dp-zoom-bar button:hover, html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value:hover { background: #454b54 !important; }
 html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value:focus { background: #1c1f24 !important; }
 html.${DARK_CLASS} .dp-zoom-bar button[aria-pressed="true"] { background: #e6e8eb !important; color: #1c1f24 !important; }
+/* A gauge's filled part, unless its author chose a colour: a dimmer blue, so
+   the words over it keep the light ink the rest of the dark screen has. */
+html.${DARK_CLASS} .dp-diagram:not(.${PRINT_CLASS} *) { --dp-gauge-fill: #2f5c88; }
 /* An icon the repository gives a dark picture for: that one on a dark screen. */
 html.${DARK_CLASS} .dp-part-image-dark:not(.${PRINT_CLASS} *) { display: inline !important; }
 html.${DARK_CLASS} .dp-part-image-light:not(.${PRINT_CLASS} *) { display: none; }

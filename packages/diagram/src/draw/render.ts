@@ -5,6 +5,7 @@
 // cannot be repeated across the many diagrams of one page.
 
 import { noteOf } from '../note.js';
+import { levelBox, levelFillOf, levelOf, levelSideOf } from '../gauge.js';
 import {
   EDGE_LABEL, edgeLabelBox, layOutDiagram, type Box, type EdgeRoute, type ItemMark, type LaidOutDiagram,
 } from '../layout.js';
@@ -250,7 +251,25 @@ function renderNode(
   const note = noteOf(diagram.style.get(node.id));
   const tip = note === undefined ? '' : `<title>${escapeHtml(note.replace(/\\n/g, '\n'))}</title>`;
   return `<g class="${escapeAttr(classes.join(' '))}" data-node="${escapeAttr(node.id)}"${style}>`
-    + `${tip}${plate}${shape}${furniture(node, box, diagram, table)}${text}</g>`;
+    + `${tip}${plate}${shape}${icon ? '' : gaugeLevel(node, box, diagram)}${furniture(node, box, diagram, table)}${text}</g>`;
+}
+
+/**
+ * How full a gauge is: its filled part, over the shape's ground and under its
+ * words, kept just inside the outline so the outline is still drawn whole.
+ * Coloured here, as a note is: a workspace's copy of the theme does not know
+ * the shape. Through a variable, so a dark screen can quieten it.
+ */
+function gaugeLevel(node: Node, box: Box, diagram: DiagramFile): string {
+  if (node.shape !== 'gauge') return '';
+  const style = diagram.style.get(node.id);
+  const level = levelOf(style);
+  if (level === undefined || level <= 0) return '';
+  const inset = 1;
+  const inner = { x: box.x + inset, y: box.y + inset, width: Math.max(0, box.width - inset * 2), height: Math.max(0, box.height - inset * 2) };
+  const part = levelBox(inner, level, levelSideOf(style));
+  return `<rect class="dp-gauge-level" x="${n(part.x)}" y="${n(part.y)}" width="${n(part.width)}" height="${n(part.height)}"`
+    + ` style="fill: ${escapeAttr(levelFillOf(style))}; stroke: none" pointer-events="none"/>`;
 }
 
 /**

@@ -79,6 +79,7 @@ const SHAPES: readonly { open: string; close: string; shape: ShapeKind }[] = [
   { open: '"', close: '"', shape: 'text' },
   { open: '[[', close: ']]', shape: 'subroutine' },
   { open: '@{ shape: doc, label: "', close: '" }', shape: 'document' },
+  { open: '@{ shape: gauge, label: "', close: '" }', shape: 'gauge' },
 ];
 
 const CONNECTORS: readonly { written: string; detail: DiagramMessage }[] = [
@@ -107,6 +108,10 @@ const PROPERTIES: readonly { name: string; detail: DiagramMessage }[] = [
   { name: 'visible', detail: 'diagram.complete.visible' },
   { name: 'opacity', detail: 'diagram.complete.opacity' },
   { name: 'note', detail: 'diagram.complete.note' },
+  { name: 'note-at', detail: 'diagram.complete.noteAt' },
+  { name: 'level', detail: 'diagram.complete.level' },
+  { name: 'level-from', detail: 'diagram.complete.levelFrom' },
+  { name: 'level-fill', detail: 'diagram.complete.levelFill' },
 ];
 
 /** The tokens the shipped theme gives a meaning to. Any other is passed on as written. */
@@ -119,6 +124,7 @@ const TOKENS: Readonly<Record<string, readonly string[]>> = {
   enabled: ['false'],
   visible: ['false'],
   item: ['no'],
+  'level-from': ['left', 'right', 'top', 'bottom'],
 };
 const CLASSES = ['changed', 'pending', 'removed', 'disabled'];
 

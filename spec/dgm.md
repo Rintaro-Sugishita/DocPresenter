@@ -157,6 +157,7 @@ The brackets around the label decide the shape, as in Mermaid:
 | `id "text"` | text only, no outline | a caption sitting on something else |
 | `id [[text]]` | rectangle with a bar inside each end | a subroutine: a step defined elsewhere |
 | `id@{ shape: doc, label: "text" }` | sheet with a waved bottom | a document |
+| `id@{ shape: gauge, label: "text" }` | rectangle filled part of the way | a gauge: how full, how far (§7.9) |
 
 A reader MUST try the pairs in the order given, with `[[…]]` first: `[[…]]`
 before `[/…\]` before `[/…/]` before `[…]`, and `{{…}}` before `{…}`.
@@ -169,7 +170,9 @@ shapes above (`subproc`, `cyl`, `diam`, `hex`, `lean-r`, `trap-b`, `trap-t`,
 `rounded`, `stadium`, `circle`, `text`, …), so a flowchart copied from Mermaid
 reads as written. The label is optional and `\"` is a quote inside it. A name
 dgm does not know is an error. A formatter writes a shape that has a bracket
-pair with its pair, and the document as `@{ shape: doc, label: "…" }`.
+pair with its pair, and the document and the gauge by name
+(`@{ shape: doc, label: "…" }`, `@{ shape: gauge, label: "…" }`). Mermaid has
+no gauge; a Mermaid export draws it as a rectangle.
 
 A label **MAY be empty** (`id []`). The label takes the inline notation in
 [`inline-text.md`](inline-text.md) — `**bold**`, `` `code` ``,
@@ -964,6 +967,41 @@ interactive renderer SHOULD let the reader show or hide every note at once,
 and SHOULD let a hidden note still be read from its shape, as a tooltip; a
 writer of a document MAY leave the notes out on request, the drawing then
 laid out as if it had none.
+
+A **group** takes a note the same way (`back { note: "別チームの管理" }`); the
+balloon sits above the group's frame.
+
+**Where the balloon sits.** `note-at: x y` moves the balloon: its top-left
+corner is `x` right and `y` down of the top-left corner of the shape (or the
+group) it belongs to, in the drawing's units, either number negative. Because
+it counts from the shape, moving the shape moves its note with it. The tail
+still reaches the shape. An interactive editor SHOULD let the reader drag a
+balloon and write `note-at` for where it was dropped, and SHOULD offer to take
+it away again, which puts the balloon back in its usual place. `note-at`
+without a `note` means nothing.
+
+### 7.9 A gauge
+
+```
+cpu@{ shape: gauge, label: "CPU 60%" }
+style
+cpu { level: 60%, level-from: bottom, level-fill: #ef9a9a }
+```
+
+A gauge is a rectangle filled part of the way, to show how full something is or
+how far it has got. `level` says how much: `60%`, `60` and `0.6` are the same,
+and a value below 0 or above 100% is held at the end. A gauge with no `level` is
+empty. `level-from` says which side the filling grows from — `left` (the
+default), `right`, `top` or `bottom`. `level-fill` is the colour of the filled
+part, a colour or a token as in §7.3; without it a renderer uses a light blue
+(`#9cc3ea`) and, in a dark rendering, a darker one. The outline, the fill of the
+empty part and the label are those of any rectangle, and the label is drawn in
+front of the filling.
+
+`level` is a style key and not part of the label because it is a value a
+document changes often, and changing it should not change what the drawing
+says it is. A PowerPoint writer draws the filling as a rectangle of its own
+under the shape.
 
 ## 8. Rendering (informative)
 

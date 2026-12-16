@@ -13,6 +13,10 @@ export type ShapeKind =
   // A step defined elsewhere, and a document: Mermaid's subroutine and its
   // `@{ shape: doc }`.
   | 'subroutine' | 'document'
+  // A rectangle filled part of the way, from one side: how far along something
+  // is, how full a store is. How far is the shape's style (`level: 60%`), so
+  // changing the figure changes one line of the style, not what the drawing is.
+  | 'gauge'
   // A line standing on its own, as opposed to a connection between two
   // shapes. A screen is full of rules that divide it and arrows that point at
   // it, and neither of those joins one thing to another — so neither can be

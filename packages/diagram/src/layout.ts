@@ -4,7 +4,7 @@
 // automatic layout that moved a shape someone had placed by hand would make
 // the pin meaningless.
 
-import { noteOf } from './note.js';
+import { noteOf, noteOffset } from './note.js';
 import { arrangeContainers, containerOf, type Hole, type TableRules } from './arrange.js';
 import { fontOf } from './states.js';
 import { layoutEngine, type GraphEdge } from './engine.js';
@@ -300,7 +300,9 @@ export function layOutDiagram(
 /**
  * Each note in its balloon: as wide as its longest line up to a limit, and
  * above the shape, starting at three fifths of its width, so the tail runs
- * down to the shape's top edge and the shape's words stay uncovered.
+ * down to the shape's top edge and the shape's words stay uncovered — or,
+ * moved by hand (`note-at`), where it was put. A group's note is drawn the
+ * same way, over the group's frame.
  */
 function annotationsOf(diagram: DiagramFile, boxes: ReadonlyMap<string, Box>): Annotation[] {
   const out: Annotation[] = [];
@@ -313,9 +315,15 @@ function annotationsOf(diagram: DiagramFile, boxes: ReadonlyMap<string, Box>): A
     const widest = lines.reduce((w, line) => Math.max(w, textWidth(lineText(line), fontSize)), 0);
     const width = Math.max(40, Math.ceil(widest) + padding * 2);
     const height = lines.length * lineHeight + padding * 2 - 2;
+    // Moved by hand, it stays where it was put, as far from its shape's corner.
+    const moved = noteOffset(diagram.style.get(node.id));
     out.push({
       id: node.id, text,
-      box: { x: box.x + box.width * 0.6, y: box.y - height - gap, width, height, z: box.z, lines },
+      box: {
+        x: moved ? box.x + moved.x : box.x + box.width * 0.6,
+        y: moved ? box.y + moved.y : box.y - height - gap,
+        width, height, z: box.z, lines,
+      },
     });
   }
   return out;

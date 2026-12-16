@@ -123,9 +123,15 @@ function drawingBack(
   const say = (id: BuildMessage, params?: Record<string, string | number>): string => said(locale, id, params).message;
   const list = (ids: readonly string[]): string => ids.join(locale === 'ja' ? '・' : ', ');
 
+  // A gauge is drawn on a slide as three shapes; its ground and its filled
+  // part go with the gauge and are not shapes someone added.
+  const partOfGauge = (id: string): boolean => {
+    const found = /^(.+)-(ground|level)$/.exec(id);
+    return !!found && !isNode(id) && file.nodes.some(one => one.id === found[1] && one.shape === 'gauge');
+  };
   const ours = drawing.shapes.filter(shape => isNode(shape.id));
   const notes = drawing.shapes.filter(shape => nodeOfNote(shape.id) !== undefined);
-  const added = drawing.shapes.filter(shape => !isNode(shape.id) && nodeOfNote(shape.id) === undefined);
+  const added = drawing.shapes.filter(shape => !isNode(shape.id) && nodeOfNote(shape.id) === undefined && !partOfGauge(shape.id));
 
   // Text first: a label is written by its own line, and moving a shape
   // rewrites a line in the layout block, so the two never collide — but the

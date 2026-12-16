@@ -63,6 +63,8 @@ export function shapeOutlines(
   const { x, y, width: w, height: h } = box;
   switch (shape) {
     case 'rect':       return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 0 } }];
+    // Its outline is a rectangle's; how full it is is drawn over the ground (render.ts).
+    case 'gauge':      return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 0 } }];
     case 'group':      return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 4 } }];
     case 'round-rect': return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: 8 } }];
     case 'stadium':    return [{ outline: { kind: 'rect', x, y, width: w, height: h, radius: h / 2 } }];

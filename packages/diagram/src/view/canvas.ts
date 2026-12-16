@@ -23,7 +23,7 @@ import {
   addLane, addToCell, canInsertStepAt, cellOf, insertRow, insertStepIn, insertSteps, isBlankStep, moveToCell, removeRow,
   removeSteps, removeStepIn, stepsEmpty, type CellAt,
 } from '../swim-edits.js';
-import { hasNotes, noteOf, noteValue } from '../note.js';
+import { hasNotes, noteOf, noteOffsetValue, noteValue } from '../note.js';
 import { DIAGRAM_MESSAGES, dgm } from '../messages.js';
 import {
   addNode, bendEdge, canUnpin, editBetween, withLibrary, connectNodes, disconnectNodes, groupMembers, groupNodes, groupsToJoin, joinGroup, leaveGroup, parentGroup,
@@ -137,6 +137,7 @@ const PALETTE = [
   'loop-end',
   'subroutine',
   'document',
+  'gauge',
 ] as const satisfies readonly ShapeKind[];
 
 export interface CanvasOptions {
@@ -990,6 +991,16 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const target = event.target as Element | null;
     // The text box and its bar sit over the drawing but are not part of it.
     if (target?.closest('.dp-canvas-text, .dp-format-bar')) return;
+    // A note's balloon is dragged on its own, to put it a little elsewhere.
+    const balloon = target?.closest<SVGGElement>('.dp-annotation');
+    const noted = balloon?.getAttribute('data-annotation');
+    if (balloon && noted) {
+      event.stopPropagation();
+      event.preventDefault();
+      stage.focus({ preventScroll: true });
+      dragNote(balloon, noted, event);
+      return;
+    }
     // A step's number: the step is picked, and a drag along the numbers, or
     // Shift, picks those between. What is picked among the shapes stays: a
     // lane picked first is how the steps are kept to that lane.
@@ -3113,17 +3124,23 @@ export function createCanvas(options: CanvasOptions): Canvas {
    * style rule. Added and changed in a box over the balloon; taken away here.
    */
   function noteItems(id: string, node: DiagramNode | undefined): MenuItem[] {
-    if (!node || node.shape === 'line' || node.shape === 'group') return [];
+    if (!node || node.shape === 'line') return [];
     const note = noteOf(file.style.get(id));
     const items: MenuItem[] = [{
       label: t(note === undefined ? 'diagram.canvas.addNote' : 'diagram.canvas.editNote'),
       icon: shapeIcon('balloon'),
       run: () => beginNote(id),
     }];
+    if (note !== undefined && file.style.get(id)?.has('note-at')) {
+      items.push({
+        label: t('diagram.canvas.noteBack'),
+        run: () => options.apply(() => ({ ...setNodeStyle(file, source, id, { 'note-at': undefined }), ...described(dgm('diagram.did.moveNote')) }), [id]),
+      });
+    }
     if (note !== undefined) {
       items.push({
         label: t('diagram.canvas.dropNote'),
-        run: () => options.apply(() => ({ ...setNodeStyle(file, source, id, { note: undefined }), ...described(dgm('diagram.did.dropNote')) }), [id]),
+        run: () => options.apply(() => ({ ...setNodeStyle(file, source, id, { note: undefined, 'note-at': undefined }), ...described(dgm('diagram.did.dropNote')) }), [id]),
       });
     }
     return items;
@@ -3516,6 +3533,48 @@ export function createCanvas(options: CanvasOptions): Canvas {
   }
 
   /**
+   * Drags a note's balloon. It moves on screen while the pointer does; let go,
+   * where it now is is written as its place from its shape's top-left corner
+   * (`note-at`), so it goes with the shape from then on. A press that does not
+   * move changes nothing, so a double click still opens the words.
+   */
+  function dragNote(balloon: SVGGElement, id: string, down: PointerEvent): void {
+    const note = laid.annotations.find(one => one.id === id)?.box;
+    const shapeBox = boxOf(id);
+    if (!note || !shapeBox) return;
+    const factor = scale();
+    const from = { x: down.clientX, y: down.clientY };
+    let by = { x: 0, y: 0 };
+    let moved = false;
+    stage.setPointerCapture(down.pointerId);
+    const move = (event: PointerEvent): void => {
+      if (event.pointerId !== down.pointerId) return;
+      by = { x: (event.clientX - from.x) / factor, y: (event.clientY - from.y) / factor };
+      if (!moved && Math.abs(by.x) + Math.abs(by.y) < 3 / factor) return;
+      moved = true;
+      balloon.setAttribute('transform', `translate(${by.x} ${by.y})`);
+      balloon.classList.add('dp-annotation-dragging');
+    };
+    const up = (event: PointerEvent): void => {
+      if (event.pointerId !== down.pointerId) return;
+      stage.removeEventListener('pointermove', move, true);
+      stage.removeEventListener('pointerup', up, true);
+      stage.removeEventListener('pointercancel', up, true);
+      if (stage.hasPointerCapture(down.pointerId)) stage.releasePointerCapture(down.pointerId);
+      if (!moved) return;
+      event.stopPropagation();
+      const at = noteOffsetValue({ x: note.x + by.x - shapeBox.x, y: note.y + by.y - shapeBox.y });
+      options.apply(() => ({
+        ...setNodeStyle(file, source, id, { 'note-at': at }),
+        ...described(dgm('diagram.did.moveNote')),
+      }), [id]);
+    };
+    stage.addEventListener('pointermove', move, true);
+    stage.addEventListener('pointerup', up, true);
+    stage.addEventListener('pointercancel', up, true);
+  }
+
+  /**
    * Opens a box over a shape's note — over its balloon, or where the balloon
    * will be. Enter breaks a line or commits, as the commit key says; an empty
    * box takes the note away.
@@ -3550,7 +3609,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
       stage.focus({ preventScroll: true });
       if (!keep || text === was) return;
       options.apply(() => ({
-        ...setNodeStyle(file, source, id, { note: text === '' ? undefined : noteValue(text) }),
+        ...setNodeStyle(file, source, id, text === '' ? { note: undefined, 'note-at': undefined } : { note: noteValue(text) }),
         ...described(dgm(text === '' ? 'diagram.did.dropNote' : 'diagram.did.note')),
       }), [id]);
     };

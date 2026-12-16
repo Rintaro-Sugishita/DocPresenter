@@ -345,6 +345,7 @@ function parseParts(body: readonly SourceLine[], out: Map<string, Part>): void {
 export function notationOf(shape: ShapeKind): string {
   if (shape === 'line') return '--';
   if (shape === 'document') return '@{ shape: doc }';
+  if (shape === 'gauge') return '@{ shape: gauge }';
   const found = SHAPES.find(one => one.shape === shape);
   return found ? `${found.open} ${found.close}` : shape;
 }
@@ -393,6 +394,8 @@ const NAMED_SHAPES: Readonly<Record<string, ShapeKind>> = {
   'trap-t': 'loop-end', 'inv-trapezoid': 'loop-end', 'trapezoid-top': 'loop-end',
   doc: 'document', document: 'document',
   text: 'text',
+  // dgm's own: Mermaid has no shape that is filled part of the way.
+  gauge: 'gauge',
 };
 
 /**

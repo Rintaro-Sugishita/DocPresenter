@@ -29,6 +29,7 @@ export * from './view/canvas.js';
 export * from './straighten.js';
 export * from './icon-set.js';
 export * from './note.js';
+export * from './gauge.js';
 export * from './swim-edits.js';
 export * from './view/overlay.js';
 export * from './complete.js';

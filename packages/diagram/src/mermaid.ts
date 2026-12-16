@@ -29,6 +29,8 @@ const MERMAID_SHAPE: Readonly<Record<ShapeKind, readonly [string, string]>> = {
   'loop-start': ['[/', '\\]'], 'loop-end': ['[\\', '/]'], note: ['>', ']'], text: ['[', ']'],
   group: ['[', ']'], line: ['[', ']'],
   subroutine: ['[[', ']]'], document: ['@{ shape: doc, label: ', ' }'],
+  // Mermaid has nothing filled part of the way: it is a rectangle there.
+  gauge: ['[', ']'],
 };
 
 /** Words for inside Mermaid's quotes: a line break is `<br>`, a quote an entity. */

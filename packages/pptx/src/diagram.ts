@@ -7,7 +7,7 @@
 // below is a table rather than an approximation.
 
 import {
-  border, edgeLabelBox, isFramelessGroup, layOutDiagram,
+  border, edgeLabelBox, isFramelessGroup, layOutDiagram, LEVEL_FILL, levelBox, levelFillOf, levelOf, levelSideOf,
   type Box, type DiagramFile, type Point, type Run, type ShapeKind,
 } from '@docpresenter/diagram';
 import type { Attachment, DrawingBlock, DrawnConnector, DrawnMark, DrawnShape } from './model.js';
@@ -48,6 +48,7 @@ const PRESETS: Readonly<Record<
   'loop-end':      { preset: 'trapezoid', flipV: true },
   'subroutine':    { preset: 'flowChartPredefinedProcess' },
   'document':      { preset: 'flowChartDocument' },
+  'gauge':         { preset: 'rect' },
 };
 
 /**
@@ -161,6 +162,25 @@ export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): D
     }
 
     const marked = options.marks?.get(id);
+    // A gauge is its ground, then its filled part, then the shape itself with
+    // no fill of its own, holding the outline and the words: one slide shape
+    // cannot be filled part of the way.
+    const gauge = node.shape === 'gauge' ? levelOf(style) : undefined;
+    if (node.shape === 'gauge') {
+      const ground = (marked ? DIFF[marked] : undefined) ?? fill ?? '#ffffff';
+      const plain = { lines: [], dashed: false, fontSize: 10.5, align: 'center' as const, behind: box.z < 0 };
+      if (style?.get('fill') !== 'none' || marked) {
+        shapes.push({ id: `${id}-ground`, preset: 'rect', x: box.x, y: box.y, width: box.width, height: box.height, fill: ground, ...plain });
+      }
+      if (gauge !== undefined && gauge > 0) {
+        const part = levelBox(box, gauge, levelSideOf(style));
+        const colour = levelFillOf(style);
+        shapes.push({
+          id: `${id}-level`, preset: 'rect', ...part,
+          fill: colour.startsWith('#') ? colour : LEVEL_FILL, ...plain,
+        });
+      }
+    }
     shapes.push({
       id,
       preset: preset.preset,
@@ -168,7 +188,7 @@ export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): D
       lines: node.shape === 'group' ? groupLabel(box) : box.lines.map(line => [...line]),
       // `fill: none` is see-through: a frame drawn round a screen shows what
       // is behind it rather than painting it white.
-      ...(node.shape === 'text' || (style?.get('fill') === 'none' && !marked)
+      ...(node.shape === 'text' || node.shape === 'gauge' || (style?.get('fill') === 'none' && !marked)
         ? {}
         : { fill: (marked ? DIFF[marked] : undefined)
             ?? fill ?? (node.shape === 'group' ? '#f7f8fa' : '#ffffff') }),

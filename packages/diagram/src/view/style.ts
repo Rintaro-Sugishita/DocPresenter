@@ -19,7 +19,8 @@ export const DIAGRAM_STYLE = `
 .dp-canvas-stage .dp-unseen { opacity: 0; pointer-events: none; }
 /* The notes, hidden all at once; a shape's own tooltip still reads its note. */
 .dp-annotations-off .dp-annotation { display: none; }
-.dp-canvas-stage .dp-annotation { cursor: default; }
+.dp-canvas-stage .dp-annotation { cursor: move; }
+.dp-canvas-stage .dp-annotation-dragging { opacity: .85; }
 .dp-canvas-note { background: #fff8d6 !important; border: 1px solid #c9a227 !important; font-size: 12px !important; }
 .dp-canvas-stage .dp-unseen * { pointer-events: none !important; }
 .dp-canvas-copying, .dp-canvas-copying * { cursor: copy !important; }

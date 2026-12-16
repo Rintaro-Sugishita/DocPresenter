@@ -778,6 +778,8 @@ const BRACKETS: Readonly<Record<Node['shape'], readonly [string, string]>> = {
   subroutine: ['[[', ']]'],
   // No bracket pair: Mermaid names this one.
   document: ['@{ shape: doc, label: "', '" }'],
+  // dgm's own, named the same way.
+  gauge: ['@{ shape: gauge, label: "', '" }'],
   line: ['--', ''],
 };
 

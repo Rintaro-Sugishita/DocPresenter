@@ -428,6 +428,7 @@ const BRACKETS: Readonly<Record<ShapeKind, readonly [string, string]>> = {
   subroutine: ['[[', ']]'],
   // No bracket pair: Mermaid names this one.
   document: ['@{ shape: doc, label: "', '" }'],
+  gauge: ['@{ shape: gauge, label: "', '" }'],
   // A line is written as the connector it is drawn like, and has nothing to
   // put between a pair: the text it would hold is never drawn.
   line: ['--', ''],
@@ -438,7 +439,7 @@ const BASE: Readonly<Record<ShapeKind, string>> = {
   rect: 'box', 'round-rect': 'box', stadium: 'pill', cylinder: 'store',
   ellipse: 'oval', diamond: 'branch', note: 'note', text: 'label', group: 'group',
   parallelogram: 'io', hexagon: 'prep', 'loop-start': 'loop', 'loop-end': 'loopEnd',
-  subroutine: 'sub', document: 'doc',
+  subroutine: 'sub', document: 'doc', gauge: 'gauge',
   line: 'rule',
 };
 
