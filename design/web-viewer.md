@@ -283,7 +283,7 @@ Backlog の API が中身を返せると分かれば、ホストの差し替え�
 - **URL（Git ホスト）経由**：保存はコミットになる。書き込み権限のトークン（OAuth の方が安全）、複数ファイルを 1 コミットにする
   （GitHub なら blob → tree → commit → ref の更新）、読んだコミットから枝が進んでいたら**競合**として止める、保護ブランチには
   直接書けないので**ブランチを切ってプルリクエスト**にする、の四つが要る。ホストごとに API が違うので、`hosts/` の各実装に「書く」口を足すことになる。
-- 進め方の案：(1) フォルダの編集 → (2) GitHub の「ブランチ＋プルリクエスト」で保存 → (3) 他のホスト。いずれも未着手（相談待ち）。
+- 進め方の案：(1) フォルダの編集 → (2) GitHub の「ブランチ＋プルリクエスト」で保存 → (3) 他のホスト。→ (1) を §11 で実装した（2026-12-16 合意：ローカル限定で始め、URL 経由を後から足しやすい形に）。
 
 ## 10. サーバ無しのサインイン（OAuth ＋ PKCE、2026-12-16 実装）
 
@@ -298,3 +298,37 @@ Backlog の API が中身を返せると分かれば、ホストの差し替え�
 | トークンの扱い | 貼ったトークンと同じ（sessionStorage・その起点にだけ送る・http には送らない）。区別のため `bearer:` を付けて置き、どのホストにも `Authorization: Bearer` で送る。期限の近いものはリフレッシュトークンで黙って更新する。「トークンを削除」で消える |
 | 安全 | `state` を照合し、始めていない応答は受け付けない。戻ったら URL からコードを消す（読み直しで二度替えない） |
 | 検証 | 単体 9 件（[test/signin.test.ts](../packages/app-web/test/signin.test.ts)：RFC 7636 の例でチャレンジ・コード交換・state の照合・拒否・更新）、ブラウザ 8 項目（[check-web-viewer-panels.mjs](../tools/check-web-viewer-panels.mjs)：GitLab を模したホストで、許可 → 戻る → PKCE で交換 → 非公開プロジェクトを開く）。**実物のホストでの CORS は未実測**（GitLab と Entra ID は公開クライアントの交換を許す想定。Gitea はサーバ設定次第） |
+
+## 11. Web での編集 — この PC のフォルダ（2026-12-16 実装）
+
+§9.1 の進め方 (1)。**この PC のフォルダ（書き込みを許可したもの）を開いたときだけ**、文書・図に「編集」が出る。
+押すと VS Code の presenter と**同じ編集画面**（シートのタブ・ブロック編集・表のグリッド・図のキャンバス）になり、保存でフォルダのファイルに書く。
+URL で開いたリポジトリには、まだ「編集」を出さない。
+
+### 11.1 三つに分けた
+
+| 層 | 役目 | ファイル |
+|---|---|---|
+| 保存先 `EditTarget` | 「変更の束」を**全部か無しか**で保存する。各変更は**読んだときの中身（base）**を持ち、保存先は今の中身と比べて、違えば**何も書かずに**競合として返す | [editing/target.ts](../packages/app-web/src/editing/target.ts) |
+| フォルダ `folderTarget` | File System Access API で書く。押したときに書き込みの許可を求める（`requestPermission`）。フォルダを作りながら書く・消す。フォルダの外を指すパスは拒む | [editing/folder.ts](../packages/app-web/src/editing/folder.ts) |
+| 変更の束 `EditSession` | 編集中のファイル（LF）と、読んだときの中身。**変更・新規・削除・移動・画像**をまとめ、保存時に**元の改行コード（CRLF なら CRLF）**へ戻す。競合のあと「ほかでの変更を読み込む」でそのファイルだけ相手の版からやり直せる | [editing/session.ts](../packages/app-web/src/editing/session.ts) |
+| 画面 | VS Code の WebView の組み立て（[entry.ts](../packages/app-vscode/src/webview/entry.ts)）から、VS Code への送信を `EditSession` への変更に置き換えたもの。図だけを開いたときは図を包む仮の文書で出し、仮の文書は保存しない。編集画面のコードは「編集」を押したときに読み込む（閲覧だけの人は読まない） | [editing/editor.ts](../packages/app-web/src/editing/editor.ts) |
+
+画面の作法：保存は「保存」か **Ctrl+S**（書きかけのブロックも含めて）。バーに「未保存の変更 n ファイル／保存済み」。
+未保存のまま別のファイルへ移る・「編集を終える」・ページを閉じるときは確かめる。新しく作ったファイルは保存後に一覧へ出る。
+
+### 11.2 URL 経由（Git ホスト）を足すとき
+
+**画面と `EditSession` はそのまま**で、`EditTarget` の実装を一つ足し、`Place.editTarget` に渡すだけにしてある（ホスト版の `Place` を作る `hostPlace` で）。
+`save(changes, note)` に来るものは、フォルダのときと同じ「パス・新しい中身（または削除・画像のバイト）・読んだときの中身」の束と、コミットメッセージ（`note.message`、既に組み立てている）。
+
+| ホスト側で要ること | どこで |
+|---|---|
+| 書き込み権限のトークン（GitHub: Contents Read and write、GitLab: `api`、Azure: Code Write） | §10 のサインインの scope を足す。GitHub は中継が要るのでまず PAT |
+| 束を 1 コミットにする | GitHub: blob → tree（`base_tree` は表示中のコミット）→ commit → ref 更新。GitLab: `POST /repository/commits` の `actions`。Gitea: `POST /contents`（複数ファイル）。Azure: `POST /pushes` |
+| 競合 | 表示中のコミットから枝が進んでいたら、変わったファイルが `changes` と重なるかを比べ、重なれば `conflict`（重ならなければ進んだ先に積む） |
+| 保護ブランチ | 直接書けなければ新しいブランチに積んでプルリクエスト（マージリクエスト）を作り、`where` にその URL を返す。画面は「保存しました（プルリクエスト: …）」と出す |
+| 保存後 | 新しいコミットに `Place` を作り直す（`reread` と同じ口）。共有リンクも新しいコミットを指す |
+
+検証：単体 9 件（[test/editing.test.ts](../packages/app-web/test/editing.test.ts)：変更なしは保存しない・CRLF・新規/変更/移動/削除/画像を一度に・競合で何も書かない・読み直し・同名の新規ファイル・ホストにも同じ束が渡る・許可の拒否・フォルダの外）、
+ブラウザ 23 項目（[tools/check-web-edit.mjs](../tools/check-web-edit.mjs)：OPFS のフォルダで、編集画面・段落を書いて Ctrl+S・CRLF のまま・その段落だけ・競合で止める・相手の版を読み込む・未保存で移ろうとすると確かめる・破棄して戻る・図のキャンバスで文字を直して `.dgm` に書く・仮の文書は書かない・URL では出さない）。

@@ -28,6 +28,10 @@ import {
   droppedFolder, folderPicker, mayRead, nodeOfHandle, readFolder, recallFolder, rememberFolder,
   type FolderNode, type LocalFolder,
 } from './local.js';
+import { folderTarget, isWritableFolder } from './editing/folder.js';
+import { EditSession } from './editing/session.js';
+import type { EditTarget } from './editing/target.js';
+import type { WebEditor } from './editing/editor.js';
 import { attachReview, draftKey, type WebReview } from './review.js';
 import { attachSheetTabs, sheetOfNode, type SheetMode } from './sheets.js';
 import {
@@ -77,6 +81,13 @@ interface Place {
   readonly clean: boolean;
   /** Writes a new review file into the place, for a folder the browser may write to. */
   readonly writeReview?: (name: string, text: string) => Promise<void>;
+  /**
+   * Where edits are saved, for a place that can be edited: a folder the
+   * browser may write to now; a Git host (a commit, a pull request) later.
+   */
+  readonly editTarget?: () => EditTarget;
+  /** The place read again, after a save made files it did not list. */
+  readonly reread?: () => Promise<Place>;
 }
 
 /** What the page remembers of the reader's choices, in localStorage. */
@@ -349,7 +360,7 @@ export function startViewer(env: ViewerEnvironment): void {
       say(t('web.local.failed', { message: describeError(error, locale) }), 'refused');
       return;
     }
-    here = localPlace(folder, isWritableDirectory(handle) ? handle : undefined);
+    here = localPlace(folder, isWritableDirectory(handle) ? handle : undefined, node);
     hostHere = undefined;
     move(path, path === '' ? 'tree' : 'blob', true);
   };
@@ -364,7 +375,7 @@ export function startViewer(env: ViewerEnvironment): void {
     void showPlace(here, path, kind);
   };
 
-  const localPlace = (folder: LocalFolder, handle: WritableDirectory | undefined): Place => {
+  const localPlace = (folder: LocalFolder, handle: WritableDirectory | undefined, node: FolderNode): Place => {
     const { branch, sha } = folder.git;
     const short = sha?.slice(0, 7) ?? '';
     return {
@@ -383,6 +394,11 @@ export function startViewer(env: ViewerEnvironment): void {
       ...(sha === undefined ? {} : { commit: sha }),
       clean: false,
       ...(handle ? { writeReview: writeInto(handle) } : {}),
+      ...(isWritableFolder(handle) ? { editTarget: () => folderTarget(handle, () => t('web.edit.denied')) } : {}),
+      reread: async () => {
+        here = localPlace(await readFolder(node), handle, node);
+        return here;
+      },
     };
   };
 
@@ -443,6 +459,7 @@ export function startViewer(env: ViewerEnvironment): void {
     link.addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
       event.preventDefault();
+      if (editing && !stopEditing()) return;
       if (place.local) { move(path, kind); return; }
       // Within a repository too the page moves itself: the file list stays, and nothing is fetched twice.
       win.history.pushState({ hosted: path, kind }, '', place.href(kind, path));
@@ -534,6 +551,8 @@ export function startViewer(env: ViewerEnvironment): void {
 
   /** Shows a path in a place: a folder's documents, a document, or why neither. */
   const showPlace = async (place: Place, path: string, kind: 'blob' | 'tree'): Promise<void> => {
+    // Moving away from a file being edited: only once its changes are saved or given up.
+    if (editing && !stopEditing()) return;
     redraw = () => { void showPlace(place, path, kind); };
     try {
       const { paths } = place.source;
@@ -819,6 +838,152 @@ export function startViewer(env: ViewerEnvironment): void {
     main.replaceChildren(list);
   };
 
+  /** The file being edited, while it is. */
+  let editing: { readonly session: EditSession; readonly editor: WebEditor; readonly stop: () => void } | undefined;
+
+  /**
+   * Leaves the editing screen. With changes not saved, the reader is asked
+   * first; false when they chose to stay.
+   */
+  const stopEditing = (): boolean => {
+    if (!editing) return true;
+    editing.editor.flush();
+    const count = editing.session.changes().length;
+    if (count > 0 && !win.confirm(t('web.edit.discard', { count: String(count) }))) return false;
+    editing.stop();
+    editing = undefined;
+    return true;
+  };
+
+  /** Files the editing screen may open: documents, drawings, tables and the rest a document takes in. */
+  const EDITABLE = /\.(md|dgm|table|mmd|ermlx|csv)$/i;
+
+  /** Opens the file in the editing screen, for a place whose files can be saved. */
+  const startEditing = async (place: Place, path: string, pictures: ReadonlyMap<string, string | undefined>): Promise<void> => {
+    const target = place.editTarget?.();
+    if (!target) return;
+    try {
+      // From the reader's press: the browser asks for leave to write here.
+      await target.prepare();
+    } catch {
+      say(t('web.edit.denied'), 'refused');
+      return;
+    }
+    const session = new EditSession(target);
+    const wanted = place.source.paths.filter(one => EDITABLE.test(one) && !/(^|\/)(node_modules|\.git)\//.test(one));
+    let done = 0;
+    say(t('web.edit.loading', { count: '0' }), 'busy');
+    // Read from the target, as it is now: the save is checked against exactly this.
+    for (let i = 0; i < wanted.length; i += 16) {
+      await Promise.all(wanted.slice(i, i + 16).map(async one => { session.load(one, await target.read(one)); }));
+      done += Math.min(16, wanted.length - i);
+      say(t('web.edit.loading', { count: String(done) }), 'busy');
+    }
+    const settingsPath = '.docpresenter/settings.yml';
+    const settingsText = place.source.paths.includes(settingsPath) ? await place.source.text(settingsPath).catch(() => undefined) : undefined;
+    let repository: unknown;
+    try { repository = readSettings(settingsText); } catch { repository = undefined; }
+    const images = new Map([...pictures].filter((entry): entry is [string, string] => entry[1] !== undefined));
+    let mountWebEditor: typeof import('./editing/editor.js').mountWebEditor;
+    try {
+      ({ mountWebEditor } = await import('./editing/editor.js'));
+    } catch (error) {
+      say(t('web.edit.failed', { message: describeError(error, locale) }), 'refused');
+      return;
+    }
+
+    // The screen is the editor's now: no comments, no tabs of the viewer's own.
+    review?.detach();
+    review = undefined;
+    reviewPanel.hidden = true;
+    notes.replaceChildren();
+    const root = element(doc, 'div', 'dpw-editor');
+    main.replaceChildren(root);
+    doc.body.classList.add('dpw-editing');
+
+    const state = element(doc, 'span', 'dpw-edit-state');
+    const saveButton = button(doc, t('web.edit.save'), () => save());
+    saveButton.className = 'dpw-primary dpw-edit-save';
+    saveButton.title = 'Ctrl+S';
+    const doneButton = button(doc, t('web.edit.done'), () => {
+      if (!stopEditing()) return;
+      void showPlace(place, path, 'blob');
+    });
+    doneButton.className = 'dpw-edit-done';
+    const showState = (): void => {
+      const count = session.changes().length;
+      state.textContent = count === 0 ? t('web.edit.clean') : t('web.edit.unsaved', { count: String(count) });
+      state.dataset['dirty'] = String(count > 0);
+      saveButton.disabled = count === 0;
+    };
+    bar.replaceChildren(...header(place, path, 'blob', [saveButton, state, doneButton]));
+    doc.title = `${path.slice(path.lastIndexOf('/') + 1)} — ${t('web.edit.start')} — ${t('web.title')}`;
+
+    let current = place;
+    const editor = mountWebEditor({
+      root, path, session, images, locale, repository,
+      fetchImage: one => current.source.image(one).catch(() => undefined),
+      paths: () => current.source.paths,
+      onChange: showState,
+      onError: message => say(message, 'refused'),
+    });
+
+    const save = async (): Promise<void> => {
+      editor.flush();
+      if (session.changes().length === 0) { showState(); return; }
+      saveButton.disabled = true;
+      say(t('web.edit.saving'), 'busy');
+      try {
+        const result = await session.save({ message: t('web.edit.message', { path }) });
+        if (result.kind === 'conflict') {
+          say(t('web.edit.conflict', { paths: result.paths.join(', ') }), 'refused');
+          const takeTheirs = button(doc, t('web.edit.takeTheirs'), async () => {
+            for (const one of result.paths) await session.reload(one);
+            editor.redraw();
+            notes.replaceChildren();
+            showState();
+            say('');
+          });
+          notes.replaceChildren(takeTheirs);
+        } else {
+          notes.replaceChildren();
+          say(t('web.edit.saved', { count: String(result.paths.length) }));
+          // A file made here is one the place's list did not have.
+          if (current.reread && result.paths.some(one => !current.source.paths.includes(one))) {
+            current = await current.reread();
+            drawSide(current, path);
+          }
+        }
+      } catch (error) {
+        say(t('web.edit.failed', { message: describeError(error, locale) }), 'refused');
+      } finally {
+        showState();
+      }
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      void save();
+    };
+    const onLeave = (event: BeforeUnloadEvent): void => {
+      editor.flush();
+      if (session.changes().length > 0) event.preventDefault();
+    };
+    win.addEventListener('keydown', onKey, true);
+    win.addEventListener('beforeunload', onLeave);
+    editing = {
+      session, editor,
+      stop: () => {
+        win.removeEventListener('keydown', onKey, true);
+        win.removeEventListener('beforeunload', onLeave);
+        editor.destroy();
+        doc.body.classList.remove('dpw-editing');
+      },
+    };
+    showState();
+    say('');
+  };
+
   /** The sheet chosen in each document, while the page is open. */
   const sheetChosen = new Map<string, number>();
   /** The comments of the repository and the tag candidates, read once per place. */
@@ -905,6 +1070,12 @@ export function startViewer(env: ViewerEnvironment): void {
     reviewToggle.className = 'dpw-review-toggle';
     reviewToggle.title = t('web.review.toggleTitle');
     more.push(reviewToggle);
+    if (place.editTarget) {
+      const edit = button(doc, t('web.edit.start'), () => startEditing(place, path, held.images));
+      edit.className = 'dpw-edit-start';
+      edit.title = t('web.edit.startTitle');
+      more.unshift(edit);
+    }
     bar.replaceChildren(...header(place, path, 'blob', more));
 
     /** Opens or closes the comments beside the document, as the reader last left them. */

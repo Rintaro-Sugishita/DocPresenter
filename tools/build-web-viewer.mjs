@@ -210,6 +210,14 @@ const page = `<!doctype html>
   .dp-review-body { white-space: pre-wrap; overflow-wrap: anywhere; }
   .dp-review-changed { color: #8a5a00; margin-top: 4px; }
   .dp-review-reply { margin-top: 4px; padding-left: 8px; border-left: 3px solid #c3d3e6; color: #3a4048; white-space: pre-wrap; }
+  /* Editing: the presenter's screen takes the whole place beside the file list. */
+  body.dpw-editing .dpw-layout > .dpw-doc { max-width: none; margin: 0; padding: 0; }
+  .dpw-editor { height: calc(100vh - var(--dpw-bar, 45px)); }
+  .dpw-bar .dpw-edit-start, .dpw-bar .dpw-edit-save:not(:disabled) { background: #1f5fa8; color: #fff; border-color: #1f5fa8; }
+  .dpw-edit-state { font-size: 12px; color: #5a6270; }
+  .dpw-edit-state[data-dirty="true"] { color: #8a5a00; font-weight: 600; }
+  .dpw-notes > button { margin: 8px 16px; font: 13px system-ui, sans-serif; padding: 4px 12px; cursor: pointer;
+    border: 1px solid #c8ccd2; border-radius: 4px; background: #fff; color: #1c1f24; }
   /* On a phone the panels lie over the document instead of beside it. */
   @media (max-width: 700px) {
     .dpw-side, .dpw-review { position: fixed; z-index: 30; left: 0; width: 85vw !important; box-shadow: 0 0 24px rgba(0, 0, 0, .25); }
