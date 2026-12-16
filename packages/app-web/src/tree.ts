@@ -163,7 +163,12 @@ export function drawTree(doc: Document, tree: TreeFolder, options: TreeOptions):
       const toggle = doc.createElement('button');
       toggle.type = 'button';
       toggle.className = 'dpw-tree-toggle';
-      toggle.textContent = child.name;
+      // A folder icon (closed or open, by the item's aria-expanded), drawn by
+      // CSS; it holds no text, so the button still reads as the folder's name.
+      const icon = doc.createElement('span');
+      icon.className = 'dpw-tree-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      toggle.append(icon, child.name);
       toggle.title = child.path;
       toggle.addEventListener('click', () => {
         if (options.open.has(child.path)) options.open.delete(child.path);

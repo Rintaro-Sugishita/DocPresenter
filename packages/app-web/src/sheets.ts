@@ -28,7 +28,7 @@ export interface SheetTabsOptions {
 }
 
 /**
- * Puts tabs above the document when it has more than one sheet and the mode
+ * Puts tabs below the document (at the window's foot, as in VS Code) when it has more than one sheet and the mode
  * is `tabs`, and shows only the chosen sheet (the cover goes with the first).
  * Returns how to choose a sheet from outside, or undefined when no tabs were
  * drawn. Left and Right on a tab move to the one beside it.
@@ -70,7 +70,7 @@ export function attachSheetTabs(
     return tab;
   });
   bar.append(...tabs);
-  main.prepend(bar);
+  main.append(bar);
   main.classList.add('dpw-tabbed');
 
   const select = (index: number): void => {

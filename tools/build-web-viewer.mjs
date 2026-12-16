@@ -165,6 +165,10 @@ const page = `<!doctype html>
   .dpw-tree-toggle:hover, .dpw-tree-file a:hover { background: #eef0f3; }
   .dpw-tree-toggle::before { content: '▸'; display: inline-block; width: 1.1em; color: #5a6270; }
   .dpw-tree-folder[aria-expanded="true"] > .dpw-tree-toggle::before { content: '▾'; }
+  /* The folder's icon, closed or open as the folder is. */
+  .dpw-tree-icon { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 3.5h4.2l1.5 1.5h7.3v8.5h-13z' fill='%23dcb67a' stroke='%23b08a4a'/%3E%3C/svg%3E") center / 16px no-repeat; }
+  .dpw-tree-folder[aria-expanded="true"] > .dpw-tree-toggle > .dpw-tree-icon { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 3.5h4.2l1.5 1.5h6.3v2' fill='none' stroke='%23b08a4a'/%3E%3Cpath d='M1.5 13.5v-10h4.2l1.5 1.5h6.3v2H4z' fill='%23dcb67a' stroke='%23b08a4a'/%3E%3Cpath d='M1.5 13.5L4 7h11l-2.5 6.5z' fill='%23e8c88f' stroke='%23b08a4a' stroke-linejoin='round'/%3E%3C/svg%3E"); }
   .dpw-tree-file a { display: block; padding: 1px 4px 1px 1.25em; color: #1f5fa8; text-decoration: none;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px; }
   .dpw-tree-file a::before { content: '▤'; display: inline-block; width: 1.2em; margin-left: -1.2em; color: #8a929e; font-size: 11px; }
@@ -175,13 +179,16 @@ const page = `<!doctype html>
   .dpw-folder .dpw-tree-tools { padding: 0 0 8px; max-width: 28em; }
   .dpw-folder .dpw-tree-list { overflow: visible; padding: 0; font-size: 14px; }
   /* A document of several sheets, a sheet at a time. */
-  .dpw-tabs { position: sticky; top: var(--dpw-bar, 45px); z-index: 5; display: flex; gap: 2px; overflow-x: auto;
-    background: #fff; border-bottom: 1px solid #c8ccd2; margin: -1em 0 1.5em; padding-top: 8px;
+  /* At the foot of the window, as the sheet tabs are in VS Code and in Excel. */
+  .dpw-tabs { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 2px; overflow-x: auto;
+    background: #fff; border-top: 1px solid #c8ccd2; margin: 1.5em 0 0; padding-bottom: 8px;
     font: 13px/1.4 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; }
-  .dpw-tab { font: inherit; border: 1px solid #c8ccd2; border-bottom: 0; border-radius: 6px 6px 0 0; background: #f1f3f5;
+  /* Tabbed, the document ends at the tabs: no gap under them at the foot of the page. */
+  .dpw-doc.dpw-tabbed, #dpw-doc.dpw-tabbed { margin-bottom: 0; }
+  .dpw-tab { font: inherit; border: 1px solid #c8ccd2; border-top: 0; border-radius: 0 0 6px 6px; background: #f1f3f5;
     color: #3a4048; padding: 4px 12px; cursor: pointer; white-space: nowrap; flex: none; max-width: 14em; overflow: hidden; text-overflow: ellipsis; }
   .dpw-tab:hover { background: #e6e9ed; }
-  .dpw-tab[aria-selected="true"] { background: #fff; color: #1c1f24; font-weight: 600; position: relative; top: 1px; }
+  .dpw-tab[aria-selected="true"] { background: #fff; color: #1c1f24; font-weight: 600; position: relative; top: -1px; }
   /* Comments: the panel, the marks on the page, and the card under the pointer. */
   .dpw-review h2 { font-size: 15px; margin: 4px 0; }
   .dpw-review h3 { font-size: 13px; margin: 1.2em 0 .3em; }
