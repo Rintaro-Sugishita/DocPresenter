@@ -40,6 +40,18 @@ describe('VS Code の言語', () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(ja).sort());
   });
 
+  // The palette shows "category: title"; a title that names the extension
+  // itself shows "DocPresenter: DocPresenter: …".
+  it('コマンド名は拡張機能の名前で始めない（パレットに分類名と二重に出る）', () => {
+    for (const file of ['package.nls.json', 'package.nls.ja.json']) {
+      const messages = read(file);
+      for (const [key, text] of Object.entries(messages)) {
+        if (!/^command\..*\.title$/.test(key)) continue;
+        expect(text, `${file}: ${key}`).not.toMatch(/^DocPresenter[:：]/);
+      }
+    }
+  });
+
   it('英語の VS Code では、最初の文書も英語で用意する', () => {
     const plan = planScaffold({
       name: 'auth', title: 'Auth design', today: '2026-10-07', outDir: 'out/build', locale: 'en',
