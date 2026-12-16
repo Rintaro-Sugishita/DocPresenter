@@ -84,7 +84,7 @@ const page = `<!doctype html>
     border-radius: 4px; background: #fff; color: #1c1f24;
   }
   .dpw-bar button:disabled { color: #9aa0a8; cursor: progress; }
-  .dpw-language select { font: inherit; margin-left: 6px; }
+  .dpw-language select, .dpw-scheme select { font: inherit; margin-left: 6px; }
   .dpw-status { padding: 8px 16px; color: #1f5fa8; border-bottom: 1px solid #e2e4e8; }
   .dpw-status[data-kind="busy"] { color: #5a6270; }
   .dpw-status[data-kind="refused"] { color: #b3261e; background: #fdf3f2; }
@@ -119,7 +119,106 @@ const page = `<!doctype html>
   .dpw-doc > button.dpw-primary { font: 13px system-ui, sans-serif; margin-bottom: 1.5em; padding: 6px 16px; cursor: pointer;
     background: #1f5fa8; color: #fff; border: 1px solid #1f5fa8; border-radius: 4px; }
   .dpw-form button[type=button] { margin-top: 12px; }
-  @media print { .dpw-bar, .dpw-status, .dpw-notes { display: none; } }
+  /* The file list, the document and the comments side by side. The panels
+     stay in view under the bar while the document scrolls. */
+  .dpw-layout { display: flex; align-items: flex-start; }
+  .dpw-layout > .dpw-doc { flex: 1 1 auto; min-width: 0; }
+  .dpw-side, .dpw-review {
+    position: sticky; top: var(--dpw-bar, 45px); height: calc(100vh - var(--dpw-bar, 45px)); flex: none;
+    box-sizing: border-box; display: flex; flex-direction: column; background: #fbfbfc; color: #1c1f24;
+    font: 13px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  }
+  .dpw-side[hidden], .dpw-review[hidden] { display: none; }
+  .dpw-side { border-right: 1px solid #c8ccd2; max-width: 60vw; }
+  .dpw-review { border-left: 1px solid #c8ccd2; max-width: 60vw; overflow: auto; padding: 8px 12px 24px; }
+  .dpw-side-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 0 12px; font-weight: 600; }
+  .dpw-side-close, .dpw-side-toggle { font: inherit; border: 1px solid transparent; background: none; cursor: pointer;
+    border-radius: 4px; padding: 0 6px; color: #5a6270; }
+  .dpw-side-close:hover { border-color: #c8ccd2; background: #fff; }
+  .dpw-bar .dpw-side-toggle { padding: 1px 8px; border-color: #c8ccd2; background: #fff; color: #1c1f24; }
+  .dpw-bar button[aria-pressed="true"] { background: #e3edf9; border-color: #1f5fa8; color: #1f5fa8; }
+  .dpw-resize { position: absolute; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 3; }
+  .dpw-resize-right { right: -4px; }
+  .dpw-resize-left { left: -4px; }
+  .dpw-resize:hover { background: rgba(31, 95, 168, .25); }
+  body.dpw-resizing { cursor: col-resize; user-select: none; }
+  /* The tree of files: folders that open and close, and a filter. */
+  .dpw-tree { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .dpw-tree-tools { display: flex; gap: 4px; padding: 6px 8px; }
+  .dpw-tree-filter { flex: 1; min-width: 0; font: inherit; padding: 3px 6px; border: 1px solid #c8ccd2; border-radius: 4px; background: #fff; color: inherit; }
+  .dpw-tree-all { font: inherit; border: 1px solid #c8ccd2; background: #fff; color: #5a6270; border-radius: 4px; cursor: pointer; padding: 0 6px; }
+  .dpw-tree-list { overflow: auto; flex: 1; padding: 0 6px 16px 4px; }
+  .dpw-tree ul { list-style: none; margin: 0; padding-left: 14px; }
+  .dpw-tree-list > ul { padding-left: 2px; }
+  .dpw-tree-toggle { font: inherit; border: 0; background: none; cursor: pointer; padding: 1px 4px; color: inherit;
+    text-align: left; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px; }
+  .dpw-tree-toggle:hover, .dpw-tree-file a:hover { background: #eef0f3; }
+  .dpw-tree-toggle::before { content: '▸'; display: inline-block; width: 1.1em; color: #5a6270; }
+  .dpw-tree-folder[aria-expanded="true"] > .dpw-tree-toggle::before { content: '▾'; }
+  .dpw-tree-file a { display: block; padding: 1px 4px 1px 1.25em; color: #1f5fa8; text-decoration: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px; }
+  .dpw-tree-file a::before { content: '▤'; display: inline-block; width: 1.2em; margin-left: -1.2em; color: #8a929e; font-size: 11px; }
+  .dpw-tree-file[data-kind="drawing"] a::before { content: '◇'; }
+  .dpw-tree-current > a { background: #dde9f7; font-weight: 600; }
+  .dpw-tree-none { color: #5a6270; padding: 0 8px; }
+  .dpw-folder .dpw-tree { margin-top: 1em; }
+  .dpw-folder .dpw-tree-tools { padding: 0 0 8px; max-width: 28em; }
+  .dpw-folder .dpw-tree-list { overflow: visible; padding: 0; font-size: 14px; }
+  /* A document of several sheets, a sheet at a time. */
+  .dpw-tabs { position: sticky; top: var(--dpw-bar, 45px); z-index: 5; display: flex; gap: 2px; overflow-x: auto;
+    background: #fff; border-bottom: 1px solid #c8ccd2; margin: -1em 0 1.5em; padding-top: 8px;
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; }
+  .dpw-tab { font: inherit; border: 1px solid #c8ccd2; border-bottom: 0; border-radius: 6px 6px 0 0; background: #f1f3f5;
+    color: #3a4048; padding: 4px 12px; cursor: pointer; white-space: nowrap; flex: none; max-width: 14em; overflow: hidden; text-overflow: ellipsis; }
+  .dpw-tab:hover { background: #e6e9ed; }
+  .dpw-tab[aria-selected="true"] { background: #fff; color: #1c1f24; font-weight: 600; position: relative; top: 1px; }
+  /* Comments: the panel, the marks on the page, and the card under the pointer. */
+  .dpw-review h2 { font-size: 15px; margin: 4px 0; }
+  .dpw-review h3 { font-size: 13px; margin: 1.2em 0 .3em; }
+  .dpw-review textarea, .dpw-review input { font: inherit; width: 100%; box-sizing: border-box; border: 1px solid #c8ccd2;
+    border-radius: 4px; padding: 4px 6px; background: #fff; color: inherit; }
+  .dpw-review textarea { margin-top: 6px; resize: vertical; }
+  .dpw-review button { font: inherit; padding: 2px 10px; border: 1px solid #c8ccd2; border-radius: 4px; background: #fff; color: #1c1f24; cursor: pointer; }
+  .dpw-review button.dpw-primary { background: #1f5fa8; color: #fff; border-color: #1f5fa8; }
+  .dpw-review-form { border: 1px solid #1f5fa8; border-radius: 6px; padding: 8px; margin-top: 10px; background: #fff; }
+  .dpw-review-entry { border: 1px solid #e2e4e8; border-radius: 6px; padding: 6px 8px; margin: 6px 0; background: #fff; cursor: pointer; }
+  .dpw-review-entry[data-status="resolved"], .dpw-review-entry[data-status="wontfix"] { opacity: .65; }
+  .dpw-review-quote { margin: 0 0 4px; padding: 1px 6px; border-left: 3px solid #e0a800; color: #5a6270; font-size: 12px; overflow-wrap: anywhere; }
+  .dpw-review-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+  .dpw-review-tags, .dp-review-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0; }
+  .dpw-review .dpw-review-tag { padding: 0 8px; border-radius: 10px; font-size: 12px; }
+  .dpw-review .dpw-review-tag[aria-pressed="true"] { background: #1f5fa8; color: #fff; border-color: #1f5fa8; }
+  .dpw-review .dpw-review-tag-input { flex: 1; min-width: 8em; width: auto; padding: 1px 6px; font-size: 12px; }
+  .dp-review-tag { font-size: 11px; padding: 0 7px; border-radius: 9px; background: #e3edf9; color: #1f5fa8; }
+  .dpw-review-float { position: fixed; z-index: 70; font: 12px system-ui, sans-serif; padding: 4px 12px; background: #1f5fa8;
+    color: #fff; border: 0; border-radius: 14px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); cursor: pointer; }
+  .dpw-review-float[hidden] { display: none; }
+  mark.dp-review-mark { background: rgba(255, 196, 0, .32); color: inherit; border-bottom: 2px solid #e0a800; padding: 0; cursor: help; }
+  mark.dp-review-mark[data-review-state="changed"] { background: rgba(255, 196, 0, .16); border-bottom-style: dashed; }
+  mark.dp-review-mark.dp-review-lit { background: rgba(255, 196, 0, .62); }
+  .dp-review-block { outline: 2px solid rgba(224, 168, 0, .8); outline-offset: 3px; cursor: help; }
+  .dp-review-block.dp-review-lit { outline-color: #c27c00; outline-width: 3px; }
+  .dp-diagram .dp-review-node > rect, .dp-diagram .dp-review-node > ellipse,
+  .dp-diagram .dp-review-node > polygon, .dp-diagram .dp-review-node > path { stroke: #e0a800; stroke-width: 2.5px; }
+  .dp-diagram .dp-review-node.dp-review-lit > * { stroke: #c27c00; stroke-width: 3.5px; }
+  .dp-review-card { position: fixed; z-index: 60; max-width: 360px; box-sizing: border-box; background: #fff; color: #1f2329;
+    border: 1px solid #d3d7dd; border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); padding: 8px 10px;
+    font: 12px/1.5 system-ui, sans-serif; pointer-events: none; }
+  .dp-review-item + .dp-review-item { border-top: 1px solid #eceef1; margin-top: 6px; padding-top: 6px; }
+  .dp-review-head { color: #6b7280; margin-bottom: 2px; }
+  .dp-review-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .dp-review-changed { color: #8a5a00; margin-top: 4px; }
+  .dp-review-reply { margin-top: 4px; padding-left: 8px; border-left: 3px solid #c3d3e6; color: #3a4048; white-space: pre-wrap; }
+  /* On a phone the panels lie over the document instead of beside it. */
+  @media (max-width: 700px) {
+    .dpw-side, .dpw-review { position: fixed; z-index: 30; left: 0; width: 85vw !important; box-shadow: 0 0 24px rgba(0, 0, 0, .25); }
+    .dpw-review { left: auto; right: 0; }
+    .dpw-resize { display: none; }
+  }
+  @media print {
+    .dpw-bar, .dpw-status, .dpw-notes, .dpw-side, .dpw-review, .dpw-tabs, .dpw-review-float { display: none; }
+    section.dp-sheet[hidden], section.dp-front[hidden] { display: block !important; }
+  }
 </style>
 </head><body>
 <script type="module" src="viewer.js"></script>

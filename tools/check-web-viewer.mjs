@@ -10,6 +10,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
 import { chromium } from 'playwright-core';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { findChromium } from './pdf-writer.mjs';
 
 const check = (name, ok, detail = '') => {
   console.log(`${ok ? '○' : '✗'} ${name}${detail ? ' — ' + detail : ''}`);
@@ -43,7 +44,7 @@ const TOKEN = 'github_pat_test';
 /** The Authorization header each request to the private repository came with. */
 const authorized = [];
 
-const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+const browser = await chromium.launch({ executablePath: findChromium() });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
 await context.grantPermissions(['local-fonts'], { origin: BASE }).catch(() => undefined);
 await context.route('https://api.github.com/**', route => {
@@ -133,6 +134,12 @@ const UP_FRONT = new Set([...readFileSync('out/web/viewer.js', 'utf8').matchAll(
 // The folder dialog cannot be driven, so it hands back a folder in the page's
 // own storage (OPFS) instead: a real directory handle, filled with the sample
 // and a .git that says which commit it is (see "この PC のフォルダ" below).
+// These checks look at whole documents, so they read them in one column, not a sheet at a time
+// (the tabs, the file tree and the comments are checked in tools/check-web-viewer-panels.mjs).
+await context.addInitScript(() => {
+  const key = 'docpresenter.web.preferences';
+  if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ sheets: 'scroll' }));
+});
 await context.addInitScript(() => {
   window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('repo');
 });
@@ -185,7 +192,7 @@ await page.waitForFunction(() => document.querySelector('.dpw-bar')?.textContent
 await idle();
 check('言語の切り替えで取り直さない', api.length + raw.length === before, `${api.length + raw.length - before} 回`);
 await page.selectOption('.dpw-language select', 'ja');
-await page.waitForFunction(() => document.querySelector('.dpw-bar')?.textContent?.includes('GitHub で見る'));
+await page.waitForFunction(() => document.querySelector('.dpw-bar')?.textContent?.includes('GitHub で表示'));
 await idle();
 
 // --- PDF -----------------------------------------------------------------------
@@ -224,21 +231,24 @@ check('.dgm の raw URL は図だけを出す', await page.$$eval('.dpw-doc .dp-
 check('部品ライブラリを使う図もエラーにならない', !(await page.isVisible('.dpw-notes details')) ||
   !(await page.textContent('.dpw-notes'))?.includes('読めない'));
 check('タイトルはファイル名', (await page.title()).startsWith('login-screen.dgm'));
-const loadedLater = chunks.map(url => url.slice(url.lastIndexOf('/') + 1)).filter(name => !UP_FRONT.has(name));
+// KaTeX (maths) and the module runtime are loaded later too, and are not Mermaid.
+const loadedLater = chunks.map(url => url.slice(url.lastIndexOf('/') + 1)).filter(name => !UP_FRONT.has(name) && !/^(katex|rolldown-runtime)-/.test(name));
 check('Mermaid の無い文書では Mermaid を読み込まない', loadedLater.length === 0, loadedLater.join(', '));
 
 // --- フォルダ -------------------------------------------------------------------
 await page.goto(view(`https://github.com/${OWNER}/${REPO}/tree/${BRANCH}/docs`));
 await page.waitForSelector('.dpw-folder', { timeout: 30000 });
 const links = await page.$$eval('.dpw-folder li a', nodes => nodes.map(n => n.textContent));
-check('tree の URL はフォルダの文書と図を並べる', links.includes('auth-design.md') && links.includes('auth-design/login-flow.dgm'), `${links.length} 件`);
+check('tree の URL はフォルダの文書と図を、フォルダの階層で並べる', links.includes('auth-design.md') && links.includes('login-flow.dgm')
+  && await page.isVisible('.dpw-folder .dpw-tree-folder[data-path="docs/auth-design"] .dpw-tree-file a[title="docs/auth-design/login-flow.dgm"]'), `${links.length} 件`);
 check('上のフォルダへ戻れる', await page.isVisible('.dpw-folder a:has-text("上のフォルダへ")'));
 const href = await page.$eval('.dpw-folder li a', node => node.getAttribute('href'));
 check('一覧のリンクはコミット固定', decodeURIComponent(href ?? '').includes(`/blob/${SHA}/`), href);
 await Promise.all([page.waitForURL(/src=/), page.click('.dpw-folder li a >> nth=0')]);
 await page.waitForSelector('.dpw-doc .dp-figure', { timeout: 30000, state: 'attached' });
 await idle();
-check('一覧から文書を開ける', (await page.textContent('.dpw-commit'))?.includes(`コミット ${SHA.slice(0, 7)}`));
+check('一覧から文書を開ける（ページは読み直さず、同じコミットのまま）', (await page.textContent('.dpw-commit'))?.includes(SHA.slice(0, 7))
+  && decodeURIComponent(page.url()).includes(`/blob/${SHA}/`));
 
 // --- 失敗の出し方 ------------------------------------------------------------------
 await page.goto(view(`https://github.com/${OWNER}/private-repo/blob/main/a.md`));
@@ -265,7 +275,7 @@ check('トークンを作る場所と権限を示す', (await page.getAttribute(
 await page.fill('#dpw-token', 'wrong');
 await page.click('.dpw-form button[type=submit]');
 await idle();
-check('効かないトークンはそう言って、もう一度求める', (await page.textContent('.dpw-status'))?.includes('入れたトークンには読む権限がありません')
+check('効かないトークンはそう言って、もう一度求める', (await page.textContent('.dpw-status'))?.includes('入力したトークン')
   && await page.isVisible('#dpw-token'));
 raw.length = 0;
 await page.fill('#dpw-token', TOKEN);
@@ -280,7 +290,7 @@ await page.reload();
 await page.waitForSelector('.dpw-doc .dp-figure', { timeout: 30000, state: 'attached' });
 await idle();
 check('開き直してもこのタブでは聞き直さない', !(await page.isVisible('#dpw-token')));
-await page.click('.dpw-bar button:has-text("トークンを消す")');
+await page.click('.dpw-bar button:has-text("トークンを削除")');
 await page.waitForSelector('#dpw-token', { timeout: 30000 });
 check('トークンを消すと、また求める', await page.evaluate(() => sessionStorage.getItem('docpresenter.token:https://github.com') === null));
 const urlWithToken = page.url();
@@ -324,17 +334,17 @@ await page.evaluate(async files => {
   }
 }, folderFiles);
 const outsideBefore = api.length + raw.length;
-check('フォルダを開く欄がある（選ぶボタンとドロップ先）', await page.isVisible('.dpw-local button:has-text("フォルダを選ぶ")')
+check('フォルダを開く欄がある（選ぶボタンとドロップ先）', await page.isVisible('.dpw-local button:has-text("フォルダを選択")')
   && await page.isVisible('.dpw-drop'));
-await page.click('.dpw-local button:has-text("フォルダを選ぶ")');
+await page.click('.dpw-local button:has-text("フォルダを選択")');
 await page.waitForSelector('.dpw-folder', { timeout: 30000 });
 const localLinks = await page.$$eval('.dpw-folder li a', nodes => nodes.map(n => n.textContent));
-check('選んだフォルダの文書と図を並べる', localLinks.includes('docs/auth-design.md') && localLinks.includes('docs/auth-design/login-flow.dgm'), `${localLinks.length} 件`);
+check('選んだフォルダの文書と図を並べる', localLinks.includes('auth-design.md') && localLinks.includes('login-flow.dgm'), `${localLinks.length} 件`);
 check('node_modules の中は読まない', !localLinks.some(name => name.includes('node_modules')));
 check('.git からブランチとコミットを出す', (await page.textContent('.dpw-commit')) === `作業フォルダ（${BRANCH} @ ${SHA.slice(0, 7)}）`,
   await page.textContent('.dpw-commit'));
 check('アドレスにはフォルダの中の位置だけ', new URL(page.url()).searchParams.get('local') === '');
-await page.click('.dpw-folder li a:text-is("docs/auth-design.md")');
+await page.click('.dpw-folder li a[title="docs/auth-design.md"]');
 await page.waitForSelector('.dpw-doc .dp-figure', { timeout: 30000, state: 'attached' });
 await idle();
 check('フォルダの文書を開く（../shared の図・画像も）', (await page.textContent('.dpw-doc'))?.includes('認証機能 設計書')

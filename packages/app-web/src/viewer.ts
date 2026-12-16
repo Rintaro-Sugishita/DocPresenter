@@ -7,16 +7,31 @@
 // read from a host is read from one commit, and that commit is shown, so a
 // shared link means the same thing tomorrow. A folder on this computer cannot
 // travel in a link; it is moved about in the page itself.
+//
+// Around a document the page keeps the place's files as a tree in a side
+// panel, which can be closed and widened, shows a document of several sheets
+// a sheet at a time with tabs (or in one column), and lets the reader add
+// comments in a panel on the other side, saved as a new review file. Light or
+// dark follows the system unless the reader picks one. Moving from file to
+// file stays in the page, so the host is not asked again.
 
-import { attachZoom, describeError, fitOverlays, followColourScheme, useDarkStyle, ZOOM_STYLE, type Locale } from '@docpresenter/base';
+import {
+  attachZoom, DARK_CLASS, describeError, fitOverlays, followColourScheme, useDarkStyle, ZOOM_STYLE, type Locale,
+} from '@docpresenter/base';
 import { hasMermaid, takeIn, type BuildDiagnostic, type Workspace } from '@docpresenter/build';
+import {
+  documentNumberOf, isAbout, parseReviewFile, readSettings, reviewTagsFrom, type StoredComment,
+} from '@docpresenter/markdown';
 import { addressOf, ViewerError, type Addressed, type Fetch, type Host, type Location } from './hosts/index.js';
 import { WEB_MESSAGES, type WebMessage } from './messages.js';
 import {
   droppedFolder, folderPicker, mayRead, nodeOfHandle, readFolder, recallFolder, rememberFolder,
   type FolderNode, type LocalFolder,
 } from './local.js';
+import { attachReview, draftKey, type WebReview } from './review.js';
+import { attachSheetTabs, sheetOfNode, type SheetMode } from './sheets.js';
 import { Tokens } from './tokens.js';
+import { countTree, drawTree, fileTree, foldersOf } from './tree.js';
 import { compose, gather, heldWorkspace, isViewable, viewableUnder, type Composed, type FileSource } from './view.js';
 
 /** What the shell around the page hands in: the browser, and how it picks a language. */
@@ -57,6 +72,40 @@ interface Place {
   /** The commit the PDF's review map names, and whether the files are that commit. */
   readonly commit?: string;
   readonly clean: boolean;
+  /** Writes a new review file into the place, for a folder the browser may write to. */
+  readonly writeReview?: (name: string, text: string) => Promise<void>;
+}
+
+/** What the page remembers of the reader's choices, in localStorage. */
+interface Preferences {
+  /** Whether the file list is shown beside a document. */
+  side: boolean;
+  /** Its width, in pixels. */
+  sideWidth: number;
+  /** How a document of several sheets is shown. */
+  sheets: SheetMode;
+  scheme: 'system' | 'light' | 'dark';
+  /** Whether the comments panel is open. */
+  review: boolean;
+  /** Its width, in pixels. */
+  reviewWidth: number;
+}
+
+const PREFERENCES: Preferences = { side: true, sideWidth: 260, sheets: 'tabs', scheme: 'system', review: false, reviewWidth: 320 };
+const PREFERENCES_KEY = 'docpresenter.web.preferences';
+
+/** A directory the browser may be asked to write to (the File System Access API). */
+interface WritableDirectory {
+  readonly kind: 'directory';
+  getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<WritableDirectory>;
+  getFileHandle(name: string, options?: { create?: boolean }): Promise<{ createWritable(): Promise<{ write(data: string): Promise<void>; close(): Promise<void> }> }>;
+  requestPermission?(options: { mode: 'readwrite' }): Promise<PermissionState>;
+  queryPermission?(options: { mode: 'readwrite' }): Promise<PermissionState>;
+}
+
+function isWritableDirectory(value: unknown): value is WritableDirectory {
+  const handle = value as Partial<WritableDirectory> | null;
+  return handle?.kind === 'directory' && typeof handle.getDirectoryHandle === 'function' && typeof handle.getFileHandle === 'function';
 }
 
 /** Starts the page in `env.window`. */
@@ -75,9 +124,30 @@ export function startViewer(env: ViewerEnvironment): void {
   const opened = new Map<string, Host>();
   /** The folder on this computer open now, if any. */
   let here: Place | undefined;
+  /** The host open now, if any: links within it move in the page. */
+  let hostHere: { place: Place } | undefined;
+
+  const storage = ((): Storage | undefined => { try { return win.localStorage; } catch { return undefined; } })();
+  const prefs: Preferences = ((): Preferences => {
+    try {
+      const kept = JSON.parse(storage?.getItem(PREFERENCES_KEY) ?? '{}') as Partial<Preferences>;
+      return { ...PREFERENCES, ...kept };
+    } catch {
+      return { ...PREFERENCES };
+    }
+  })();
+  const remember = (): void => {
+    try { storage?.setItem(PREFERENCES_KEY, JSON.stringify(prefs)); } catch { /* not kept: the choice lasts the page */ }
+  };
 
   doc.body.classList.add('dpw');
   const bar = element(doc, 'header', 'dpw-bar');
+  // The file list, the document and the comments, side by side.
+  const layout = element(doc, 'div', 'dpw-layout');
+  const side = element(doc, 'aside', 'dpw-side');
+  side.hidden = true;
+  const reviewPanel = element(doc, 'aside', 'dpw-review');
+  reviewPanel.hidden = true;
   const status = element(doc, 'div', 'dpw-status');
   status.setAttribute('role', 'status');
   status.hidden = true;
@@ -92,10 +162,31 @@ export function startViewer(env: ViewerEnvironment): void {
   const chrome = doc.createElement('style');
   chrome.textContent = ZOOM_STYLE;
   doc.head.append(chrome);
-  // Light or dark as the system is. The document goes dark with its theme.
-  followColourScheme(doc, 'system');
+  // Light or dark as the system is, unless the reader chose. The document goes dark with its theme.
+  let stopScheme = (): void => undefined;
+  const applyScheme = (): void => {
+    stopScheme();
+    stopScheme = followColourScheme(doc, 'system');
+    if (prefs.scheme !== 'system') {
+      stopScheme();
+      stopScheme = () => undefined;
+      doc.documentElement.classList.toggle(DARK_CLASS, prefs.scheme === 'dark');
+    }
+  };
+  applyScheme();
   useDarkStyle(doc, 'frame', frame + '\n' + ZOOM_STYLE);
-  doc.body.append(bar, status, notes, main);
+  layout.append(side, main, reviewPanel);
+  doc.body.append(bar, status, notes, layout);
+  side.style.width = `${prefs.sideWidth}px`;
+  // The panels stay in view just under the bar, however tall the bar wraps.
+  const barHeight = (): void => { doc.documentElement.style.setProperty('--dpw-bar', `${bar.offsetHeight}px`); };
+  const Observer = (win as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+  if (Observer) new Observer(barHeight).observe(bar);
+  /** A phone's width: the file list lies over the document, and opens only when asked. */
+  const narrow = (): boolean => win.innerWidth < 700;
+  let narrowSide = false;
+  const sideShown = (): boolean => (narrow() ? narrowSide : prefs.side);
+  reviewPanel.style.width = `${prefs.reviewWidth}px`;
 
   const say = (text: string, kind: 'ok' | 'busy' | 'refused' = 'ok'): void => {
     status.textContent = text;
@@ -120,6 +211,25 @@ export function startViewer(env: ViewerEnvironment): void {
     label.append(text(doc, t('web.language')), env.locale.select(doc, locale, useLocale));
     return label;
   };
+  /** Light, dark, or as the system is. */
+  const scheme = (): HTMLElement => {
+    const label = element(doc, 'label', 'dpw-scheme');
+    const select = doc.createElement('select');
+    for (const value of ['system', 'light', 'dark'] as const) {
+      const option = doc.createElement('option');
+      option.value = value;
+      option.textContent = t(`web.scheme.${value}`);
+      option.selected = prefs.scheme === value;
+      select.append(option);
+    }
+    select.addEventListener('change', () => {
+      prefs.scheme = select.value as Preferences['scheme'];
+      remember();
+      applyScheme();
+    });
+    label.append(text(doc, t('web.scheme.label')), select);
+    return label;
+  };
 
   /**
    * Draws the Mermaid blocks in `root`, if `body` has any. Mermaid is most of
@@ -141,9 +251,10 @@ export function startViewer(env: ViewerEnvironment): void {
   const showForm = (given = ''): void => {
     doc.documentElement.lang = locale;
     doc.title = t('web.title');
-    bar.replaceChildren(brand(doc), spacer(doc), language());
+    bar.replaceChildren(brand(doc), spacer(doc), scheme(), language());
     theme.textContent = '';
     notes.replaceChildren();
+    leaveDocument();
     const form = element(doc, 'form', 'dpw-form');
     const heading = element(doc, 'h1');
     heading.textContent = t('web.title');
@@ -194,7 +305,7 @@ export function startViewer(env: ViewerEnvironment): void {
           return; // The reader closed the dialog.
         }
         void rememberFolder(win, handle);
-        await openFolder(nodeOfHandle(handle), '');
+        await openFolder(nodeOfHandle(handle), '', handle);
       }));
     }
     const drop = element(doc, 'div', 'dpw-drop');
@@ -221,11 +332,11 @@ export function startViewer(env: ViewerEnvironment): void {
       say(t('web.local.denied'), 'refused');
       return;
     }
-    await openFolder(nodeOfHandle(kept), path);
+    await openFolder(nodeOfHandle(kept), path, kept);
   };
 
   /** Reads a folder in, and shows `path` in it. */
-  const openFolder = async (node: FolderNode, path: string): Promise<void> => {
+  const openFolder = async (node: FolderNode, path: string, handle?: unknown): Promise<void> => {
     say(t('web.local.reading', { count: '0' }), 'busy');
     let folder: LocalFolder;
     try {
@@ -234,7 +345,8 @@ export function startViewer(env: ViewerEnvironment): void {
       say(t('web.local.failed', { message: describeError(error, locale) }), 'refused');
       return;
     }
-    here = localPlace(folder);
+    here = localPlace(folder, isWritableDirectory(handle) ? handle : undefined);
+    hostHere = undefined;
     move(path, path === '' ? 'tree' : 'blob', true);
   };
 
@@ -248,7 +360,7 @@ export function startViewer(env: ViewerEnvironment): void {
     void showPlace(here, path, kind);
   };
 
-  const localPlace = (folder: LocalFolder): Place => {
+  const localPlace = (folder: LocalFolder, handle: WritableDirectory | undefined): Place => {
     const { branch, sha } = folder.git;
     const short = sha?.slice(0, 7) ?? '';
     return {
@@ -266,7 +378,20 @@ export function startViewer(env: ViewerEnvironment): void {
       extras: () => [],
       ...(sha === undefined ? {} : { commit: sha }),
       clean: false,
+      ...(handle ? { writeReview: writeInto(handle) } : {}),
     };
+  };
+
+  /** Writes a new review file into the folder's reviews/, asking the browser for leave to write first. */
+  const writeInto = (handle: WritableDirectory) => async (name: string, body: string): Promise<void> => {
+    if (handle.requestPermission && (await handle.queryPermission?.({ mode: 'readwrite' })) !== 'granted') {
+      if (await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error(t('web.local.denied'));
+    }
+    const reviews = await handle.getDirectoryHandle('reviews', { create: true });
+    const file = await reviews.getFileHandle(name, { create: true });
+    const writable = await file.createWritable();
+    await writable.write(body);
+    await writable.close();
   };
 
   /** `lang=` carried over, when the page was opened with one. */
@@ -294,12 +419,16 @@ export function startViewer(env: ViewerEnvironment): void {
       if (!node) { say(t('web.local.notFolder'), 'refused'); return; }
       const handle = await dropped.handle;
       if (handle) void rememberFolder(win, handle);
-      await openFolder(node, '');
+      await openFolder(node, '', handle);
     })();
   });
   win.addEventListener('popstate', event => {
-    const state = event.state as { local?: string; kind?: 'blob' | 'tree' } | null;
-    if (state?.local !== undefined && here) void showPlace(here, state.local, state.kind ?? 'tree');
+    const state = event.state as { local?: string; hosted?: string; kind?: 'blob' | 'tree' } | null;
+    if (state?.local !== undefined && here) { void showPlace(here, state.local, state.kind ?? 'tree'); return; }
+    if (state?.hosted !== undefined && hostHere) { void showPlace(hostHere.place, state.hosted, state.kind ?? 'blob'); return; }
+    // A move within a repository: the host kept its answers, so this asks it nothing again.
+    const address = new URLSearchParams(win.location.search).get('src');
+    if (address) void open(address);
   });
 
   /** A link to a path in a place. Within a folder on this computer it moves in the page. */
@@ -307,13 +436,14 @@ export function startViewer(env: ViewerEnvironment): void {
     const link = doc.createElement('a');
     link.href = place.href(kind, path);
     link.textContent = label;
-    if (place.local) {
-      link.addEventListener('click', event => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
-        event.preventDefault();
-        move(path, kind);
-      });
-    }
+    link.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+      event.preventDefault();
+      if (place.local) { move(path, kind); return; }
+      // Within a repository too the page moves itself: the file list stays, and nothing is fetched twice.
+      win.history.pushState({ hosted: path, kind }, '', place.href(kind, path));
+      void showPlace(place, path, kind);
+    });
     return link;
   };
 
@@ -344,7 +474,13 @@ export function startViewer(env: ViewerEnvironment): void {
     try {
       const location = await host.resolve();
       const { paths, truncated } = await host.files(location);
-      await showPlace(hostPlace(host, location, paths, truncated), location.path, location.kind);
+      // The same repository at the same commit is the same place: its tree keeps its folders open.
+      const place = hostHere?.place.label === location.label && hostHere.place.commit === location.sha
+        ? hostHere.place : hostPlace(host, location, paths, truncated);
+      hostHere = { place };
+      here = undefined;
+      win.history.replaceState({ hosted: location.path, kind: location.kind }, '', win.location.href);
+      await showPlace(place, location.path, location.kind);
     } catch (error) {
       fail(error);
       if (error instanceof ViewerError && error.wantsToken) showTokenForm(host, addressed, address);
@@ -483,7 +619,7 @@ export function startViewer(env: ViewerEnvironment): void {
     void open(address).then(() => { if (status.dataset['kind'] !== 'refused') say(t('web.token.forgotten', { origin })); });
   });
 
-  const header = (place: Place, at: string, kind: 'blob' | 'tree'): HTMLElement[] => {
+  const header = (place: Place, at: string, kind: 'blob' | 'tree', more: readonly HTMLElement[] = []): HTMLElement[] => {
     const crumb = element(doc, 'span', 'dpw-crumb');
     crumb.append(linkTo(place, 'tree', '', place.label));
     let walked = '';
@@ -506,7 +642,117 @@ export function startViewer(env: ViewerEnvironment): void {
     const another = doc.createElement('a');
     another.href = '?';
     another.textContent = t('web.another');
-    return [brand(doc), crumb, commit, spacer(doc), ...place.extras(kind, at), another, language()];
+    const lead = kind === 'blob' ? [sideToggle()] : [];
+    return [...lead, brand(doc), crumb, commit, spacer(doc), ...more, ...place.extras(kind, at), another, scheme(), language()];
+  };
+
+  /** The button that shows or hides the file list beside a document. */
+  const sideToggle = (): HTMLButtonElement => {
+    const made = button(doc, '☰', () => {
+      if (narrow()) narrowSide = !narrowSide;
+      else { prefs.side = !prefs.side; remember(); }
+      side.hidden = !sideShown();
+      made.setAttribute('aria-pressed', String(sideShown()));
+    });
+    made.className = 'dpw-side-toggle';
+    made.title = t('web.side.toggle');
+    made.setAttribute('aria-label', t('web.side.toggle'));
+    made.setAttribute('aria-pressed', String(sideShown()));
+    return made;
+  };
+
+  /** The tree's folders open and its filter, per place, kept while the page is open. */
+  const trees = new Map<string, { open: Set<string>; query: string }>();
+  const treeState = (place: Place, key: string): { open: Set<string>; query: string } => {
+    const id = `${key}\n${place.label}\n${place.commit ?? ''}`;
+    let state = trees.get(id);
+    if (!state) { state = { open: new Set(), query: '' }; trees.set(id, state); }
+    return state;
+  };
+  const treeLabels = (): Parameters<typeof drawTree>[2]['labels'] => ({
+    filter: t('web.tree.filter'), none: t('web.tree.none'), expand: t('web.tree.expand'), collapse: t('web.tree.collapse'),
+  });
+
+  /** The file list beside a document: the place's tree, the document marked and its folders open. */
+  const drawSide = (place: Place, current: string): void => {
+    const state = treeState(place, 'side');
+    for (const folder of foldersOf(current)) state.open.add(folder);
+    const scroll = side.querySelector('.dpw-tree-list')?.scrollTop ?? 0;
+    const head = element(doc, 'div', 'dpw-side-head');
+    const title = element(doc, 'span');
+    title.textContent = t('web.side.title');
+    const close = button(doc, '×', () => {
+      if (narrow()) narrowSide = false;
+      else { prefs.side = false; remember(); }
+      side.hidden = true;
+      bar.querySelector('.dpw-side-toggle')?.setAttribute('aria-pressed', 'false');
+    });
+    close.className = 'dpw-side-close';
+    close.title = t('web.side.toggle');
+    close.setAttribute('aria-label', t('web.side.toggle'));
+    head.append(title, close);
+    const tree = drawTree(doc, fileTree(place.source.paths), {
+      link: (path, label) => linkTo(place, 'blob', path, label),
+      current, open: state.open, query: state.query, labels: treeLabels(),
+      changed() { state.query = this.query; },
+    });
+    side.replaceChildren(head, tree, resizer(side, 'sideWidth', 'right'));
+    const list = side.querySelector('.dpw-tree-list');
+    if (list) list.scrollTop = scroll;
+    // On a phone a file picked from the list closes the list, to show the file.
+    narrowSide = false;
+    side.hidden = !sideShown();
+    // The file open now is in sight, the first time the list is drawn for it.
+    if (scroll === 0) side.querySelector('.dpw-tree-current')?.scrollIntoView?.({ block: 'nearest' });
+  };
+
+  /**
+   * The edge of a panel that the reader drags to widen or narrow it. Its
+   * width is kept for next time; a double-click puts back the usual width.
+   */
+  const resizer = (panel: HTMLElement, key: 'sideWidth' | 'reviewWidth', edge: 'left' | 'right'): HTMLElement => {
+    const grip = element(doc, 'div', `dpw-resize dpw-resize-${edge}`);
+    grip.title = t('web.side.resize');
+    grip.setAttribute('role', 'separator');
+    grip.setAttribute('aria-orientation', 'vertical');
+    const clamp = (width: number): number => Math.round(Math.max(160, Math.min(width, win.innerWidth * 0.6)));
+    grip.addEventListener('pointerdown', event => {
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth = panel.getBoundingClientRect().width;
+      grip.setPointerCapture?.(event.pointerId);
+      doc.body.classList.add('dpw-resizing');
+      const move = (moved: PointerEvent): void => {
+        const delta = moved.clientX - startX;
+        prefs[key] = clamp(startWidth + (edge === 'right' ? delta : -delta));
+        panel.style.width = `${prefs[key]}px`;
+      };
+      const up = (): void => {
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', up);
+        doc.body.classList.remove('dpw-resizing');
+        remember();
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', up);
+    });
+    grip.addEventListener('dblclick', () => {
+      prefs[key] = PREFERENCES[key];
+      panel.style.width = `${prefs[key]}px`;
+      remember();
+    });
+    return grip;
+  };
+
+  /** The review attached to the document shown, if the panel is open. */
+  let review: WebReview | undefined;
+  /** Takes down what belongs to the document shown: the side panels and the review. */
+  const leaveDocument = (): void => {
+    review?.detach();
+    review = undefined;
+    side.hidden = true;
+    reviewPanel.hidden = true;
+    doc.body.classList.remove('dpw-with-side');
   };
 
   const showFolder = (place: Place, folder: string): void => {
@@ -516,37 +762,66 @@ export function startViewer(env: ViewerEnvironment): void {
     bar.replaceChildren(...header(place, folder, 'tree'));
     theme.textContent = '';
     notes.replaceChildren();
+    leaveDocument();
     say(place.truncated ? t(place.local ? 'web.local.truncated' : 'web.truncated', { count: String(paths.length) }) : '');
-    const { documents, drawings } = viewableUnder(paths, folder);
+    const tree = fileTree(paths, folder);
+    const { documents, drawings } = countTree(tree);
     const list = element(doc, 'section', 'dpw-folder');
     const heading = element(doc, 'h1');
     heading.textContent = t('web.folder', { path: folder === '' ? t('web.folder.root') : folder });
     const count = element(doc, 'p', 'dpw-hint');
-    count.textContent = t('web.folder.count', { documents: String(documents.length), drawings: String(drawings.length) });
+    count.textContent = t('web.folder.count', { documents: String(documents), drawings: String(drawings) });
     list.append(heading, count);
     if (folder !== '') {
       const parent = folder.includes('/') ? folder.slice(0, folder.lastIndexOf('/')) : '';
       list.append(linkTo(place, 'tree', parent, `↑ ${t('web.folder.up')}`));
     }
-    if (documents.length + drawings.length === 0) {
+    if (documents + drawings === 0) {
       const empty = element(doc, 'p');
       empty.textContent = t('web.folder.empty');
       list.append(empty);
-    }
-    const prefix = folder === '' ? '' : `${folder}/`;
-    for (const [title, group] of [[t('web.folder.documents'), documents], [t('web.folder.drawings'), drawings]] as const) {
-      if (group.length === 0) continue;
-      const sub = element(doc, 'h2');
-      sub.textContent = title;
-      const items = element(doc, 'ul');
-      for (const path of group) {
-        const item = element(doc, 'li');
-        item.append(linkTo(place, 'blob', path, path.slice(prefix.length)));
-        items.append(item);
+    } else {
+      // Folders open the first time when there are few enough files to take in at a glance.
+      const state = treeState(place, `folder:${folder}`);
+      if (!trees.has(`opened:${folder}`) && documents + drawings <= 80) {
+        const all = (node: typeof tree): string[] => node.folders.flatMap(child => [child.path, ...all(child)]);
+        for (const path of all(tree)) state.open.add(path);
       }
-      list.append(sub, items);
+      trees.set(`opened:${folder}`, state);
+      list.append(drawTree(doc, tree, {
+        link: (path, label) => linkTo(place, 'blob', path, label),
+        open: state.open, query: state.query, labels: treeLabels(),
+        changed() { state.query = this.query; },
+      }));
     }
     main.replaceChildren(list);
+  };
+
+  /** The sheet chosen in each document, while the page is open. */
+  const sheetChosen = new Map<string, number>();
+  /** The comments of the repository and the tag candidates, read once per place. */
+  const reviews = new Map<string, Promise<{ comments: StoredComment[]; tags: string[] }>>();
+  const reviewOf = (place: Place, path: string, number: string | undefined): Promise<{ comments: StoredComment[]; tags: string[] }> => {
+    const key = `${place.label}\n${place.commit ?? ''}\n${path}`;
+    let found = reviews.get(key);
+    if (!found) {
+      found = (async () => {
+        const { paths } = place.source;
+        const rounds = paths.filter(one => /\.review\.yml$/i.test(one));
+        const texts = await Promise.all(rounds.map(one => place.source.text(one).catch(() => undefined)));
+        const comments = rounds.flatMap((round, i) => {
+          const body = texts[i];
+          try { return body === undefined ? [] : parseReviewFile(body, round); } catch { return []; }
+        }).filter(comment => isAbout(comment, path, number));
+        const settingsPath = '.docpresenter/settings.yml';
+        const settings = paths.includes(settingsPath) ? await place.source.text(settingsPath).catch(() => undefined) : undefined;
+        let tags: string[] = [];
+        try { tags = reviewTagsFrom(readSettings(settings)); } catch { /* settings that do not read give no candidates */ }
+        return { comments, tags };
+      })();
+      reviews.set(key, found);
+    }
+    return found;
   };
 
   const showDocument = async (place: Place, path: string): Promise<void> => {
@@ -565,14 +840,89 @@ export function startViewer(env: ViewerEnvironment): void {
 
     doc.documentElement.lang = locale;
     doc.title = `${composed.title} — ${t('web.title')}`;
-    const pdf = button(doc, t('web.pdf.make'), () => downloadPdf(pdf, composed, workspace, place, held, path));
-    const top = header(place, path, 'blob');
-    top.splice(4, 0, pdf);
-    bar.replaceChildren(...top);
+    review?.detach();
+    review = undefined;
     theme.textContent = composed.style;
     useDarkStyle(doc, 'theme', composed.style);
     main.innerHTML = composed.body;
     addZooms(main, locale);
+    drawSide(place, path);
+
+    // A document of several sheets, a sheet at a time; the sheet chosen is kept per document.
+    const sheetKey = `${place.label}\n${path}`;
+    let tabs: ReturnType<typeof attachSheetTabs>;
+    const drawTabs = (): void => {
+      tabs = attachSheetTabs(main, {
+        mode: prefs.sheets, selected: sheetChosen.get(sheetKey) ?? 1, label: t('web.sheets.label'),
+        onSelect: index => { sheetChosen.set(sheetKey, index); },
+      });
+    };
+    drawTabs();
+    const more: HTMLElement[] = [button(doc, t('web.pdf.make'), () => downloadPdf(pdfButton, composed, workspace, place, held, path))];
+    const pdfButton = more[0] as HTMLButtonElement;
+    if (main.querySelectorAll('section.dp-sheet').length > 1) {
+      const mode = button(doc, '', () => {
+        prefs.sheets = prefs.sheets === 'tabs' ? 'scroll' : 'tabs';
+        remember();
+        drawTabs();
+        label();
+      });
+      mode.className = 'dpw-sheets-toggle';
+      mode.title = t('web.sheets.toggle');
+      const label = (): void => {
+        mode.textContent = prefs.sheets === 'tabs' ? t('web.sheets.scroll') : t('web.sheets.tabs');
+      };
+      label();
+      more.push(mode);
+    }
+    const reviewToggle = button(doc, t('web.review.toggle'), () => {
+      prefs.review = !prefs.review;
+      remember();
+      void showReview();
+    });
+    reviewToggle.className = 'dpw-review-toggle';
+    reviewToggle.title = t('web.review.toggleTitle');
+    more.push(reviewToggle);
+    bar.replaceChildren(...header(place, path, 'blob', more));
+
+    /** Opens or closes the comments beside the document, as the reader last left them. */
+    const showReview = async (): Promise<void> => {
+      reviewToggle.setAttribute('aria-pressed', String(prefs.review));
+      if (!prefs.review) {
+        review?.detach();
+        review = undefined;
+        reviewPanel.hidden = true;
+        return;
+      }
+      reviewPanel.hidden = false;
+      if (review) return;
+      const source = held.texts.get(path);
+      const number = source === undefined ? undefined : documentNumberOf(source);
+      const { comments, tags } = await reviewOf(place, path, number);
+      if (!main.isConnected || review || !prefs.review) return;
+      review = attachReview({
+        locale, main, panel: reviewPanel, root: composed.root, document: path, number,
+        read: file => workspace.read(file)?.replace(/\r\n?/g, '\n'),
+        existing: comments, tags, storage, key: draftKey(place.label, path), paths: place.source.paths,
+        commit: place.commit, uncommitted: !place.clean,
+        writeToFolder: place.writeReview,
+        download: (name, body) => download(doc, name, new TextEncoder().encode(body), 'text/yaml'),
+        say: (words, kind) => say(words, kind),
+        reveal: node => {
+          const sheet = sheetOfNode(main, node);
+          if (sheet !== undefined && tabs) { tabs.select(sheet); sheetChosen.set(sheetKey, sheet); }
+        },
+        open: () => {
+          if (prefs.review) return;
+          prefs.review = true;
+          remember();
+          reviewToggle.setAttribute('aria-pressed', 'true');
+          reviewPanel.hidden = false;
+        },
+      });
+      reviewPanel.append(resizer(reviewPanel, 'reviewWidth', 'left'));
+    };
+    void showReview();
     // A screenshot with callouts shrinks to the page, its numbers with it.
     fitOverlays(main);
     void drawn(main, composed.body).catch(fail);
@@ -674,8 +1024,8 @@ function withInline(workspace: Workspace, fetch: Fetch): Workspace {
   };
 }
 
-function download(doc: Document, name: string, bytes: Uint8Array): void {
-  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
+function download(doc: Document, name: string, bytes: Uint8Array, type = 'application/pdf'): void {
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type });
   const url = URL.createObjectURL(blob);
   const link = doc.createElement('a');
   link.href = url;
