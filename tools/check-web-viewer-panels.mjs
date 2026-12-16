@@ -324,6 +324,82 @@ check('　reviews/ に新しいファイルとして書く（既存のファイ�
 check('　Git の無いフォルダでは、コミットを書かない', !written.text.includes('commit:'));
 check('　書いたら下書きは空になる', (await page.$$eval('.dpw-review-drafts .dpw-review-entry', nodes => nodes.length)) === 0);
 
+// --- サーバー無しのサインイン（OAuth + PKCE） ---------------------------------------------
+// A private GitLab project that opens only with the token the sign-in gives.
+// The host's sign-in page agrees at once and sends the reader back with a code;
+// its token endpoint gives the token only for the verifier that matches the challenge.
+{
+  const GITLAB = 'https://gitlab.example.test';
+  const OAUTH_TOKEN = 'oauth-access-token';
+  let challenge = '';
+  const traded = [];
+  const seen = [];
+  await context.route(`${BASE}/viewer.config.json`, route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ signIn: [{ origin: GITLAB, type: 'gitlab', clientId: 'viewer-app' }] }),
+  }));
+  await context.route(`${GITLAB}/oauth/authorize**`, route => {
+    const url = new URL(route.request().url());
+    challenge = url.searchParams.get('code_challenge');
+    const back = new URL(url.searchParams.get('redirect_uri'));
+    back.search = new URLSearchParams({ code: 'the-code', state: url.searchParams.get('state') }).toString();
+    return route.fulfill({ status: 302, headers: { location: back.toString() } });
+  });
+  await context.route(`${GITLAB}/oauth/token`, async route => {
+    const fields = Object.fromEntries(new URLSearchParams(route.request().postData() ?? ''));
+    traded.push(fields);
+    const { createHash } = await import('node:crypto');
+    const ok = fields.code === 'the-code' && fields.client_id === 'viewer-app'
+      && createHash('sha256').update(fields.code_verifier ?? '').digest('base64url') === challenge;
+    return route.fulfill({
+      status: ok ? 200 : 400, contentType: 'application/json', headers: cors,
+      body: JSON.stringify(ok ? { access_token: OAUTH_TOKEN, refresh_token: 'r', expires_in: 7200, token_type: 'Bearer' } : { error: 'invalid_grant' }),
+    });
+  });
+  await context.route(`${GITLAB}/api/v4/**`, route => {
+    const url = new URL(route.request().url());
+    seen.push(route.request().headers()['authorization'] ?? '');
+    if (route.request().headers()['authorization'] !== `Bearer ${OAUTH_TOKEN}`) {
+      return route.fulfill({ status: 404, body: '{"message":"404 Project Not Found"}', headers: cors });
+    }
+    const api = '/api/v4/projects/team%2Fsecret/repository';
+    const pathname = url.pathname.replace('/api/v4/projects/team/secret/', '/api/v4/projects/team%2Fsecret/');
+    const json = value => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value), headers: cors });
+    if (pathname === `${api}/branches`) return json([{ name: 'main', commit: { id: SHA } }]);
+    if (pathname === `${api}/tags`) return json([]);
+    if (pathname === `${api}/tree`) {
+      const at = Number(url.searchParams.get('page'));
+      return json(FILES.slice((at - 1) * 100, at * 100).map(path => ({ path, type: 'blob' })));
+    }
+    const file = /\/repository\/files\/(.+)\/raw$/.exec(url.pathname);
+    if (file && FILES.includes(decodeURIComponent(file[1]))) return route.fulfill({ status: 200, body: body(decodeURIComponent(file[1])), headers: cors });
+    return route.fulfill({ status: 404, body: '{}', headers: cors });
+  });
+  const address = `${GITLAB}/team/secret/-/blob/main/docs/auth-design.md`;
+  await page.goto(`${BASE}/view.html?lang=ja&src=${encodeURIComponent(address)}`);
+  await page.waitForSelector('.dpw-form', { timeout: 30000 });
+  await idle();
+  check('非公開で開けないとき、設定があれば「サインイン」を出す', await page.isVisible('.dpw-form button.dpw-signin')
+    && (await page.textContent('.dpw-form button.dpw-signin')).includes('サインイン') && await page.isVisible('#dpw-token'));
+  await Promise.all([page.waitForURL(url => url.searchParams.get('src') === address && !url.searchParams.has('code'), { timeout: 30000 }),
+    page.click('.dpw-form button.dpw-signin')]);
+  await page.waitForSelector('.dpw-doc .dp-figure', { timeout: 30000, state: 'attached' });
+  await idle();
+  check('サインインして戻ると、トークンを貼らずに開ける', (await page.textContent('.dpw-doc')).includes('認証機能 設計書'));
+  check('　コードとの交換は PKCE（検証子が合うときだけ通る）', traded.length === 1 && traded[0].grant_type === 'authorization_code' && !('client_secret' in traded[0]));
+  check('　アドレスからコードは消え、開いていた URL に戻る', !page.url().includes('code=') && page.url().includes('src='));
+  check('　トークンは Bearer で送る', seen.at(-1) === `Bearer ${OAUTH_TOKEN}`);
+  check('　トークンはこのタブだけ（sessionStorage）、localStorage には無い', await page.evaluate(() =>
+    sessionStorage.getItem('docpresenter.token:https://gitlab.example.test') === 'bearer:oauth-access-token'
+    && !Object.keys(localStorage).some(key => localStorage.getItem(key).includes('oauth-access-token'))));
+  check('　サインインしたことを言う', (await page.textContent('.dpw-status')).includes('サインインしました'));
+  await page.goto(`${BASE}/view.html?lang=ja&src=${encodeURIComponent(address)}&code=x&state=forged`);
+  await page.waitForSelector('.dpw-status:not([hidden])', { timeout: 30000 });
+  await idle();
+  check('始めていないサインインの応答は受け付けない', traded.length === 1);
+  await context.unroute(`${BASE}/viewer.config.json`);
+}
+
 // --- 電話の幅 ---------------------------------------------------------------------
 await page.setViewportSize({ width: 390, height: 800 });
 await page.reload();

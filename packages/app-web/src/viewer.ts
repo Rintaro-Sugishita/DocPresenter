@@ -30,6 +30,9 @@ import {
 } from './local.js';
 import { attachReview, draftKey, type WebReview } from './review.js';
 import { attachSheetTabs, sheetOfNode, type SheetMode } from './sheets.js';
+import {
+  beginSignIn, finishSignIn, forgetSignIn, providerFor, readConfig, renewSignIn, type ViewerConfig,
+} from './signin.js';
 import { Tokens } from './tokens.js';
 import { countTree, drawTree, fileTree, foldersOf } from './tree.js';
 import { compose, gather, heldWorkspace, isViewable, viewableUnder, type Composed, type FileSource } from './view.js';
@@ -114,7 +117,8 @@ export function startViewer(env: ViewerEnvironment): void {
   const doc = win.document;
   let locale = env.locale.start.locale;
   let t = WEB_MESSAGES.in(locale);
-  const src = new URLSearchParams(win.location.search).get('src');
+  /** What the page is told beside it (viewer.config.json): the hosts it may sign in to. */
+  let config: ViewerConfig = {};
   const tokens = Tokens.of(win);
   /** Tokens the browser would not keep, used while the page stays open. */
   const unkept = new Map<string, string>();
@@ -462,6 +466,8 @@ export function startViewer(env: ViewerEnvironment): void {
       say(t('web.error.address'), 'refused');
       return;
     }
+    // A token from signing in is renewed before it runs out, without asking the reader.
+    await renewSignIn(win, env.fetch, config, tokens, addressed.origin);
     const token = tokenFor(addressed.origin);
     const key = `${address}\n${token ?? ''}`;
     const host = opened.get(key) ?? addressed.open({ fetch: env.fetch, ...(token === undefined ? {} : { token }) });
@@ -562,6 +568,21 @@ export function startViewer(env: ViewerEnvironment): void {
       return;
     }
     intro.textContent = t('web.token.text', { origin });
+    // Where the page may sign in to the host, that comes first: no token to make and paste.
+    const provider = providerFor(config, origin);
+    if (provider) {
+      const signIn = button(doc, t('web.signin.button', { host: host.name }), async () => {
+        try {
+          await beginSignIn(win, provider, win.location.href);
+        } catch (error) {
+          say(t('web.signin.failed', { message: describeError(error, locale) }), 'refused');
+        }
+      });
+      signIn.className = 'dpw-primary dpw-signin';
+      const or = element(doc, 'p', 'dpw-hint');
+      or.textContent = t('web.signin.or');
+      box.append(signIn, or);
+    }
     const make = doc.createElement('a');
     make.href = host.tokenHelp.url;
     make.target = '_blank';
@@ -614,6 +635,7 @@ export function startViewer(env: ViewerEnvironment): void {
 
   const forgetButton = (origin: string, address: string): HTMLButtonElement => button(doc, t('web.token.forget'), () => {
     tokens.forget(origin);
+    forgetSignIn(win, origin);
     unkept.delete(origin);
     for (const key of [...opened.keys()]) if (key.startsWith(`${address}\n`)) opened.delete(key);
     void open(address).then(() => { if (status.dataset['kind'] !== 'refused') say(t('web.token.forgotten', { origin })); });
@@ -985,11 +1007,33 @@ export function startViewer(env: ViewerEnvironment): void {
     }
   };
 
-  const local = new URLSearchParams(win.location.search).get('local');
-  if (src) void open(src);
-  else if (local !== null) void showLost(local);
-  else showForm();
+  void (async () => {
+    config = await loadConfig(env.fetch, doc);
+    // Back from signing in on a host: trade the code, then open what was being opened.
+    const signedIn = await finishSignIn(win, env.fetch, config, tokens);
+    const query = new URLSearchParams(win.location.search);
+    const src = query.get('src');
+    const local = query.get('local');
+    if (src) await open(src);
+    else if (local !== null) await showLost(local);
+    else showForm();
+    if (signedIn.kind === 'signed-in' && status.dataset['kind'] !== 'refused') say(t('web.signin.done', { origin: signedIn.origin }));
+    if (signedIn.kind === 'failed') {
+      say(signedIn.reason === 'state' ? t('web.signin.state')
+        : t('web.signin.failed', { message: signedIn.message }), 'refused');
+    }
+  })();
   if (env.locale.start.ask) void env.locale.ask(doc, locale).then(useLocale);
+}
+
+/** viewer.config.json beside the page, if there is one; none, or one that does not read, is no sign-in. */
+async function loadConfig(fetch: Fetch, doc: Document): Promise<ViewerConfig> {
+  try {
+    const response = await fetch(new URL('viewer.config.json', doc.baseURI).toString());
+    return response.ok ? readConfig(await response.json()) : {};
+  } catch {
+    return {};
+  }
 }
 
 let mermaidModule: Promise<typeof import('@docpresenter/editor/mermaid')> | undefined;

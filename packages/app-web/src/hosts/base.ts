@@ -84,6 +84,14 @@ export abstract class HostBase {
   protected abstract authorization(token: string): Record<string, string>;
 
   /**
+   * A token the reader signed in for (signin.ts marks it `bearer:`) goes the
+   * OAuth way on every host; one pasted in goes the host's own way.
+   */
+  private authorizationOf(token: string): Record<string, string> {
+    return token.startsWith('bearer:') ? { Authorization: `Bearer ${token.slice('bearer:'.length)}` } : this.authorization(token);
+  }
+
+  /**
    * The answer for `key`, asked once. Switching the language redraws without
    * spending the reader's requests again, and a commit's files never change.
    * A failure is not kept: asking again may work.
@@ -102,7 +110,7 @@ export abstract class HostBase {
     const token = this.context.token;
     try {
       return await this.context.fetch(url, {
-        ...init, headers: { ...headers, ...(token ? this.authorization(token) : {}) },
+        ...init, headers: { ...headers, ...(token ? this.authorizationOf(token) : {}) },
       });
     } catch (error) {
       // A browser does not say why a request failed: no network, a name that

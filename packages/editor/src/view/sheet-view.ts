@@ -1542,10 +1542,9 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         }
       }
       if (event.key === 'Escape') { event.preventDefault(); endEdit(false); }
-      // Ctrl+/ comments the lines out or back in; so does Ctrl+Enter, unless
-      // Ctrl+Enter is the key that finishes the block (the commit key).
+      // Ctrl+/ comments the lines out or back in.
       if (path === undefined && !event.isComposing && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
-        && (event.key === '/' || (event.key === 'Enter' && settings.commitKey !== 'ctrl-enter'))) {
+        && event.key === '/') {
         event.preventDefault();
         change(toggleComment(area.value, area.selectionStart, area.selectionEnd));
         return;

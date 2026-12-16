@@ -119,6 +119,7 @@ const page = `<!doctype html>
   .dpw-doc > button.dpw-primary { font: 13px system-ui, sans-serif; margin-bottom: 1.5em; padding: 6px 16px; cursor: pointer;
     background: #1f5fa8; color: #fff; border: 1px solid #1f5fa8; border-radius: 4px; }
   .dpw-form button[type=button] { margin-top: 12px; }
+  .dpw-form button.dpw-signin { display: block; background: #1f5fa8; color: #fff; border-color: #1f5fa8; padding: 6px 16px; }
   /* The file list, the document and the comments side by side. The panels
      stay in view under the bar while the document scrolls. */
   .dpw-layout { display: flex; align-items: flex-start; }
@@ -226,6 +227,15 @@ const page = `<!doctype html>
 `;
 writeFileSync(`${OUT}/view.html`, page);
 writeFileSync(`${OUT}/index.html`, page);
+// What viewer.config.json may say, to copy and fill in: the hosts readers may
+// sign in to instead of pasting a token (packages/app-web/src/signin.ts).
+writeFileSync(`${OUT}/viewer.config.example.json`, `${JSON.stringify({
+  signIn: [
+    { origin: 'https://gitlab.com', type: 'gitlab', clientId: '<Application ID>' },
+    { origin: 'https://codeberg.org', type: 'gitea', clientId: '<Client ID>' },
+    { origin: 'https://dev.azure.com/<organization>', type: 'azure', clientId: '<Application (client) ID>', tenant: '<Directory (tenant) ID>' },
+  ],
+}, null, 2)}\n`);
 // Keep Pages from running Jekyll over the output.
 writeFileSync(`${OUT}/.nojekyll`, '');
 

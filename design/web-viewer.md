@@ -268,7 +268,7 @@ Backlog の API が中身を返せると分かれば、ホストの差し替え�
 `@import` している図・表・画像・部品ライブラリ・テーマは**同じリポジトリの同じコミットから**たどって取る（§2.3）。
 フォルダの一覧（木）も同じリポジトリのものが横に出る。まだできないのは他文書への参照 `@文書番号:ラベル` の解決（ビルド側に無い。§6 の残り）。
 
-**ブラウザの閲覧セッションで API キーを避けられないか。** **そのままでは不可**。github.com などにログインしたクッキーは、
+**ブラウザの閲覧セッションで API キーを避けられないか。** **そのままでは不可**（→ サーバ無しでできる分は §10 で実装した）。github.com などにログインしたクッキーは、
 閲覧ページ（別のオリジン）からの API 呼び出しには使えない（ホスト側の CORS がクッキー付きの要求を許さない。許せばどのサイトからでも
 閲覧者になりすまして読めてしまうため）。キーの貼り付けを無くす道は次の三つ。
 1. **OAuth でログイン**（「GitHub でログイン」を押すだけ）：GitLab・Gitea・Azure DevOps（Entra ID）は PKCE で**サーバ無し**にできる見込み。
@@ -284,3 +284,17 @@ Backlog の API が中身を返せると分かれば、ホストの差し替え�
   （GitHub なら blob → tree → commit → ref の更新）、読んだコミットから枝が進んでいたら**競合**として止める、保護ブランチには
   直接書けないので**ブランチを切ってプルリクエスト**にする、の四つが要る。ホストごとに API が違うので、`hosts/` の各実装に「書く」口を足すことになる。
 - 進め方の案：(1) フォルダの編集 → (2) GitHub の「ブランチ＋プルリクエスト」で保存 → (3) 他のホスト。いずれも未着手（相談待ち）。
+
+## 10. サーバ無しのサインイン（OAuth ＋ PKCE、2026-12-16 実装）
+
+§9.1 の 1 のうち、**サーバ無しでできるホスト**を実装した。トークンを作って貼る代わりに「〇〇にサインイン」を押すだけで読める。
+
+| 項目 | 内容 |
+|---|---|
+| 仕組み | OAuth 2.0 の認可コードフローを **PKCE（S256）・公開クライアント**で行う。閲覧者はホストの画面で許可し、ページに戻ったコードを**ブラウザから直接**トークンに替える。シークレットは無いので、置き場所のサーバも要らない（[signin.ts](../packages/app-web/src/signin.ts)） |
+| 対象 | **GitLab**（gitlab.com・self-managed、権限 `read_api`）、**Gitea / Forgejo**（`read:repository`。トークン窓口の CORS はサーバの `[cors]` 設定次第）、**Azure DevOps**（Microsoft Entra ID、`vso.code`。アプリは「シングルページ アプリケーション」として登録）。**GitHub は不可**：トークン窓口に CORS が無く、シークレットも要るため、交換だけを中継するサーバが要る（§7.4 の 2、未実装）。GitHub は従来どおりトークンを貼る |
+| 設定 | 閲覧ページの隣に `viewer.config.json` を置く（無ければサインインは出ない）。書式は出力の `viewer.config.example.json`：`{"signIn":[{"origin":"https://gitlab.com","type":"gitlab","clientId":"…"}]}`。Azure DevOps は `origin` を組織の URL（`https://dev.azure.com/<組織>`）に、`tenant` にディレクトリ ID |
+| ホスト側の登録 | 各ホストに OAuth アプリを 1 つ登録する。**リダイレクト URI は閲覧ページの URL そのもの**（例 `https://<user>.github.io/DocPresenter/view.html`。`index.html` で開くなら、そちらも）。GitLab は「Confidential」を外す、Gitea は「機密クライアント」を外す |
+| トークンの扱い | 貼ったトークンと同じ（sessionStorage・その起点にだけ送る・http には送らない）。区別のため `bearer:` を付けて置き、どのホストにも `Authorization: Bearer` で送る。期限の近いものはリフレッシュトークンで黙って更新する。「トークンを削除」で消える |
+| 安全 | `state` を照合し、始めていない応答は受け付けない。戻ったら URL からコードを消す（読み直しで二度替えない） |
+| 検証 | 単体 9 件（[test/signin.test.ts](../packages/app-web/test/signin.test.ts)：RFC 7636 の例でチャレンジ・コード交換・state の照合・拒否・更新）、ブラウザ 8 項目（[check-web-viewer-panels.mjs](../tools/check-web-viewer-panels.mjs)：GitLab を模したホストで、許可 → 戻る → PKCE で交換 → 非公開プロジェクトを開く）。**実物のホストでの CORS は未実測**（GitLab と Entra ID は公開クライアントの交換を許す想定。Gitea はサーバ設定次第） |
