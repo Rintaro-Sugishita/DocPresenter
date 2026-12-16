@@ -2,7 +2,10 @@
 // and the font subsetter, and nothing else. No server is involved: the page
 // reads public repositories from GitHub itself (design/web-viewer.md).
 //
-//   npx tsc --build && node tools/build-web-viewer.mjs
+//   npx tsc --build && node tools/build-web-viewer.mjs [--channel preview]
+//
+// `--channel preview` marks the page as the preview build (the latest main,
+// published under /preview/ beside the release: .github/workflows/pages.yml).
 //
 // The page is published as view.html, the address design/web-viewer.md gives
 // out for sharing, and again as index.html so the site's root opens it too.
@@ -12,6 +15,12 @@ import { rolldown } from 'rolldown';
 import { packageDir, packagesInOutputs, writeNotices } from './third-party-notices.mjs';
 
 const OUT = 'out/web';
+// Which build this is. Only "preview" changes anything: a mark in the corner.
+const CHANNEL = (() => {
+  const at = process.argv.indexOf('--channel');
+  return at < 0 ? 'release' : process.argv[at + 1] ?? 'release';
+})();
+if (!['release', 'preview'].includes(CHANNEL)) throw new Error(`unknown --channel ${CHANNEL} (release or preview)`);
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
@@ -224,12 +233,19 @@ const page = `<!doctype html>
     .dpw-review { left: auto; right: 0; }
     .dpw-resize { display: none; }
   }
+  /* The preview build says so, in a corner nothing else uses. */
+  body[data-channel="preview"]::after {
+    content: "プレビュー版 / Preview"; position: fixed; left: 8px; bottom: 8px; z-index: 50;
+    padding: 2px 8px; border-radius: 3px; background: #b4561f; color: #fff;
+    font: 12px system-ui, sans-serif; pointer-events: none; opacity: .9;
+  }
   @media print {
+    body[data-channel="preview"]::after { display: none; }
     .dpw-bar, .dpw-status, .dpw-notes, .dpw-side, .dpw-review, .dpw-tabs, .dpw-review-float { display: none; }
     section.dp-sheet[hidden], section.dp-front[hidden] { display: block !important; }
   }
 </style>
-</head><body>
+</head><body${CHANNEL === 'preview' ? ' data-channel="preview"' : ''}>
 <script type="module" src="viewer.js"></script>
 </body></html>
 `;

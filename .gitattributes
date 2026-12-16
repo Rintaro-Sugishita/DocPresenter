@@ -3,3 +3,6 @@
 # (core.autocrlf on Windows) works too and its ranges match an LF one
 # (design/review-model.md §3) — but files written here stay LF.
 * text=auto eol=lf
+# cmd.exe misreads a batch file with LF line ends (labels and jumps break).
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -100,6 +100,8 @@ DocPresenter の組版でそのままプレビューが出るページを作る�
 | 項目 | 決定 |
 |---|---|
 | 公開先 | **このリポジトリの GitHub Pages**。`https://rintaro-sugishita.github.io/DocPresenter/view.html?src=<GitHub の URL>`（`/DocPresenter/` 直下でも同じページが開く）。配信は `.github/workflows/pages.yml` |
+| 正式版とプレビュー版（2026-12-16） | 根元が**正式版**（最新のタグ `web-v<版>` から作る）、`/preview/` が**プレビュー版**（`main` の今。左下に「プレビュー版」と出る）。正式版を出すのはタグの push。最初のタグまでは根元もプレビュー版。サインインを使うなら、OAuth アプリのリダイレクト先に `/preview/view.html` も足す |
+| 手元で動かす | `tools/web-viewer.bat`（Windows）/ `tools/web-viewer.sh`（macOS・Linux）。ビルドして `tools/serve-web-viewer.mjs` で `out/web` を `localhost` に配り、ブラウザを開く。`file://` では開けない（モジュールの読み込みと設定の取得が止まる） |
 | ドメイン | 取得しない。`github.io` のまま |
 | `.dgm` 単体の URL | **受け付ける**。図だけを 1 枚の文書として出す（その場で `@import` 1 行の文書を組み立てる） |
 | `tree/` の URL | **段階 1 に入れる**。フォルダの下の `.md` と `.dgm` を一覧にし、押すとその文書を開く |
