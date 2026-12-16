@@ -52,6 +52,15 @@ html.${DARK_CLASS} .dp-canvas-note {
   background: #3a3424 !important; border-color: #8a7740 !important; color: #ddd2ab !important;
 }
 html.${DARK_CLASS} .dp-figure-notes[aria-pressed="true"] { background: #3a3424; border-color: #8a7740; color: #ddd2ab; }
+/* The zoom bar is a see-through dark strip on either ground. Its see-through
+   background is kept as it is, so its words must keep their light ink too:
+   turned round with the rest, they went dark on dark and only showed on hover.
+   The copies made from the light sheet carry more selectors than these, so
+   these say !important. */
+html.${DARK_CLASS} .dp-zoom-bar button, html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value { color: #e6e8eb !important; background: transparent !important; }
+html.${DARK_CLASS} .dp-zoom-bar button:hover, html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value:hover { background: #454b54 !important; }
+html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value:focus { background: #1c1f24 !important; }
+html.${DARK_CLASS} .dp-zoom-bar button[aria-pressed="true"] { background: #e6e8eb !important; color: #1c1f24 !important; }
 /* An icon the repository gives a dark picture for: that one on a dark screen. */
 html.${DARK_CLASS} .dp-part-image-dark:not(.${PRINT_CLASS} *) { display: inline !important; }
 html.${DARK_CLASS} .dp-part-image-light:not(.${PRINT_CLASS} *) { display: none; }

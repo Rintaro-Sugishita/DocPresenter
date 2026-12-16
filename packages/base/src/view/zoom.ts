@@ -37,6 +37,20 @@ export function stepZoom(scale: number, direction: 1 | -1): number {
   return (lower ?? ZOOM_STEPS[0]) / 100;
 }
 
+/**
+ * A scale typed by the reader: `150`, `150%`, `１５０％` or `1.5x`. Kept inside
+ * what the buttons offer; undefined for anything that is not a number.
+ */
+export function parseZoom(typed: string): number | undefined {
+  const plain = typed.normalize('NFKC').trim().toLowerCase();
+  const match = /^(\d+(?:\.\d+)?)\s*(%|x|倍)?$/u.exec(plain);
+  if (!match) return undefined;
+  const number = Number(match[1]);
+  if (!(number > 0)) return undefined;
+  const scale = match[2] === 'x' || match[2] === '倍' ? number : number / 100;
+  return clampZoom(scale);
+}
+
 /** The drawing's own size, from its viewBox (or its width and height). */
 export function naturalSize(svg: Element): { width: number; height: number } | undefined {
   const box = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/u).map(Number);
@@ -103,10 +117,44 @@ export function attachZoom(
     return node;
   };
   button('−', t('base.zoom.out'), 'dp-zoom-out', () => set(stepZoom(current(), -1)));
-  const reading = button('', t('base.zoom.reset'), 'dp-zoom-value', () => set(1));
+  // The reading is a field: the scale can be typed as well as read. Typed or
+  // stepped, it only changes the screen; nothing is written to the file.
+  const reading = owner.createElement('input');
+  reading.type = 'text';
+  reading.inputMode = 'numeric';
+  reading.className = 'dp-zoom-value';
+  reading.title = t('base.zoom.type');
+  reading.setAttribute('aria-label', t('base.zoom.type'));
+  reading.spellcheck = false;
+  // The figure under it opens an editor on a press; the field is not the figure.
+  reading.addEventListener('mousedown', event => event.stopPropagation());
+  reading.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); });
+  // Selected whole once the press that focused it is over: selected at once,
+  // the press would put a caret in it and what is typed would be added on.
+  reading.addEventListener('focus', () => {
+    showReading();
+    reading.select();
+    owner.defaultView?.setTimeout(() => { if (owner.activeElement === reading) reading.select(); }, 0);
+  });
+  reading.addEventListener('keydown', event => {
+    // The page's own keys (Enter opens a block, arrows move) are not this field's.
+    event.stopPropagation();
+    if (event.isComposing) return;
+    if (event.key === 'Enter') { event.preventDefault(); commitTyped(); reading.select(); }
+    if (event.key === 'Escape') { event.preventDefault(); showReading(); reading.blur(); }
+  });
+  reading.addEventListener('blur', () => commitTyped());
+  bar.append(reading);
   button('+', t('base.zoom.in'), 'dp-zoom-in', () => set(stepZoom(current(), 1)));
   const fit = button('⤢', t('base.zoom.fit'), 'dp-zoom-fit', () => set(undefined));
   host.append(bar);
+
+  /** Takes what was typed in the reading, if it is a percentage, and shows the scale again. */
+  function commitTyped(): void {
+    const typed = parseZoom(reading.value);
+    if (typed !== undefined && Math.abs(typed - current()) > 0.0005) set(typed);
+    else showReading();
+  }
 
   /** The scale the drawing is shown at, fitted or not. */
   function current(): number {
@@ -124,7 +172,7 @@ export function attachZoom(
    * figure. So a fitted reading waits until the bar is about to be seen.
    */
   function showReading(): void {
-    reading.textContent = `${Math.round(current() * 100)}%`;
+    reading.value = `${Math.round(current() * 100)}%`;
   }
 
   function apply(): void {
@@ -145,7 +193,8 @@ export function attachZoom(
     }
     // A set scale needs no measuring; a fitted one is read when the bar shows.
     if (scale !== undefined) showReading();
-    else reading.textContent = '';
+    else if (owner.activeElement === reading) showReading();
+    else reading.value = '';
     fit.setAttribute('aria-pressed', String(scale === undefined));
   }
 
@@ -267,7 +316,13 @@ export const ZOOM_STYLE = `
   padding: 0.4em 0.55em; border-radius: 3px; font: inherit; min-width: 2em;
 }
 .dp-zoom-bar button:hover { background: #454b54; }
-.dp-zoom-bar .dp-zoom-value { min-width: 3.4em; }
+.dp-zoom-bar .dp-zoom-value {
+  width: 3.6em; box-sizing: border-box; text-align: center;
+  border: none; background: transparent; color: #e6e8eb; font: inherit;
+  padding: 0.4em 0.2em; border-radius: 3px; cursor: text;
+}
+.dp-zoom-bar .dp-zoom-value:hover { background: #454b54; }
+.dp-zoom-bar .dp-zoom-value:focus { outline: 1px solid #8fb4e8; background: #1c1f24; }
 .dp-zoom-bar button[aria-pressed="true"] { background: #fff; color: #1c1f24; }
 @media print { .dp-zoom-bar { display: none; } }
 `;

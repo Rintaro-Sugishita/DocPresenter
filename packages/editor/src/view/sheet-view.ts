@@ -8,7 +8,7 @@
 import {
   PICTURE, importAttribute, isAddress, joinPath, labelPrefixFor, parseDocument, parseTable,
   removeImportLine, renameFigure, setFenceView, setImportAttribute, sheetsOf, headingAttribute, setHeadingAttribute, viewOf, type MermaidView, type Sheet,
-  enterInList, indentListItems, labelCandidates, cellAt, type TableFile, type TextChange,
+  enterInList, indentListItems, toggleComment, wrapSelection, labelCandidates, cellAt, type TableFile, type TextChange,
   PAPER_NAMES, paperOf, paperStyle, paperValue, setFrontmatterKey, type Paper, markdownTables, tableFromTsv,
   droppedReferences, toggleTaskLine, TASK_STYLE,
 } from '@docpresenter/markdown';
@@ -433,6 +433,39 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     area.focus();
     resize(area);
     toolbar.sync(area.value, area.selectionStart, area.selectionEnd);
+  }
+
+  /**
+   * Puts the formatting bar just above the caret rather than above the block:
+   * in a long block the top is a long way from where one is writing. The box
+   * mirrors its selection into the DOM while it has the focus, so the caret's
+   * rectangle can be read from there. Without one, the bar stays where the
+   * stylesheet puts it.
+   */
+  function placeToolbar(host: HTMLElement): void {
+    const bar = toolbar.element;
+    const selection = owner.getSelection();
+    if (!selection || selection.rangeCount === 0 || !host.contains(selection.focusNode)) return;
+    const range = selection.getRangeAt(0).cloneRange();
+    range.collapse(false);
+    let rect: DOMRect | undefined = range.getClientRects()[0];
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      const node = selection.focusNode;
+      const element = node instanceof Element ? node : node?.parentElement;
+      rect = element?.getBoundingClientRect();
+    }
+    if (!rect || (rect.width === 0 && rect.height === 0 && rect.top === 0)) return;
+    const box = host.getBoundingClientRect();
+    // The page may be zoomed (CSS zoom on the page): what is measured on
+    // screen is scaled, what is set on the bar is not.
+    const zoom = box.width > 0 && host.offsetWidth > 0 ? box.width / host.offsetWidth : 1;
+    const height = bar.offsetHeight || 28;
+    const width = bar.offsetWidth || 0;
+    const top = (rect.top - box.top) / zoom - height - 6;
+    const left = Math.max(0, Math.min((rect.left - box.left) / zoom - width / 2, host.offsetWidth - width));
+    bar.style.top = `${Math.round(top)}px`;
+    bar.style.left = `${Math.round(left)}px`;
+    bar.style.right = 'auto';
   }
 
   function beginEdit(pressed: HTMLElement): void {
@@ -1440,6 +1473,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     const update = (): void => {
       resize(area);
       toolbar.sync(area.value, area.selectionStart, area.selectionEnd);
+      if (path === undefined) placeToolbar(host);
     };
     // What `@` and `@import "` can be followed by. A referenced file is a
     // drawing or a table, where neither means anything.
@@ -1467,6 +1501,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     keepInView(host, before, area, share ?? 0);
     area.focus({ preventScroll: true });
     toolbar.sync(area.value, area.selectionStart, area.selectionEnd);
+    if (path === undefined) placeToolbar(host);
 
     /** A change worked out on the text (a list carried on, items moved), applied to the box. */
     const change = (made: TextChange): void => {
@@ -1502,6 +1537,19 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         }
       }
       if (event.key === 'Escape') { event.preventDefault(); endEdit(false); }
+      // Ctrl+/ comments the lines out or back in; so does Ctrl+Enter, unless
+      // Ctrl+Enter is the key that finishes the block (the commit key).
+      if (path === undefined && !event.isComposing && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+        && (event.key === '/' || (event.key === 'Enter' && settings.commitKey !== 'ctrl-enter'))) {
+        event.preventDefault();
+        change(toggleComment(area.value, area.selectionStart, area.selectionEnd));
+        return;
+      }
+      // A quote or a bracket typed over a selection goes round it.
+      if (path === undefined && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const wrapped = wrapSelection(area.value, area.selectionStart, area.selectionEnd, event.key);
+        if (wrapped) { event.preventDefault(); change(wrapped); return; }
+      }
       if (event.key === 'Enter') {
         // Enter that confirms a conversion belongs to the input method.
         if (event.isComposing) return;

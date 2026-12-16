@@ -26,8 +26,8 @@ export const BASE_MESSAGES = defineMessages({
   'base.zoom.label': '拡大・縮小',
   'base.zoom.in': '拡大（Ctrl+ホイール）',
   'base.zoom.out': '縮小（Ctrl+ホイール）',
-  'base.zoom.reset': '100% に戻す',
-  'base.zoom.fit': '幅に合わせる',
+  'base.zoom.type': '倍率（数字を入れて Enter。画面だけで、ファイルは変わりません）',
+  'base.zoom.fit': '元の表示に戻す（幅に合わせる）',
 }, {
   'base.atLine': '{message} (line {line})',
   'base.format.bold': 'Bold (Ctrl+B)',
@@ -52,6 +52,6 @@ export const BASE_MESSAGES = defineMessages({
   'base.zoom.label': 'Zoom',
   'base.zoom.in': 'Zoom in (Ctrl+wheel)',
   'base.zoom.out': 'Zoom out (Ctrl+wheel)',
-  'base.zoom.reset': 'Back to 100%',
-  'base.zoom.fit': 'Fit to width',
+  'base.zoom.type': 'Scale (type a number and press Enter; the screen only, the file is not changed)',
+  'base.zoom.fit': 'Back to how it was (fit to width)',
 });

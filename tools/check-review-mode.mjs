@@ -135,7 +135,7 @@ await page.keyboard.up('Control');
 await page.waitForTimeout(300);
 const widthAfter = (await flowFigure.locator('svg.dp-diagram').boundingBox()).width;
 check('図は Ctrl+ホイールで拡大できる', widthAfter > widthBefore * 1.2, `${Math.round(widthBefore)} → ${Math.round(widthAfter)}`);
-check('　拡大中は倍率が出る', /\d+%/.test(await flowFigure.locator('.dp-zoom-value').innerText()));
+check('　拡大中は倍率が出る', /\d+%/.test(await flowFigure.locator('.dp-zoom-value').inputValue()));
 await page.evaluate(() => { document.querySelector('[data-node="authapi"]')?.scrollIntoView({ block: 'center', inline: 'center' }); });
 await page.waitForTimeout(300);
 check('　拡大しても、吹き出しは図形の横に付いていく',

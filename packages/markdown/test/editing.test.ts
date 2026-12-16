@@ -1,7 +1,7 @@
 // Writing Markdown by hand: lists that carry on and move, and what to offer.
 
 import { describe, expect, it } from 'vitest';
-import { completionContext, enterInList, frontmatterContext, indentListItems, labelCandidates, type TextChange } from '../src/index.js';
+import { completionContext, enterInList, frontmatterContext, indentListItems, labelCandidates, toggleComment, wrapSelection, type TextChange } from '../src/index.js';
 
 /** The text after a change, with `|` where the cursor lands. */
 function applied(text: string, change: TextChange | undefined): string | undefined {
@@ -126,5 +126,53 @@ describe('frontmatter の中の位置', () => {
     expect(at('---\nlist:\n  |\n---\n')).toBeUndefined();
     expect(at('---\n|title: T\n---\n')).toBeUndefined();
     expect(at('# T\n|')).toBeUndefined();
+  });
+});
+
+describe('wrapping a selection', () => {
+  /** The text after a change, with the selection in [ ]. */
+  const wrapped = (text: string, change: TextChange | undefined): string | undefined => {
+    if (!change) return undefined;
+    const after = text.slice(0, change.start) + change.text + text.slice(change.end);
+    return `${after.slice(0, change.select.start)}[${after.slice(change.select.start, change.select.end)}]${after.slice(change.select.end)}`;
+  };
+
+  it('puts a quote or a bracket round what is selected, which stays selected', () => {
+    expect(wrapped('a word here', wrapSelection('a word here', 2, 6, '`'))).toBe('a `[word]` here');
+    expect(wrapped('a word here', wrapSelection('a word here', 2, 6, '('))).toBe('a ([word]) here');
+    expect(wrapped('a word here', wrapSelection('a word here', 2, 6, '"'))).toBe('a "[word]" here');
+    expect(wrapped('語を囲う', wrapSelection('語を囲う', 0, 1, '「'))).toBe('「[語]」を囲う');
+  });
+
+  it('leaves the key to type itself with nothing selected, or for a key that opens no pair', () => {
+    expect(wrapSelection('a word', 2, 2, '(')).toBeUndefined();
+    expect(wrapSelection('a word', 2, 6, 'x')).toBeUndefined();
+    expect(wrapSelection('a word', 2, 6, ')')).toBeUndefined();
+  });
+});
+
+describe('commenting lines out', () => {
+  it('wraps the line the cursor is on, and takes the comment off again', () => {
+    const text = 'one\ntwo\nthree';
+    const once = toggleComment(text, 5, 5);
+    const after = text.slice(0, once.start) + once.text + text.slice(once.end);
+    expect(after).toBe('one\n<!-- two -->\nthree');
+    expect(once.select).toEqual({ start: 10, end: 10 });
+    const back = toggleComment(after, once.select.start, once.select.end);
+    expect(after.slice(0, back.start) + back.text + after.slice(back.end)).toBe(text);
+    expect(back.select).toEqual({ start: 5, end: 5 });
+  });
+
+  it('wraps every line the selection touches in one comment', () => {
+    const text = 'one\ntwo\nthree\n';
+    const change = toggleComment(text, 1, 6);
+    expect(text.slice(0, change.start) + change.text + text.slice(change.end)).toBe('<!-- one\ntwo -->\nthree\n');
+  });
+
+  it('keeps the indentation outside the comment', () => {
+    const text = '  - item';
+    const change = toggleComment(text, 4, 4);
+    expect(change.text).toBe('  <!-- - item -->');
+    expect(toggleComment(change.text, 8, 8).text).toBe('  - item');
   });
 });

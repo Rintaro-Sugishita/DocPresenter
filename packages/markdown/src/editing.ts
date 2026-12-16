@@ -163,6 +163,57 @@ export function indentListItems(text: string, start: number, end: number, outden
   return { start: from, end: to, text: written, select: { start: shift(start), end: shift(end) } };
 }
 
+/** The closing half of each pair a selection is wrapped in when its opening half is typed. */
+export const WRAP_PAIRS: Readonly<Record<string, string>> = {
+  '`': '`', '"': '"', "'": "'", '(': ')', '[': ']', '{': '}', '<': '>',
+  '「': '」', '『': '』', '（': '）', '【': '】', '“': '”', '‘': '’',
+};
+
+/**
+ * Typing the opening half of a pair over a selection wraps it rather than
+ * replacing it, as code editors do. The selection is kept on the words, now
+ * inside the pair, so a second pair can be typed round them. Undefined with
+ * nothing selected (the key types itself) or for a key that opens no pair.
+ */
+export function wrapSelection(text: string, start: number, end: number, key: string): TextChange | undefined {
+  const close = WRAP_PAIRS[key];
+  if (close === undefined || start === end) return undefined;
+  const inner = text.slice(start, end);
+  return {
+    start, end, text: `${key}${inner}${close}`,
+    select: { start: start + key.length, end: start + key.length + inner.length },
+  };
+}
+
+const COMMENT_OPEN = '<!--';
+const COMMENT_CLOSE = '-->';
+
+/**
+ * Comments out the lines the selection touches with `<!-- … -->`, or takes
+ * the comment off when they are already one: the same key does both. The
+ * comment is on whole lines, so what is left out of the output is always a
+ * whole paragraph or line, never half a mark.
+ */
+export function toggleComment(text: string, start: number, end: number): TextChange {
+  const last = end > start && text[end - 1] === '\n' ? end - 1 : end;
+  const from = lineAt(text, start).start;
+  const to = lineAt(text, last).end;
+  const body = text.slice(from, to);
+  const commented = /^(\s*)<!--[ \t]?([\s\S]*?)[ \t]?-->(\s*)$/.exec(body);
+  if (commented) {
+    const inner = commented[2]!;
+    const lead = commented[1]!.length;
+    const opened = body.indexOf(COMMENT_OPEN) + COMMENT_OPEN.length + (body[body.indexOf(COMMENT_OPEN) + COMMENT_OPEN.length] === ' ' ? 1 : 0);
+    const written = `${commented[1]!}${inner}${commented[3]!}`;
+    const shift = (at: number): number => Math.min(from + written.length, Math.max(from + lead, at - (opened - lead)));
+    return { start: from, end: to, text: written, select: { start: shift(start), end: shift(end) } };
+  }
+  const indent = /^[ \t]*/.exec(body)![0];
+  const written = `${indent}${COMMENT_OPEN} ${body.slice(indent.length)} ${COMMENT_CLOSE}`;
+  const moved = COMMENT_OPEN.length + 1;
+  return { start: from, end: to, text: written, select: { start: start + moved, end: end + moved } };
+}
+
 /** What is being typed at the cursor, when there is something to offer for it. */
 export type CompletionContext =
   /** After `@`: a label. `from` is where the label starts (after the `@`). */

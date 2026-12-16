@@ -1,7 +1,6 @@
-// The formatting bar. It is anchored to the block being edited rather than to
-// the selection: a text box gives no rectangle for its selection, and the
-// mirror-element trick needed to find one is a large amount of machinery for a
-// bar that is easier to hit when it stays in one place.
+// The formatting bar. The stylesheet anchors it to the top of the block being
+// edited; a host that can find the caret (the document's Markdown box) moves
+// it to just above the caret, so a long block need not be climbed to reach it.
 //
 // The same bar serves a paragraph and an open table cell, because a cell holds
 // the same inline Markdown a paragraph does.
