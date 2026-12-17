@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { sliceBytes } from '@docpresenter/base';
-import { reviewTagsFrom, tagsOf } from '@docpresenter/markdown';
+import { parse } from 'yaml';
+import { reviewTagsFrom, tagPair, tagsOf, withTag } from '@docpresenter/markdown';
 import { fieldRanges, proseCellAt, tableCellAt, tableCellSpan } from '../src/view/review-cells.js';
 
 const TABLE = [
@@ -52,6 +53,19 @@ describe('tags', () => {
     expect(tagsOf(['誤記', ' 仕様 ', '誤記', ''])).toEqual(['誤記', '仕様']);
     expect(tagsOf('誤記, 仕様、質問')).toEqual(['誤記', '仕様', '質問']);
     expect(tagsOf(undefined)).toEqual([]);
+  });
+
+  it('reads a key and its value as one tag, as a string or as the map YAML makes of it', () => {
+    expect(tagsOf(parse('tags:\n  - 誤記\n  - 重要度: 高\n  - "担当：田中"\n').tags)).toEqual(['誤記', '重要度: 高', '担当: 田中']);
+    expect(tagsOf(parse('tags: [誤記, "重要度: 高"]').tags)).toEqual(['誤記', '重要度: 高']);
+    expect(tagPair('重要度: 高')).toEqual({ key: '重要度', value: '高' });
+    expect(tagPair('誤記')).toBeUndefined();
+  });
+
+  it('keeps one value for a key', () => {
+    expect(withTag(['誤記', '重要度: 低'], '重要度: 高')).toEqual(['誤記', '重要度: 高']);
+    expect(withTag(['誤記'], '仕様')).toEqual(['誤記', '仕様']);
+    expect(withTag(['誤記'], '誤記')).toEqual(['誤記']);
   });
 
   it('takes the tags a repository offers from its settings', () => {

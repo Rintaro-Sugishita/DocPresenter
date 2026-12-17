@@ -433,6 +433,24 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       return writing;
     };
 
+    /**
+     * A change to a review file, in turn with the edits. Whatever becomes of
+     * it — written, refused, or failed on the way — the screen is sent the
+     * comments again: it waits for them, its buttons held, and without them
+     * it would wait for good.
+     */
+    const reviewTurn = (work: () => Promise<string | undefined>): Promise<void> => inTurn(async () => {
+      try {
+        const refused = await work();
+        if (refused !== undefined) void vscode.window.showWarningMessage(`DocPresenter: ${refused}`);
+      } catch (error) {
+        void vscode.window.showErrorMessage(`DocPresenter: ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        // Read back failing too, the screen puts its buttons back by itself (review-ui.ts).
+        try { await sendReviews(); } catch { /* 画面は自分でボタンを戻す */ }
+      }
+    });
+
     panel.webview.onDidReceiveMessage(async (message: FromView) => {
       try {
         if (message.kind === 'ready') { await open(); return; }
@@ -509,31 +527,20 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         if (message.kind === 'move') { await inTurn(() => move(message.from, message.to)); return; }
         if (message.kind === 'delete') { await inTurn(() => remove(message.path)); return; }
         if (message.kind === 'review-update') {
-          await inTurn(async () => {
-            const refused = await updateNote(root, message.round, message.id, {
-              ...(message.status === undefined ? {} : { status: message.status }),
-              ...(message.reply === undefined ? {} : { reply: message.reply }),
-              ...(message.tags === undefined ? {} : { tags: message.tags }),
-            });
-            if (refused !== undefined) void vscode.window.showWarningMessage(`DocPresenter: ${refused}`);
-            await sendReviews();
-          });
+          await reviewTurn(() => updateNote(root, message.round, message.id, {
+            ...(message.body === undefined ? {} : { body: message.body }),
+            ...(message.status === undefined ? {} : { status: message.status }),
+            ...(message.reply === undefined ? {} : { reply: message.reply }),
+            ...(message.tags === undefined ? {} : { tags: message.tags }),
+          }));
           return;
         }
         if (message.kind === 'review-delete') {
-          await inTurn(async () => {
-            const refused = await deleteNote(root, message.round, message.id);
-            if (refused !== undefined) void vscode.window.showWarningMessage(`DocPresenter: ${refused}`);
-            await sendReviews();
-          });
+          await reviewTurn(() => deleteNote(root, message.round, message.id));
           return;
         }
         if (message.kind === 'review-add') {
-          await inTurn(async () => {
-            const refused = await addNote(root, documentPath, message, reviewFile, documentNumberOf(document.getText()));
-            if (refused !== undefined) void vscode.window.showWarningMessage(`DocPresenter: ${refused}`);
-            await sendReviews();
-          });
+          await reviewTurn(() => addNote(root, documentPath, message, reviewFile, documentNumberOf(document.getText())));
           return;
         }
         if (message.kind === 'create') {
@@ -600,7 +607,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     // old name are rewritten to the new one, and without this the screen would
     // look for the new name among the files it was opened with and say it is
     // not there until it was opened again.
-    const arrivals = vscode.workspace.createFileSystemWatcher('**/*.{dgm,table,mmd,ermlx,png,jpg,jpeg,gif,svg,webp}');
+    const arrivals = vscode.workspace.createFileSystemWatcher('**/*.{dgm,table,mmd,ermlx,md,png,jpg,jpeg,gif,svg,webp}');
     const arrived = arrivals.onDidCreate(async uri => {
       const path = pathOf(uri);
       if (/(^|\/)(node_modules|\.git|out|dist)\//.test(path) || isExcluded(path)) return;
@@ -612,6 +619,25 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         post({ kind: 'file', path, text: new TextDecoder().decode(await vscode.workspace.fs.readFile(uri)) });
       } catch { /* 書いている途中。変わったときにまた来る */ }
     });
+    // A file written on disk by another program — an AI agent, a script, a
+    // git command — that no text editor has open. A file open in VS Code is
+    // reloaded by it and comes through the text-document watch above, unsaved
+    // changes and all, so it is left to that.
+    const rewritten = arrivals.onDidChange(async uri => {
+      const path = pathOf(uri);
+      if (/(^|\/)(node_modules|\.git|out|dist)\//.test(path) || isExcluded(path)) return;
+      if (/\.(png|jpe?g|gif|svg|webp)$/i.test(path)) {
+        post({ kind: 'image', path, url: freshUrl(panel.webview, uri) });
+        return;
+      }
+      if (vscode.workspace.textDocuments.some(one => one.uri.toString() === uri.toString())) return;
+      try {
+        const text = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+        if (applied.get(path) === text) return;
+        applied.delete(path);
+        post({ kind: 'file', path, text });
+      } catch { /* 書いている途中。書き終わればまた来る */ }
+    });
 
     // Tables split out of a document, here or from the text editor: handed
     // over before the document that imports them is rewritten.
@@ -622,6 +648,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
     panel.onDidDispose(() => {
       tablesMade.dispose();
       arrived.dispose();
+      rewritten.dispose();
       arrivals.dispose();
       reviews.dispose();
       for (const one of themeChanged) one.dispose();

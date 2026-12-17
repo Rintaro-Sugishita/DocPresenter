@@ -18,7 +18,7 @@ import {
   attachReviewCards, cellAnchor, clearReviews, nodeAnchor, paintReviews, selectionAnchor, tagChips,
   type PlacedNote, type ReviewNote,
 } from '@docpresenter/editor/reviews';
-import type { StoredComment } from '@docpresenter/markdown';
+import { tagsOf, withTag, type StoredComment } from '@docpresenter/markdown';
 import { WEB_MESSAGES } from './messages.js';
 
 /** A comment made here and not saved yet. */
@@ -321,7 +321,9 @@ export function attachReview(options: WebReviewOptions): WebReview {
     if (options.existing.length === 0) theirs.append(note(t('web.review.noExisting')));
     for (const one of placed.filter(item => item.note.round !== 'draft')) theirs.append(entry(one));
     parts.push(theirs);
-    panel.replaceChildren(...parts);
+    // The edge that widens the panel is the viewer's, not the list's: kept through each redraw.
+    const grip = panel.querySelector(':scope > .dpw-resize');
+    panel.replaceChildren(...parts, ...(grip ? [grip] : []));
   };
 
   const note = (words: string): HTMLElement => {
@@ -409,8 +411,10 @@ export function attachReview(options: WebReviewOptions): WebReview {
       toggle.setAttribute('aria-pressed', String(chosen.includes(tag)));
       toggle.addEventListener('click', () => {
         const at = chosen.indexOf(tag);
-        if (at >= 0) chosen.splice(at, 1); else chosen.push(tag);
-        toggle.setAttribute('aria-pressed', String(at < 0));
+        // A key and value puts out the value the key had: drawn again for its button to come up.
+        chosen.splice(0, chosen.length, ...(at >= 0 ? chosen.filter(one => one !== tag) : withTag(chosen, tag)));
+        const made = tagPicker(chosen);
+        box.replaceWith(made);
       });
       box.append(toggle);
     }
@@ -421,9 +425,12 @@ export function attachReview(options: WebReviewOptions): WebReview {
     input.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
-      const tag = input.value.trim();
-      if (tag === '' || chosen.includes(tag)) { input.value = ''; return; }
-      chosen.push(tag);
+      // Several at once, parted by commas; `キー: 値` puts that key's value in place of the one it had.
+      const typed = tagsOf(input.value).filter(tag => !chosen.includes(tag));
+      if (typed.length === 0) { input.value = ''; return; }
+      let next = [...chosen];
+      for (const tag of typed) next = withTag(next, tag);
+      chosen.splice(0, chosen.length, ...next);
       const made = tagPicker(chosen);
       box.replaceWith(made);
       made.querySelector<HTMLInputElement>('.dpw-review-tag-input')?.focus();

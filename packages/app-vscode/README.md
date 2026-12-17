@@ -393,6 +393,8 @@ The same help in DocPresenter's text box (click a paragraph) and in VS Code's ow
 | **Enter** on a list item | Starts the next item with the same bullet, the next number, an empty task box. Enter on an empty item ends the list |
 | **Tab / Shift+Tab** on list items | Moves the items one level in (under the item above) or out. Elsewhere, Tab is Tab |
 | **Ctrl+B / Ctrl+I / Ctrl+E** | Bold, italic, code (pressed again, taken off) |
+| **Ctrl+/** | Comments out (`<!-- … -->`) or back in. With nothing selected or several lines selected, whole lines; with part of one line selected, just that part |
+| A selection, then `` ` ``, `"`, `(`, `[`, `「`, `『`, `（`, `【` and the like | Wraps the selection in the pair. A full-width bracket wraps it when the input method confirms it |
 | **`@`** | Offers the labels the document can refer to (its included documents' too), with their numbers and captions |
 | **`@import "`** | Offers the drawings, tables and other files there are, written from the document |
 | **Enter** (or Ctrl+Space) in the front matter | Offers the keys not written yet (`version`, `paper`, `contents` and the rest, the cover's fields in settings.yml too); keys already there are left out. A key picked offers its values next (papers, themes, `true / false`, today's date and so on) |
@@ -466,6 +468,18 @@ Switch with **"Edit / Read (review)"** at the top of the screen (remembered per 
 - **Status and answer:** in the list in Read mode, choose each comment's status (Open / Resolved / Won't fix / Question)
   and write an answer with "Write an answer". Only that comment's `status:` and `reply:` lines in the review file change.
   The answer goes into the next PDF you export.
+- **Correcting:** "Correct the comment" in the list ("Correct the note" for a note of your own) rewrites the words of the
+  comment itself. Only its `body:` line changes.
+- **Tags:** a comment carries any number of tags. Each tag's button puts it on or takes it off; type in the field and
+  press Enter for a new one (several at once, parted by commas: `typo, spec`). A tag written **`key: value`**, such as
+  `severity: high`, is a pair: a comment has one value for a key, so picking `severity: low` takes `severity: high` off.
+  The tags to offer can be listed in `.docpresenter/settings.yml`:
+
+  ```yaml
+  review:
+    tags: [typo, spec, "severity: high", "severity: medium", "severity: low"]
+  ```
+
 - **Deleting:** "Delete comment" in the list asks, in place, before anything is written; "Delete" takes only that comment's lines out of the review file.
 
 ## Exporting

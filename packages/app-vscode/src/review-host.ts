@@ -177,7 +177,7 @@ async function measuredText(root: vscode.Uri, path: string): Promise<string | un
  * changes. Returns why it could not, or undefined when it did.
  */
 export async function updateNote(
-  root: vscode.Uri, round: string, id: number, update: { status?: string; reply?: string; tags?: readonly string[] },
+  root: vscode.Uri, round: string, id: number, update: { body?: string; status?: string; reply?: string; tags?: readonly string[] },
 ): Promise<string | undefined> {
   const uri = vscode.Uri.joinPath(root, ...round.split('/'));
   let document: vscode.TextDocument;

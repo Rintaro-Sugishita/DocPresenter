@@ -35,6 +35,14 @@ const changed = (before: string, after: string) => {
 };
 
 describe('指摘の状態と回答', () => {
+  it('指摘の文を直すと、body の行だけが変わる', () => {
+    const after = updateReviewEntry(REVIEW, 1, { body: '最小長は 12 文字以上に' })!;
+    expect(changed(REVIEW, after)).toEqual(['    body: "最小長は 12 文字以上に"', '-    body:   "最小長を 12 文字に"']);
+    expect(parse(after).comments[0].body).toBe('最小長は 12 文字以上に');
+    // 空の文は書かない。
+    expect(updateReviewEntry(REVIEW, 1, { body: '  ' })).toBe(REVIEW);
+  });
+
   it('状態を変えると、その 1 行だけが変わる', () => {
     const after = updateReviewEntry(REVIEW, 1, { status: 'question' })!;
     expect(changed(REVIEW, after)).toEqual(['    status: question', '-    status: open']);

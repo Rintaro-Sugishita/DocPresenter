@@ -16,6 +16,7 @@ import { isListing } from './draw/listing.js';
 import { stencilParts } from './draw/stencil.js';
 import { DIAGRAM_MESSAGES } from './messages.js';
 import type { Part, ShapeKind } from './model.js';
+import { NAMED_SHAPES, namedPair, SHAPE_NAMES } from './shape-names.js';
 
 type DiagramMessage = (typeof DIAGRAM_MESSAGES.ids)[number];
 type Say = ReturnType<typeof DIAGRAM_MESSAGES.in>;
@@ -73,13 +74,16 @@ const SHAPES: readonly { open: string; close: string; shape: ShapeKind }[] = [
   { open: '((', close: '))', shape: 'ellipse' },
   { open: '{{', close: '}}', shape: 'hexagon' },
   { open: '[/', close: '/]', shape: 'parallelogram' },
-  { open: '[/', close: '\\]', shape: 'loop-start' },
-  { open: '[\\', close: '/]', shape: 'loop-end' },
+  { open: '[/', close: '\\]', shape: 'trapezoid' },
+  { open: '[\\', close: '/]', shape: 'manual' },
   { open: '>', close: ']', shape: 'note' },
   { open: '"', close: '"', shape: 'text' },
   { open: '[[', close: ']]', shape: 'subroutine' },
-  { open: '@{ shape: doc, label: "', close: '" }', shape: 'document' },
-  { open: '@{ shape: gauge, label: "', close: '" }', shape: 'gauge' },
+  // The rest are written by name (shape-names.ts).
+  ...Object.keys(SHAPE_NAMES).map(shape => {
+    const [open, close] = namedPair(shape as ShapeKind)!;
+    return { open, close, shape: shape as ShapeKind };
+  }),
 ];
 
 const CONNECTORS: readonly { written: string; detail: DiagramMessage }[] = [
@@ -269,7 +273,11 @@ function take(frame: Frame, text: string, known: Known): void {
         known.classes.add(name);
         return '';
       });
-      const shape = SHAPES.find(one => written.trim().startsWith(one.open));
+      // A shape by name is told by its name; every one of them opens the same way.
+      const byName = /^@\{\s*shape\s*:\s*([\w-]+)/.exec(written.trim())?.[1];
+      const shape = byName !== undefined
+        ? SHAPES.find(one => one.shape === NAMED_SHAPES[byName.toLowerCase()])
+        : SHAPES.find(one => written.trim().startsWith(one.open));
       known.shapes.set(node[1]!, shape?.shape ?? 'rect');
       const words = wordsIn(written.trim(), shape);
       if (words) known.texts.set(node[1]!, words);

@@ -3,8 +3,23 @@
 // the drawing has text in it and a size someone chose.
 
 import type { ShapeKind } from '../model.js';
+import { shapeOutlines, type Outline } from '../draw/geometry.js';
 
 const OUTLINE = 'fill="none" stroke="currentColor" stroke-width="1.2"';
+
+/** One mark of a shape's outline, as an icon draws it. */
+function outlineSvg(outline: Outline): string {
+  switch (outline.kind) {
+    case 'rect':
+      return `<rect x="${outline.x}" y="${outline.y}" width="${outline.width}" height="${outline.height}" rx="${outline.radius}" ${OUTLINE}/>`;
+    case 'ellipse':
+      return `<ellipse cx="${outline.cx}" cy="${outline.cy}" rx="${outline.rx}" ry="${outline.ry}" ${OUTLINE}/>`;
+    case 'polygon':
+      return `<polygon points="${outline.points.map(p => `${+p.x.toFixed(2)},${+p.y.toFixed(2)}`).join(' ')}" ${OUTLINE}/>`;
+    case 'path':
+      return `<path d="${outline.d}" ${OUTLINE}/>`;
+  }
+}
 
 /** One shape as inline SVG, at the size of a line of text. */
 export function shapeIcon(shape: ShapeKind | 'balloon'): string {
@@ -30,9 +45,9 @@ export function shapeIcon(shape: ShapeKind | 'balloon'): string {
         return `<polygon points="4,2.5 16.5,2.5 14,13.5 1.5,13.5" ${OUTLINE}/>`;
       case 'hexagon':
         return `<polygon points="4,2.5 14,2.5 16.5,8 14,13.5 4,13.5 1.5,8" ${OUTLINE}/>`;
-      case 'loop-start':
+      case 'trapezoid':
         return `<polygon points="4,2.5 14,2.5 16.5,13.5 1.5,13.5" ${OUTLINE}/>`;
-      case 'loop-end':
+      case 'manual':
         return `<polygon points="1.5,2.5 16.5,2.5 14,13.5 4,13.5" ${OUTLINE}/>`;
       case 'line':
         return `<path d="M1.5 8 L16.5 8" ${OUTLINE}/>`;
@@ -47,6 +62,9 @@ export function shapeIcon(shape: ShapeKind | 'balloon'): string {
       case 'gauge':
         return `<rect x="1.5" y="3.5" width="9" height="9" fill="currentColor" opacity=".35"/>`
           + `<rect x="1.5" y="3.5" width="15" height="9" ${OUTLINE}/>`;
+      // The rest of the flowchart set: the drawing's own outline, at the size of an icon.
+      default:
+        return shapeOutlines(shape, { x: 1.5, y: 2.5, width: 15, height: 11, z: 0, lines: [] }).map(part => outlineSvg(part.outline)).join('');
     }
   })();
   return `<svg viewBox="0 0 18 16" width="18" height="16" aria-hidden="true">${body}</svg>`;

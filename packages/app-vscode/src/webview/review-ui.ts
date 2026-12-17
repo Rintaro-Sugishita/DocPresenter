@@ -20,9 +20,13 @@ import {
 } from '@docpresenter/editor';
 import type { Locale, MenuItem } from '@docpresenter/base';
 import { withContext } from '@docpresenter/base';
+import { tagsOf, withTag } from '@docpresenter/markdown';
 import { inWorkspace } from '../paths.js';
 import { VSCODE_MESSAGES } from '../messages.js';
 import type { FromView } from '../protocol.js';
+
+/** How long a change to a review file is waited for before its buttons are given back (ms). */
+const ANSWER_WAIT = 10_000;
 
 export type Mode = 'edit' | 'view';
 
@@ -87,7 +91,9 @@ export function createReviewUi(options: ReviewUiOptions) {
   /** Marks the notes on the page as it is drawn now, and lists them. */
   function paint(next?: HTMLElement): void {
     if (next) page = next;
-    if (!page) return;
+    // The list is drawn again even with no page yet: it is what holds the
+    // buttons waiting for the comments to come back.
+    if (!page) { list(); return; }
     placed = showing() ? paintReviews(page, notes, { documentPath: options.documentPath(), read: options.read, locale: options.locale() }) : [];
     if (!showing()) clearReviews(page);
     list();
@@ -273,7 +279,7 @@ export function createReviewUi(options: ReviewUiOptions) {
         button.textContent = tag;
         button.setAttribute('aria-pressed', String(now.includes(tag)));
         button.addEventListener('click', () => {
-          now = now.includes(tag) ? now.filter(one => one !== tag) : [...now, tag];
+          now = now.includes(tag) ? now.filter(one => one !== tag) : withTag(now, tag);
           draw();
           onChange(now);
         });
@@ -287,9 +293,10 @@ export function createReviewUi(options: ReviewUiOptions) {
         if (event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         event.stopPropagation();
-        const typed = field.value.trim();
-        if (typed === '' || now.includes(typed)) { field.value = ''; return; }
-        now = [...now, typed];
+        // Several at once, parted by commas; `キー: 値` puts that key's value in place of the one it had.
+        const typed = tagsOf(field.value).filter(tag => !now.includes(tag));
+        if (typed.length === 0) { field.value = ''; return; }
+        for (const tag of typed) now = withTag(now, tag);
         draw();
         onChange(now);
         row.querySelector<HTMLInputElement>('.dp-review-tag-new')?.focus();
@@ -298,6 +305,24 @@ export function createReviewUi(options: ReviewUiOptions) {
     };
     draw();
     return row;
+  }
+
+  /**
+   * Buttons held while the extension writes the review file. The comments
+   * it sends back redraw the list, and these with it; should they not come,
+   * the buttons are given back with a word, rather than left held for good.
+   */
+  function awaitAnswer(where: HTMLElement, held: readonly HTMLButtonElement[]): void {
+    setTimeout(() => {
+      if (!where.isConnected) return;
+      for (const button of held) button.disabled = false;
+      if (where.querySelector('.dp-review-no-answer')) return;
+      const word = document.createElement('p');
+      word.className = 'dp-review-no-answer';
+      word.setAttribute('role', 'alert');
+      word.textContent = t()('vscode.review.noAnswer');
+      where.append(word);
+    }, ANSWER_WAIT);
   }
 
   /**
@@ -378,6 +403,46 @@ export function createReviewUi(options: ReviewUiOptions) {
       area.focus();
     };
     show();
+    // The words of the comment itself, corrected: a slip in what was written,
+    // or a note of one's own put better. Written over the `body:` line alone.
+    const fix = document.createElement('button');
+    fix.type = 'button';
+    fix.className = 'dp-review-fix';
+    fix.textContent = t()(note.type === 'comment' ? 'vscode.review.editComment' : 'vscode.review.editBody');
+    fix.addEventListener('click', () => {
+      const editing = document.createElement('div');
+      editing.className = 'dp-review-fixing';
+      const area = document.createElement('textarea');
+      area.value = note.body;
+      const save = document.createElement('button');
+      save.type = 'button';
+      save.className = 'dp-review-save';
+      save.textContent = t()('vscode.review.save');
+      save.title = t()('vscode.review.submitKey');
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = t()('vscode.review.cancel');
+      const back = (): void => { editing.replaceWith(fix); fix.focus(); };
+      save.addEventListener('click', () => {
+        const body = area.value.trim();
+        if (body === '') { area.focus(); return; }
+        if (body === note.body.trim()) { back(); return; }
+        save.disabled = cancel.disabled = true;
+        options.send({ kind: 'review-update', round: note.round, id: note.id, body });
+        awaitAnswer(editing, [save, cancel]);
+      });
+      cancel.addEventListener('click', back);
+      area.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); back(); }
+        if (isSubmitKey(event)) { event.preventDefault(); save.click(); }
+      });
+      const buttons = document.createElement('div');
+      buttons.className = 'dp-review-buttons';
+      buttons.append(cancel, save);
+      editing.append(area, buttons);
+      fix.replaceWith(editing);
+      area.focus();
+    });
     // Asked here, on the page, before anything is sent: a comment is the record
     // of what a reviewer said, and one click is too near to a slip. Asked in
     // the page rather than in VS Code's dialog, which the system draws in its
@@ -412,6 +477,7 @@ export function createReviewUi(options: ReviewUiOptions) {
       yes.addEventListener('click', () => {
         yes.disabled = keep.disabled = true;
         options.send({ kind: 'review-delete', round: note.round, id: note.id });
+        awaitAnswer(ask, [yes, keep]);
       });
       ask.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); back(); } });
       remove.replaceWith(ask);
@@ -423,7 +489,7 @@ export function createReviewUi(options: ReviewUiOptions) {
     tags.append(`${t()('vscode.review.tagLabel')} `, tagPicker(note.tags ?? [], next => {
       options.send({ kind: 'review-update', round: note.round, id: note.id, tags: next });
     }));
-    box.append(label, tags, answer, remove);
+    box.append(label, tags, answer, fix, remove);
     return box;
   }
 

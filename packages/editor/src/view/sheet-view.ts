@@ -8,7 +8,7 @@
 import {
   PICTURE, importAttribute, isAddress, joinPath, labelPrefixFor, parseDocument, parseTable,
   removeImportLine, renameFigure, setFenceView, setImportAttribute, sheetsOf, headingAttribute, setHeadingAttribute, viewOf, type MermaidView, type Sheet,
-  enterInList, indentListItems, toggleComment, wrapSelection, labelCandidates, cellAt, type TableFile, type TextChange,
+  enterInList, indentListItems, toggleComment, wrapSelection, WRAP_PAIRS, labelCandidates, cellAt, type TableFile, type TextChange,
   PAPER_NAMES, paperOf, paperStyle, paperValue, setFrontmatterKey, type Paper, markdownTables, tableFromTsv,
   droppedReferences, toggleTaskLine, TASK_STYLE,
 } from '@docpresenter/markdown';
@@ -1515,6 +1515,35 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       update();
     };
     area.addEventListener('input', () => { update(); suggestions?.update(); });
+    // A full-width bracket (「 and the like) comes through the input method,
+    // which has already put it in place of the selection by the time it is
+    // confirmed. The selection is remembered as the composition starts, and
+    // when what was confirmed is the opening half of a pair, the words go
+    // back inside it. A bracket typed without composing comes as one input.
+    let composingOver: { start: number; end: number; words: string } | undefined;
+    area.addEventListener('compositionstart', () => {
+      composingOver = path === undefined && area.selectionStart !== area.selectionEnd
+        ? { start: area.selectionStart, end: area.selectionEnd, words: area.value.slice(area.selectionStart, area.selectionEnd) }
+        : undefined;
+    });
+    area.addEventListener('compositionend', event => {
+      const over = composingOver;
+      composingOver = undefined;
+      if (!over || !Object.hasOwn(WRAP_PAIRS, event.data)) return;
+      if (area.value.slice(over.start, over.start + event.data.length) !== event.data) return;
+      // Worked out on the text as it was, then written over the bracket alone.
+      const wrapped = wrapSelection(over.words, 0, over.words.length, event.data)!;
+      change({
+        start: over.start, end: over.start + event.data.length, text: wrapped.text,
+        select: { start: over.start + wrapped.select.start, end: over.start + wrapped.select.end },
+      });
+    });
+    area.addEventListener('beforeinput', event => {
+      if (path !== undefined || event.isComposing || event.inputType !== 'insertText' || event.data === null) return;
+      if (event.data === '' || area.selectionStart === area.selectionEnd || !Object.hasOwn(WRAP_PAIRS, event.data)) return;
+      const wrapped = wrapSelection(area.value, area.selectionStart, area.selectionEnd, event.data);
+      if (wrapped) { event.preventDefault(); change(wrapped); }
+    });
     area.addEventListener('select', update);
     area.addEventListener('keyup', event => {
       update();

@@ -9,6 +9,7 @@ import {
   type ByteSpan, type Edit, type Phrase,
 } from '@docpresenter/base';
 import { dgm } from './messages.js';
+import { namedPair } from './shape-names.js';
 import { cellChanges, groupHead, isSwimGroup, laneRemoval } from './swim-edits.js';
 import { containerOf, members, EMPTY_CELL } from './arrange.js';
 import type { Container, DiagramFile, Item, LineRoute, Node, ShapeKind } from './model.js';
@@ -423,12 +424,25 @@ const BRACKETS: Readonly<Record<ShapeKind, readonly [string, string]>> = {
   group: ['[', ']'],
   parallelogram: ['[/', '/]'],
   hexagon: ['{{', '}}'],
-  'loop-start': ['[/', '\\]'],
-  'loop-end': ['[\\', '/]'],
+  trapezoid: ['[/', '\\]'],
+  manual: ['[\\', '/]'],
   subroutine: ['[[', ']]'],
-  // No bracket pair: Mermaid names this one.
-  document: ['@{ shape: doc, label: "', '" }'],
-  gauge: ['@{ shape: gauge, label: "', '" }'],
+  // No bracket pair: written by name (shape-names.ts).
+  document: namedPair('document')!,
+  documents: namedPair('documents')!,
+  gauge: namedPair('gauge')!,
+  'loop-start': namedPair('loop-start')!,
+  'loop-end': namedPair('loop-end')!,
+  'manual-input': namedPair('manual-input')!,
+  display: namedPair('display')!,
+  'off-page': namedPair('off-page')!,
+  annotation: namedPair('annotation')!,
+  parallel: namedPair('parallel')!,
+  delay: namedPair('delay')!,
+  collate: namedPair('collate')!,
+  extract: namedPair('extract')!,
+  merge: namedPair('merge')!,
+  sort: namedPair('sort')!,
   // A line is written as the connector it is drawn like, and has nothing to
   // put between a pair: the text it would hold is never drawn.
   line: ['--', ''],
@@ -438,8 +452,11 @@ const BRACKETS: Readonly<Record<ShapeKind, readonly [string, string]>> = {
 const BASE: Readonly<Record<ShapeKind, string>> = {
   rect: 'box', 'round-rect': 'box', stadium: 'pill', cylinder: 'store',
   ellipse: 'oval', diamond: 'branch', note: 'note', text: 'label', group: 'group',
-  parallelogram: 'io', hexagon: 'prep', 'loop-start': 'loop', 'loop-end': 'loopEnd',
-  subroutine: 'sub', document: 'doc', gauge: 'gauge',
+  parallelogram: 'io', hexagon: 'prep', trapezoid: 'trap', manual: 'manual',
+  'loop-start': 'loop', 'loop-end': 'loopEnd',
+  'manual-input': 'input', display: 'display', 'off-page': 'page', annotation: 'comment', parallel: 'parallel',
+  delay: 'delay', collate: 'collate', extract: 'extract', merge: 'merge', sort: 'sort',
+  subroutine: 'sub', document: 'doc', documents: 'docs', gauge: 'gauge',
   line: 'rule',
 };
 

@@ -98,6 +98,22 @@ await page.waitForSelector('.dpw-editor .dp-editor-pane .dp-sheet', { timeout: 3
 await idle();
 check('押すと presenter と同じ編集画面になる', await page.isVisible('.dpw-editor .dp-tabbar'));
 check('　横のファイル一覧はそのまま', await page.isVisible('.dpw-side .dpw-tree'));
+{
+  // The page itself does not scroll while editing: the sheet tabs stay at the foot of the window.
+  const placed = await page.evaluate(() => {
+    const bar = document.querySelector('.dpw-editor .dp-tabbar')?.getBoundingClientRect();
+    return { bottom: bar?.bottom ?? Infinity, height: innerHeight, scrolls: document.scrollingElement.scrollHeight > innerHeight + 1 };
+  });
+  check('　シートのタブは画面の下端に収まり、ページ自体はスクロールしない', placed.bottom <= placed.height + 1 && !placed.scrolls, JSON.stringify(placed));
+  // The screen takes the whole place beside the file list, the paper shown in it — not a column of its own.
+  const widths = await page.evaluate(() => [document.querySelector('.dpw-doc'), document.querySelector('.dpw-editor .dp-tabbar')]
+    .map(one => Math.round(one?.getBoundingClientRect().width ?? 0)));
+  check('　編集画面とシートのタブは、ファイル一覧の横の幅いっぱいに広がる', widths[1] >= widths[0] - 1, JSON.stringify(widths));
+  await page.click('.dpw-bar .dpw-width-toggle');
+  check('　「全幅表示」で用紙の幅をやめる', await page.isVisible('.dpw-editor .dp-full-width'));
+  await page.click('.dpw-bar .dpw-width-toggle');
+  check('　もう一度押すと用紙の幅に戻る', !(await page.isVisible('.dpw-editor .dp-full-width')));
+}
 check('　はじめは「保存済み」で、保存は押せない', (await page.textContent('.dpw-edit-state')) === '変更はすべて保存済み'
   && await page.isDisabled('.dpw-bar .dpw-edit-save'));
 

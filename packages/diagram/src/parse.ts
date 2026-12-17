@@ -5,6 +5,7 @@
 import { splitDeclarations, STYLE_RULE_LINE } from './note.js';
 import { byteLength, LocalizedError, type ByteSpan, type Phrase } from '@docpresenter/base';
 import { dgm } from './messages.js';
+import { NAMED_SHAPES, SHAPE_NAMES } from './shape-names.js';
 import type {
   ArrowStyle, Bend, Callout, DiagramFile, DiagramMode, Edge, EdgeStyle, FlowDirection, LayoutBlock, Node,
   SwimEntry, SwimGrid, SwimLane, SwimSlot,
@@ -30,11 +31,11 @@ export class DiagramParseError extends LocalizedError {
 
 /** Bracket pairs decide the shape, as in Mermaid. */
 const SHAPES: readonly { open: string; close: string; shape: ShapeKind }[] = [
-  // Mermaid's own bracket pairs, including the two trapezoids it draws for
-  // what a flowchart calls the start and the end of a loop.
+  // Mermaid's own bracket pairs, including its two trapezoids: wide at the
+  // bottom, and wide at the top (a flowchart's manual operation).
   { open: '[[', close: ']]', shape: 'subroutine' },
-  { open: '[/', close: '\\]', shape: 'loop-start' },
-  { open: '[\\', close: '/]', shape: 'loop-end' },
+  { open: '[/', close: '\\]', shape: 'trapezoid' },
+  { open: '[\\', close: '/]', shape: 'manual' },
   { open: '[/', close: '/]', shape: 'parallelogram' },
   { open: '{{', close: '}}', shape: 'hexagon' },
   { open: '([', close: '])', shape: 'stadium' },
@@ -344,8 +345,8 @@ function parseParts(body: readonly SourceLine[], out: Map<string, Part>): void {
  */
 export function notationOf(shape: ShapeKind): string {
   if (shape === 'line') return '--';
-  if (shape === 'document') return '@{ shape: doc }';
-  if (shape === 'gauge') return '@{ shape: gauge }';
+  const named = SHAPE_NAMES[shape];
+  if (named !== undefined) return `@{ shape: ${named.name} }`;
   const found = SHAPES.find(one => one.shape === shape);
   return found ? `${found.open} ${found.close}` : shape;
 }
@@ -374,29 +375,8 @@ function shapeOf(written: string): ShapeKind | undefined {
   return undefined;
 }
 
-/**
- * Mermaid's shapes by name (`@{ shape: doc }`), as Mermaid 11 spells them, and
- * the dgm shape each is. A name for a shape dgm also writes with brackets is
- * read too, so a flowchart copied from Mermaid reads as it was written.
- */
-const NAMED_SHAPES: Readonly<Record<string, ShapeKind>> = {
-  rect: 'rect', rectangle: 'rect', proc: 'rect', process: 'rect',
-  rounded: 'round-rect', event: 'round-rect',
-  stadium: 'stadium', pill: 'stadium', terminal: 'stadium',
-  subproc: 'subroutine', subprocess: 'subroutine', subroutine: 'subroutine',
-  'fr-rect': 'subroutine', 'framed-rectangle': 'subroutine',
-  cyl: 'cylinder', cylinder: 'cylinder', database: 'cylinder', db: 'cylinder',
-  circle: 'ellipse', circ: 'ellipse',
-  diam: 'diamond', diamond: 'diamond', decision: 'diamond', question: 'diamond',
-  hex: 'hexagon', hexagon: 'hexagon', prepare: 'hexagon',
-  'lean-r': 'parallelogram', 'lean-right': 'parallelogram', 'in-out': 'parallelogram',
-  'trap-b': 'loop-start', trapezoid: 'loop-start', 'trapezoid-bottom': 'loop-start',
-  'trap-t': 'loop-end', 'inv-trapezoid': 'loop-end', 'trapezoid-top': 'loop-end',
-  doc: 'document', document: 'document',
-  text: 'text',
-  // dgm's own: Mermaid has no shape that is filled part of the way.
-  gauge: 'gauge',
-};
+// Shapes by name (`@{ shape: doc }`) are in shape-names.ts, shared with the
+// formatter and the Mermaid conversion.
 
 /**
  * `@{ shape: doc, label: "仕様書" }` — Mermaid's way of naming a shape that has

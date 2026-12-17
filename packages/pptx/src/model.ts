@@ -147,6 +147,8 @@ export interface DrawnShape {
   readonly picture?: string;
   /** The preset's adjustments by guide name (`adj1` …), where the default will not do: a callout's tail. */
   readonly adjust?: readonly (readonly [string, number])[];
+  /** Turned upside down: a loop's end is its start the other way up. */
+  readonly flipV?: boolean;
 }
 
 export interface DrawnConnector {

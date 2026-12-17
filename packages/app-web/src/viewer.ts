@@ -101,11 +101,13 @@ interface Preferences {
   scheme: 'system' | 'light' | 'dark';
   /** Whether the comments panel is open. */
   review: boolean;
+  /** The document as wide as the window, rather than its column (reading) or its paper (editing). */
+  fullWidth: boolean;
   /** Its width, in pixels. */
   reviewWidth: number;
 }
 
-const PREFERENCES: Preferences = { side: true, sideWidth: 260, sheets: 'tabs', scheme: 'system', review: false, reviewWidth: 320 };
+const PREFERENCES: Preferences = { side: true, sideWidth: 260, sheets: 'tabs', scheme: 'system', review: false, fullWidth: false, reviewWidth: 320 };
 const PREFERENCES_KEY = 'docpresenter.web.preferences';
 
 /** A directory the browser may be asked to write to (the File System Access API). */
@@ -785,6 +787,27 @@ export function startViewer(env: ViewerEnvironment): void {
     return grip;
   };
 
+  /**
+   * The button that spreads the document to the window's width and back.
+   * Reading, the document leaves its column; editing, the pages their paper.
+   * The choice is kept for next time, for both.
+   */
+  let widen: ((on: boolean) => void) | undefined;
+  const widthToggle = (): HTMLElement => {
+    const made = button(doc, t('web.width.label'), () => {
+      prefs.fullWidth = !prefs.fullWidth;
+      remember();
+      made.setAttribute('aria-pressed', String(prefs.fullWidth));
+      doc.body.classList.toggle('dpw-full', prefs.fullWidth);
+      widen?.(prefs.fullWidth);
+    });
+    made.className = 'dpw-width-toggle';
+    made.title = t('web.width.title');
+    made.setAttribute('aria-pressed', String(prefs.fullWidth));
+    doc.body.classList.toggle('dpw-full', prefs.fullWidth);
+    return made;
+  };
+
   /** The review attached to the document shown, if the panel is open. */
   let review: WebReview | undefined;
   /** Takes down what belongs to the document shown: the side panels and the review. */
@@ -916,17 +939,18 @@ export function startViewer(env: ViewerEnvironment): void {
       state.dataset['dirty'] = String(count > 0);
       saveButton.disabled = count === 0;
     };
-    bar.replaceChildren(...header(place, path, 'blob', [saveButton, state, doneButton]));
+    bar.replaceChildren(...header(place, path, 'blob', [saveButton, state, doneButton, widthToggle()]));
     doc.title = `${path.slice(path.lastIndexOf('/') + 1)} — ${t('web.edit.start')} — ${t('web.title')}`;
 
     let current = place;
     const editor = mountWebEditor({
-      root, path, session, images, locale, repository,
+      root, path, session, images, locale, repository, fullWidth: prefs.fullWidth,
       fetchImage: one => current.source.image(one).catch(() => undefined),
       paths: () => current.source.paths,
       onChange: showState,
       onError: message => say(message, 'refused'),
     });
+    widen = on => editor.setFullWidth(on);
 
     const save = async (): Promise<void> => {
       editor.flush();
@@ -977,6 +1001,7 @@ export function startViewer(env: ViewerEnvironment): void {
         win.removeEventListener('keydown', onKey, true);
         win.removeEventListener('beforeunload', onLeave);
         editor.destroy();
+        widen = undefined;
         doc.body.classList.remove('dpw-editing');
       },
     };
@@ -1069,7 +1094,7 @@ export function startViewer(env: ViewerEnvironment): void {
     });
     reviewToggle.className = 'dpw-review-toggle';
     reviewToggle.title = t('web.review.toggleTitle');
-    more.push(reviewToggle);
+    more.push(reviewToggle, widthToggle());
     if (place.editTarget) {
       const edit = button(doc, t('web.edit.start'), () => startEditing(place, path, held.images));
       edit.className = 'dpw-edit-start';

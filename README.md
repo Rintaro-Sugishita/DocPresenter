@@ -1,101 +1,106 @@
 # DocPresenter
 
-設計書を Markdown とテキスト形式の図・表で書き、Git の差分でレビューできるようにするツール。
-画面上で図形を動かしたり表のセルを直したりしても、ファイルに書き戻されるのは変更した箇所だけである。
+**English** | [日本語](README.ja.md)
 
-![DocPresenter で設計書を開いたところ。印刷時と同じページの形で表示される](packages/app-vscode/images/ja/1-pages.png)
+Write software design documents in Markdown, with their diagrams and tables as plain-text files, and review them as
+Git diffs. Move a shape or fix a table cell on screen, and only what you changed is written back to the file.
 
-**ブラウザで試す：** [サンプルの設計書を Web の閲覧ページで開く](https://rintaro-sugishita.github.io/DocPresenter/view.html?src=https://github.com/Rintaro-Sugishita/DocPresenter/blob/main/sample/docs/auth-design.md)。
-閲覧ページは <https://rintaro-sugishita.github.io/DocPresenter/> にあり、`view.html?src=<GitHub 上のファイルの URL>` で好きな文書を開ける。
+![A design document open in DocPresenter, shown as the printed pages](packages/app-vscode/images/en/1-pages.png)
 
-## 概要
+**Try it in your browser:** [open the sample design document in the web viewer](https://rintaro-sugishita.github.io/DocPresenter/view.html?src=https://github.com/Rintaro-Sugishita/DocPresenter/blob/main/sample/docs/auth-design.md).
+The viewer lives at <https://rintaro-sugishita.github.io/DocPresenter/>; `view.html?src=<URL of a file on GitHub>` opens any document.
 
-Excel 方眼紙や Word、draw.io で作った設計書は、差分を取っても何が変わったのかを読み取れない。
-人がレビューするのも、AI に読ませるのも難しい。
+## Overview
 
-DocPresenter では、設計書をテキストファイルの集まりとしてリポジトリで管理する。
-執筆、検証、配布、レビューの取り込みまでをこのリポジトリのツールで行う。
-原本は常にソースファイルで、HTML / PDF / PPTX はそこからビルドのたびに生成する。
+Design documents kept in Excel grid sheets, Word or draw.io cannot be diffed in any useful way: nobody can tell what
+changed, and neither a reviewer nor an AI can read them well.
 
-### リポジトリに置くファイル
+DocPresenter keeps a design document as a set of text files in your repository, and the tools here take it from
+writing through checking and publishing to taking reviews back in. The source files are always the original: HTML,
+PDF and PPTX are made from them on every build.
+
+### What goes in the repository
 
 ```
 docs/
-  auth-design.md          本文（Markdown）。`@import` で図や表を取り込み、`---` で改ページする
-  auth-design/            この文書でだけ使う図と表
-    login-flow.dgm        図。図形と矢印を書けば配置は自動で決まり、手で動かした位置だけが記録される
-    screen-items.table    結合セルのある表
-    login-sequence.mmd    Mermaid で書いたシーケンス図
-shared/                   複数の文書で共有する図・表・用語集
-reviews/*.review.yml      顧客レビューの指摘と回答
+  auth-design.md          the text (Markdown). `@import` brings in drawings and tables; `---` starts a new page
+  auth-design/            drawings and tables used by this document only
+    login-flow.dgm        a drawing. Write shapes and arrows and the layout is automatic; only shapes moved by hand are recorded
+    screen-items.table    a table with merged cells
+    login-sequence.mmd    a sequence diagram in Mermaid
+shared/                   drawings, tables and glossaries shared by several documents
+reviews/*.review.yml      a customer's review comments and the answers
 ```
 
-どのファイルもそのまま読める形式なので、1 行直せば差分も 1 行で済む。
-実際の構成は [`sample/`](sample/README.md) で確認できる。
+Every file reads as it is, so a one-line fix is a one-line diff. See [`sample/`](sample/README.md) for a real layout.
 
-### できること
+### What it does
 
 | | |
 |---|---|
-| **編集** | VS Code または Web 画面で、本文・図・表を見た目のまま編集できる。図形を動かしても表のセルを直しても、ファイルに書き戻されるのは変更した箇所だけで、それ以外の行は一切変わらない。元に戻す操作や未保存の表示は VS Code の機能がそのまま使える |
-| **作図と表** | 図はテキストで書いても、キャンバス上でマウスで描いてもよい。表もテキストの形式と、Excel のようなグリッドの両方で編集できる（[後述](#図と表はコードでも画面でも編集できる)） |
-| **採番と参照** | 図・表・章に番号を振り、`@fig-…` のような参照を「図 3」などに置き換える。目次と表紙も生成する。番号はソースに書かないため、図を 1 つ追加しても無関係な行に差分が出ない |
-| **出力** | 文書ごとに **HTML / PDF / PPTX** を `out/build` に出力する。PDF にはフォントを埋め込み、長い表は複数ページに分割し、指定した表は横向きのページに配置する。PPTX の図と表は、PowerPoint で編集できる図形と表として出力する |
-| **検証** | 参照切れ、どの出力にも含まれていないファイル、図や表の記述ミスを、出力せずに `パス:行:列` の形式で一覧にする。エラーがあると終了コード 1 で終わるため、CI でのチェックにも使える |
-| **変更箇所の表示** | コミット・タグ・ブランチ・別フォルダのいずれかと比較し、変更された箇所に印を付けて出力する。変更箇所を手作業で色付けする必要はない。VS Code では文書の上の **「変更箇所付き…」** ボタンから、CLI では `--diff-from` で使う |
-| **PowerPoint からの反映** | 出力した PPTX 上で図形を動かしたり文字を直したりした場合、その変更だけを元の `.dgm` に反映できる |
-| **レビューの取り込み** | Git を使わない顧客には、PDF に注釈を書いてもらうだけで済む。注釈は `reviews/*.review.yml` に取り込み、回答を載せた PDF を再び渡せる。指摘はソース上の位置と引用文で記録するため、文書の版が進んでも該当箇所を追跡できる |
+| **Editing** | Edit the text, drawings and tables as they look, in VS Code or in the web page. Move a shape or fix a cell and only that is written back; no other line changes. Undo and the unsaved marker are VS Code's own |
+| **Drawings and tables** | Write a drawing as text or draw it with the mouse on a canvas. Tables too: as text, or in a spreadsheet-like grid ([below](#drawings-and-tables-in-code-or-on-screen)) |
+| **Numbering and references** | Figures, tables and chapters are numbered, and references such as `@fig-…` become "Figure 3". The table of contents and the cover are made for you. Numbers are never written in the source, so adding a figure leaves unrelated lines alone |
+| **Output** | Each document is exported to **HTML / PDF / PPTX** in `out/build`. PDFs embed their fonts, long tables break across pages, and tables you mark go on landscape pages. In PPTX, drawings and tables become shapes and tables you can edit in PowerPoint |
+| **Checking** | Broken references, files no output includes, and mistakes in drawings and tables are listed as `path:line:column` without exporting anything. Errors end with exit code 1, so it works as a CI check |
+| **Showing changes** | Compare with a commit, tag, branch or another folder and the changed places are marked in the output, with no colouring by hand. In VS Code use the **"With Changes…"** button above the document; on the command line, `--diff-from` |
+| **Back from PowerPoint** | Shapes moved or text corrected in an exported PPTX can be taken back into the `.dgm`, just those changes |
+| **Taking reviews in** | A customer who does not use Git only writes notes on the PDF. The notes go into `reviews/*.review.yml`, and a PDF carrying your answers goes back. Each comment is recorded by its place in the source and the words it quotes, so it is followed as the document moves on |
 
-ビルドがソースファイルを書き換えることはない。ソースが書き換わるのは、画面での編集、
-PowerPoint からの反映、レビューの取り込みを利用者が実行したときだけである。
+A build never writes to the sources. They change only when you edit on screen, take changes back from PowerPoint,
+or take a review in.
 
-### 対象外としていること
+### What it does not do
 
-- 既存の Excel・Word の設計書の取り込み。新たに Markdown で設計書を書き始めるチームを対象としている。
-  ただし表の値は、Excel との間でクリップボード経由でコピー・貼り付けできる（[後述](#表独自形式のテキストとexcel-のようなグリッド編集)）。
-- Word / Excel 形式での出力。配布用の形式は PDF と PPTX で十分と判断した。
-- ER 図の作図。ER 図は [ErCreator](https://github.com/Rintaro-Sugishita/ErCreator-releases) などの専用ツールで作成し、そのファイルを取り込む。
+- Import existing Excel or Word design documents. It is meant for teams starting to write design documents in
+  Markdown. Table values can still be copied to and from Excel through the clipboard
+  ([below](#tables-a-text-format-and-a-spreadsheet-like-grid)).
+- Export to Word or Excel. PDF and PPTX are enough to hand documents out.
+- Draw ER diagrams. Draw them in a tool made for it, such as [ErCreator](https://github.com/Rintaro-Sugishita/ErCreator-releases),
+  and import the file.
 
-## 図と表は、コードでも画面でも編集できる
+## Drawings and tables, in code or on screen
 
-図（`.dgm`）と表（`.table`）は、**テキストで書くことも、画面上でマウスを使って編集することもできる**。
-どちらで編集しても保存先は同じ 1 つのテキストファイルで、画面での操作は変更した行だけを書き換える。
-テキストで書きたい人と画面で編集したい人が、同じファイルをそのまま共同で扱える。
+Drawings (`.dgm`) and tables (`.table`) **can be written as text or edited with the mouse on screen**. Either way they
+are saved to the same single text file, and an edit on screen rewrites only the lines it changed. People who prefer
+text and people who prefer the screen can work on the same files together.
 
-### 図：フローチャートも、PowerPoint のような自由配置の図も
+### Drawings: flowcharts, and free-form drawings as in PowerPoint
 
-`.dgm` には 2 種類の描き方がある。
+A `.dgm` is drawn in one of two ways.
 
-**flow**：図形とつながりを書けば、配置は自動で決まる。処理の流れ・手順・状態遷移に向く。
+**flow**: write the shapes and how they connect, and the layout is worked out for you. For processes, procedures and
+state transitions.
 
 ```
 flow {
-  start   ([注文受付])
-  check   {在庫あり？}
-  reserve [在庫を引き当て]
-  backord [取り寄せ手配]
-  ship    ([出荷])
+  start   ([Order received])
+  check   {In stock?}
+  reserve [Reserve stock]
+  backord [Back-order]
+  ship    ([Ship])
 
   start   --> check
-  check   --> reserve "あり"
-  check   --> backord "なし"
+  check   --> reserve "yes"
+  check   --> backord "no"
   reserve --> ship
   backord --> ship
 }
 ```
 
-<img src="packages/app-vscode/images/ja/dgm-flow.png" alt="上の flow から自動で配置されたフローチャート" width="440">
+<img src="packages/app-vscode/images/en/dgm-flow.png" alt="The flowchart laid out automatically from the flow above" width="440">
 
-**free**：図形を置いた位置をそのまま保つ。PowerPoint で描くような構成図や画面の見取り図に向く。
+**free**: shapes stay where they are put. For architecture drawings and screen sketches, as you would draw them in
+PowerPoint.
 
 ```
 free {
-  shop  [注文画面]
-  api   [注文 API]
-  stock [在庫サービス]
-  db    [(注文 DB)]
+  shop  [Order page]
+  api   [Order API]
+  stock [Stock service]
+  db    [(Order DB)]
 
-  group back "社内" { api; stock; db }
+  group back "Internal" { api; stock; db }
 
   shop  -> api   "HTTPS"
   api   -> stock
@@ -111,243 +116,256 @@ layout {
 }
 ```
 
-<img src="packages/app-vscode/images/ja/dgm-free.png" alt="上の free の位置どおりに描かれた構成図" width="520">
+<img src="packages/app-vscode/images/en/dgm-free.png" alt="The architecture drawing drawn where the free layout above puts it" width="520">
 
-**画面で描く**（「DocPresenter で開く」）
+**Drawing on screen** ("Open in DocPresenter")
 
-![キャンバス上でボタンをドラッグしているところ。ガイド線に吸着する](packages/app-vscode/images/ja/2-canvas.png)
+![Dragging a button on the canvas; it snaps to a guide](packages/app-vscode/images/en/2-canvas.png)
 
-- 図形をドラッグで移動し、右下のハンドルで大きさを変える。ほかの図形の端や中心に合わせたガイド線に吸着する。
-- ダブルクリックで文字を直す。「＋ 図形」で図形を、「＋ 部品」でルータやサーバなどのアイコンや、ボタン・入力欄などの画面部品を追加する。
-- 右クリックのメニューから、線を引く・グループにする・削除する・自動配置に戻す、などの操作ができる。
-- 複数の図形を選んで、端や中心をそろえたり、等間隔に並べたりできる。
-- 線は途中をドラッグして曲げ、端をドラッグしてつなぎ先を変える。矢印の向きと線の太さも選べる。
-- flow の図では、手で動かした図形の位置だけが記録され、ほかの図形は自動配置のまま残る。
+- Drag shapes to move them and the bottom-right handle to resize; they snap to guides lined up with other shapes'
+  edges and centres.
+- Double-click to change text. "+ Add" adds shapes such as rectangles and diamonds, icons such as routers and servers,
+  and screen parts such as buttons and inputs.
+- The right-click menu draws lines, groups, deletes, hands a shape back to the automatic layout, and more.
+- Pick several shapes to line up their edges or centres, or to spread them evenly.
+- Drag the middle of a line to bend it and its end to connect it elsewhere. Arrowheads and line weight can be chosen.
+- In a flow drawing only the shapes you moved by hand are recorded; the rest stay laid out automatically.
 
-**画面設計：ラベル付きの入力欄と項目一覧**
+**Screen design: labelled inputs and the item list**
 
-![ラベルを左に寄せたログイン画面。入力欄の左端がそろっている](packages/app-vscode/images/ja/4-fields.png)
+![A login screen with the labels on the left; the inputs' left edges line up](packages/app-vscode/images/en/4-fields.png)
 
-- 「＋ 部品」で入力欄を足すと、ラベルと組で置かれ、そのままラベルを打てる。移動や削除も組のまま行う。
-- 右クリックの「ラベルを左にする／上にする」で、フォーム全体のラベルの位置を切り替える。左にすると入力欄の左端がそろい、ラベル列の幅はドラッグで決める。
-- ラベルを書き換えると、項目一覧（`.table`）の項目名も同じ 1 回の操作で変わる。入力欄の中の文字は見本の値なので、項目名にはしない。
+- An input added with "+ Add" comes with its label, ready to type. It moves and is deleted together with its label.
+- "Put the labels on the left / on top" on the right-click menu switches where the whole form's labels go. On the left, the
+  inputs' left edges line up, and the label column's width is set by dragging.
+- Renaming a label renames the item in the item list (`.table`) in the same single edit. The text inside an input is
+  a sample value and never becomes an item name.
 
-**コードで書く**（テキストとして開く）
+**Writing it as code** (opened as text)
 
-- VS Code で `.dgm` をテキストとして開くと、記述の種類ごとに色分けされ、図形の形・部品・接続先・プロパティなどの入力候補が出る。
-- 書き間違いは赤く表示され、「問題」パネルにも並ぶ。
-- 1 つの図形が 1 行なので、差分を見れば何が変わったかがそのまま分かる。
-- 形式の[仕様](https://github.com/Rintaro-Sugishita/DocPresenter/blob/HEAD/spec/dgm.md)は公開しており、Claude Code などの AI エージェントにも書かせられる。
-- 出力した PowerPoint で図形を動かした場合も、その変更を `.dgm` に反映できる。
+- Opened as text in VS Code, a `.dgm` is coloured by what each part is, and offers shapes, parts, connection targets,
+  properties and the like as you type.
+- Mistakes are underlined in red and listed in the Problems panel.
+- One shape is one line, so a diff says plainly what changed.
+- The format's [specification](https://github.com/Rintaro-Sugishita/DocPresenter/blob/HEAD/spec/dgm.md) is public, so
+  AI agents such as Claude Code can write it too.
+- Shapes moved in an exported PowerPoint can be taken back into the `.dgm`.
 
-### 表：独自形式のテキストと、Excel のようなグリッド編集
+### Tables: a text format and a spreadsheet-like grid
 
-Markdown の表では足りない表（結合セル・列幅・色分けが必要な表）は、`.table` で書く。
+Tables that outgrow Markdown (merged cells, column widths, colour) are written as `.table`.
 
 ```
-| 区分   | 状態     | 意味             | 次の操作         |
-|:------:|----------|------------------|------------------|
-| 進行中 | 受付     | 注文を受け付けた | 在庫を引き当てる |
-| ^      | 確定     | 在庫を引き当てた | 出荷する         |
-| 終了   | 出荷済み | 出荷した         | —                |
-| ^      | 取消     | 取り消された     | —                |
+| Stage    | State     | Meaning              | Next step     |
+|:--------:|-----------|----------------------|---------------|
+| Open     | Received  | The order came in    | Reserve stock |
+| ^        | Confirmed | Stock is reserved    | Ship it       |
+| Closed   | Shipped   | It has left          | —             |
+| ^        | Cancelled | It was called off    | —             |
 
 style {
-  col:区分 { width: 16% }
-  col:状態 { width: 18% }
+  col:Stage { width: 16% }
+  col:State { width: 18% }
 }
 ```
 
-<img src="packages/app-vscode/images/ja/table.png" alt="上の .table から描かれた、区分が結合された表" width="560">
+<img src="packages/app-vscode/images/en/table.png" alt="The table drawn from the .table above, with the stages merged" width="560">
 
-**テキストの形式**
+**The text format**
 
-- 見た目は Markdown の表のままで、`^` と書けば上のセルと結合する。
-- 列幅・塗り・文字色は、表の下の `style` に分けて書く。表の本体には混ざらないので、表としての読みやすさを保てる。
-- セルの中に箇条書きを入れたり、範囲に名前を付けたりもできる。
-- 1 つのセルを直せば、差分も 1 行で済む。[仕様](https://github.com/Rintaro-Sugishita/DocPresenter/blob/HEAD/spec/table.md)は公開している。
+- It reads like a Markdown table; `^` merges a cell with the one above.
+- Column widths, fills and text colours go in a `style` section below the table, apart from its body, so the table
+  stays readable as a table.
+- Cells can hold lists, and ranges can be named.
+- Fixing one cell is a one-line diff. The [specification](https://github.com/Rintaro-Sugishita/DocPresenter/blob/HEAD/spec/table.md) is public.
 
-**画面で編集する**
+**Editing on screen**
 
-![.table をグリッドで開いたところ。セルの塗りと文字色を選べる](packages/app-vscode/images/ja/3-table.png)
+![A .table opened as a grid, with a cell's fill and text colour being chosen](packages/app-vscode/images/en/3-table.png)
 
-- 表計算ソフトと同じ感覚で操作できる。クリックで選択し、矢印キーで移動し、そのまま入力すれば上書きになる。Enter や Tab で確定して次のセルに進む。
-- Shift＋矢印キーやドラッグで範囲を選択できる。Excel やスプレッドシートとの間でコピー・貼り付けもできる。
-- 右クリックから、行や列の追加・削除、セルの結合・解除ができる。
-- 列の境目をドラッグして列幅を決める。セル・行・列・見出しを対象に、塗り・文字色・左右の寄せを設定できる。
-- 「ソース整形」でテキストの桁をそろえ、「ソース」で `.table` を直接編集できる。
-- 項目一覧の「型」「必須」「寄せ」のセルでは候補が出る（Alt+↓ で開く）。型は、表で使われた語と、画面の部品から推した型を並べる。必須と寄せはスペースキーで切り替えられる。
+- It works like a spreadsheet: click to pick a cell, move with the arrow keys, type to overwrite, and Enter or Tab to
+  confirm and move on.
+- Shift+arrows or a drag picks a range. Copy and paste to and from Excel and other spreadsheets.
+- The right-click menu adds and deletes rows and columns, and merges and splits cells.
+- Drag a column's edge to set its width. Fill, text colour and alignment can be set on cells, rows, columns and the
+  header.
+- "Tidy source" lines up the text's columns; "Source" edits the `.table` directly.
+- In an item list, the "Type", "Required" and "Align" cells offer choices (Alt+↓ opens them). Types are the words the
+  table already uses and the types the screen's parts suggest. Required and Align toggle with the space bar.
 
-![項目一覧の型のセルで候補を開いたところ](packages/app-vscode/images/ja/5-choices.png)
+![The choices open on an item list's type cell](packages/app-vscode/images/en/5-choices.png)
 
-**Excel とのやり取りはクリップボードで**
+**Exchanging with Excel, through the clipboard**
 
-Excel ファイル（.xlsx）の読み込みや書き出しはしない。代わりに、表計算ソフトとの間でセルをそのままコピー・貼り付けできる。
+Excel files (.xlsx) are neither read nor written. Instead, cells are copied and pasted to and from spreadsheets as they are.
 
-- **Excel → 表**：Excel や Google スプレッドシートで範囲をコピーし、表のセルを選んで貼り付ける。選んだセルを左上として値が入り、
-  足りない行や列は増える。貼り付け全体が 1 回の編集になるので、元に戻すのも 1 回で済む。
-- **表 → Excel**：表で範囲を選んでコピー（切り取り）すると、タブ区切りの文字としてクリップボードに入り、表計算ソフトにそのまま貼れる。
-  見出し行も範囲に含められる。結合で覆われた位置は空のセルになる（値を複製しない）。
-- セル内で改行したセル（Alt+Enter）や引用符を含むセルも、1 つのセルとして受け渡す。表のセルは 1 行なので、
-  貼り付けた改行は空白になる。`|` は文字として `\|` で書き込まれる。
-- 色や罫線などの書式は受け渡さない。値だけを移す。
+- **Excel → table**: copy a range in Excel or Google Sheets, pick a cell in the table and paste. The values go in with
+  the picked cell at the top left, and rows and columns are added if needed. The whole paste is one edit, undone in
+  one step.
+- **Table → Excel**: copy (or cut) a range in the table and it goes on the clipboard as tab-separated text, ready to
+  paste into a spreadsheet. The header row can be part of the range. Places covered by a merge become empty cells (the
+  value is not repeated).
+- Cells with line breaks (Alt+Enter) or quotes travel as one cell. A table cell is one line, so a pasted line break
+  becomes a space. `|` is written as the character `\|`.
+- Formatting such as colours and borders does not travel: only the values.
 
-## パッケージ
+## Packages
 
-[分割の理由と境界は packaging.md](design/packaging.md)。依存は一方向に流れる。
+[Why they are split, and where the borders are: packaging.md](design/packaging.md). Dependencies flow one way.
 
-| パッケージ | 中身 | 単独公開 |
+| Package | What is in it | Published on its own |
 |---|---|:--:|
-| `packages/base` | バイト範囲・編集・inline 記法・共通 UI 部品・表示言語の仕組み（日英） | 土台 |
-| `packages/diagram` | 作図：記法・レイアウト・SVG 描画・部品ライブラリ・キャンバス GUI | **する** |
-| `packages/markdown` | 文書エンジン：Markdown・表・採番・HTML 描画（画面を持たない） | **する** |
-| `packages/pdf` | PDF：ページ計画・組版済み DOM の読み取り・改ページ・書き出し | 製品の一部 |
-| `packages/pptx` | PPTX：デッキ・DrawingML・書庫 | 製品の一部 |
-| `packages/build` | ビルド：ルート探索・参照閉包・診断・成果物の書き出し | 製品の一部 |
-| `packages/editor` | 設計書の編集 UI：シート・本文ブロック・表のグリッド | 製品の一部 |
-| `packages/app-vscode` | VS Code 拡張「DocPresenter」：設計書の編集画面・書き出し・レビューのコマンド。作図の拡張を拡張パックで一緒に入れる | 製品の一部 |
-| `packages/app-vscode-diagram` | VS Code 拡張「DocPresenter Diagram」：`.dgm` の色分け・入力候補・整形・キャンバス・SVG 書き出し（base ＋ diagram だけで作る） | **する** |
-| `packages/app-web` | Web の閲覧ページ：リポジトリの URL やこの PC のフォルダを開いて組版のまま読む・PDF を出す（サーバ無し） | 製品の一部 |
-| `packages/dgm` | コマンド `dgm`：`.dgm` の export（svg / png）・check・format・new（base ＋ diagram だけで作る） | **する**（`@docpresenter/dgm`） |
-| `packages/cli` | コマンド `docpresenter`：文書と図の export・check・format・import・init・new | **する**（`docpresenter`） |
+| `packages/base` | Byte ranges, edits, inline notation, shared UI parts, the display-language machinery (Japanese and English) | foundation |
+| `packages/diagram` | Drawing: the notation, layout, SVG rendering, parts libraries, the canvas GUI | **yes** |
+| `packages/markdown` | The document engine: Markdown, tables, numbering, HTML rendering (no screen of its own) | **yes** |
+| `packages/pdf` | PDF: page planning, reading the typeset DOM, page breaks, writing | part of the product |
+| `packages/pptx` | PPTX: the deck, DrawingML, the archive | part of the product |
+| `packages/build` | The build: finding roots, the closure of references, diagnostics, writing the outputs | part of the product |
+| `packages/editor` | The design-document editing UI: sheets, text blocks, the table grid | part of the product |
+| `packages/app-vscode` | The VS Code extension "DocPresenter": the document editor, export and review commands. Installs the drawing extension with it as an extension pack | part of the product |
+| `packages/app-vscode-diagram` | The VS Code extension "DocPresenter Diagram": `.dgm` colouring, completion, formatting, the canvas and SVG export (made from base + diagram only) | **yes** |
+| `packages/app-web` | The web viewer: opens a repository URL or a folder on this computer and reads it typeset, and makes PDFs (no server) | part of the product |
+| `packages/dgm` | The `dgm` command: export (svg / png), check, format and new for `.dgm` (made from base + diagram only) | **yes** (`@docpresenter/dgm`) |
+| `packages/cli` | The `docpresenter` command: export, check, format, import, init and new for documents and drawings | **yes** (`docpresenter`) |
 
-## 動かす
+## Running it
 
-Node 22 以上。**PDF を書くときだけ**、この機械の Chromium 系ブラウザ（Chrome / Edge /
-Chromium のどれか）と日本語フォントを使う——組版はブラウザにさせ、字は PDF に埋め込む
-ためである。どちらも既定の置き場所を順に探し、見つからなければ**どこを探したかを言って
-HTML と PPTX だけを書く**（黙って PDF を落とさない）。別の場所にあるなら名前で渡す。
+Node 22 or later. **Only to write PDFs**, a Chromium-based browser on this machine (Chrome, Edge or Chromium) and a
+Japanese font are used: the browser does the typesetting and the font is embedded in the PDF. Both are looked for in
+their usual places; when one is not found, the build **says where it looked and writes HTML and PPTX only** (it never
+drops the PDF silently). If they are elsewhere, name them:
 
 ```
 npx --no-install docpresenter export --root sample --chromium "C:\Program Files\Google\Chrome\Application\chrome.exe"
 npx --no-install docpresenter export --root sample --font "C:\Windows\Fonts\YuGothR.ttc"
-# 環境変数 DOCPRESENTER_CHROMIUM / DOCPRESENTER_FONT でも同じ
+# or the environment variables DOCPRESENTER_CHROMIUM / DOCPRESENTER_FONT
 ```
 
 ```
 npm install
-npm test                        # 単体テスト
-npx tsc --build                 # 型検査とビルド
-npm run build:cli               # コマンド docpresenter / dgm を束ねる（下の docpresenter に要る）
+npm test                        # unit tests
+npx tsc --build                 # type check and build
+npm run build:cli               # bundle the docpresenter and dgm commands (needed for docpresenter below)
 
-node tools/build-editor-demo.mjs   # 設計書の編集画面   → out/editor.html（PDF のボタン付き）
-node tools/build-canvas-demo.mjs   # 作図だけのページ   → out/canvas-app.html
-npx --no-install docpresenter export --root sample   # サンプルを書き出す → sample/out/build/docs/*.{html,pdf,pptx}
-                                  #   長い表はページをまたぎ、`{page="landscape"}` の表は横向きのページになる
-npx --no-install docpresenter export --root sample --diff-from HEAD~3   # 前の版からの変更に印を付ける
-npx --no-install docpresenter check --root sample    # 書き出さずに全部確かめる（エラーがあれば終了コード 1、--strict なら警告でも）
-npx --no-install docpresenter format --root sample   # 整形が要る図を挙げる（--write で書き換え、--check なら終了コード 1）
-npx --no-install docpresenter import sample/out/build/docs/auth-overview.pptx --root sample   # 直された図を読み戻す（--write で書き込む）
-npx --no-install docpresenter import <pdf> --root sample   # PDF の注釈を指摘として取り込む（--write で書き込む）
+node tools/build-editor-demo.mjs   # the document editor        → out/editor.html (with a PDF button)
+node tools/build-canvas-demo.mjs   # the drawing tool on its own → out/canvas-app.html
+npx --no-install docpresenter export --root sample   # export the sample → sample/out/build/docs/*.{html,pdf,pptx}
+                                  #   long tables cross pages; tables marked {page="landscape"} get landscape pages
+npx --no-install docpresenter export --root sample --diff-from HEAD~3   # mark the changes since an earlier version
+npx --no-install docpresenter check --root sample    # check everything without exporting (exit code 1 on errors; --strict on warnings too)
+npx --no-install docpresenter format --root sample   # list drawings that need formatting (--write rewrites, --check exits 1)
+npx --no-install docpresenter import sample/out/build/docs/auth-overview.pptx --root sample   # read corrected drawings back (--write writes them)
+npx --no-install docpresenter import <pdf> --root sample   # take a PDF's notes in as review comments (--write writes them)
 
-node tools/build-vscode.mjs        # VS Code 拡張（2 つ）     → packages/app-vscode/media/ と packages/app-vscode-diagram/media/
-node tools/build-web-viewer.mjs    # Web の閲覧ページ         → out/web/（GitHub Pages に置ける）
+node tools/build-vscode.mjs        # the VS Code extensions (both) → packages/app-vscode/media/ and packages/app-vscode-diagram/media/
+node tools/build-web-viewer.mjs    # the web viewer                → out/web/ (can be put on GitHub Pages)
 
-node tools/check-spec.mjs          # 仕様と実装が一致しているか
-for f in tools/check-*.mjs; do node "$f"; done   # 全検証（上の 3 つを先に走らせておく）
+node tools/check-spec.mjs          # do the specification and the implementation agree
+for f in tools/check-*.mjs; do node "$f"; done   # every check (run the three above first)
 ```
 
-### コマンドライン（`docpresenter` と `dgm`）
+### The command line (`docpresenter` and `dgm`)
 
-文書側の `docpresenter` と、作図だけの `dgm` がある（[ビルドモデル §6](design/build-model.md)）。
-`npm run build:cli` で `packages/cli/media/` と `packages/dgm/media/` に束ね、そのあと `npm install` すると
-リポジトリの中で `npx --no-install` から呼べる（`--no-install` を外すと、npm が同じ名前の別のパッケージを取ってくる）。
+There is `docpresenter` for documents and `dgm` for drawings alone ([build model §6](design/build-model.md)).
+`npm run build:cli` bundles them into `packages/cli/media/` and `packages/dgm/media/`; after `npm install` they can be
+run inside the repository with `npx --no-install` (without `--no-install`, npm fetches a different package of the same name).
 
 ```
 npm run build:cli
-npx --no-install docpresenter export --root sample                  # output: のとおり → sample/out/build/docs/…
+npx --no-install docpresenter export --root sample                  # as output: says → sample/out/build/docs/…
 npx --no-install docpresenter export sample/docs --root sample --to pdf,png --out out/x --flat
 npx --no-install docpresenter check --root sample --strict
-npx --no-install docpresenter import sample/out/build/docs/order-slides.pptx --root sample   # --write で書き込む
+npx --no-install docpresenter import sample/out/build/docs/order-slides.pptx --root sample   # --write writes it
 npx --no-install dgm export sample/shared --root sample --to svg,png --background transparent
 npx --no-install dgm format --root sample --check
-npx --no-install dgm items --root sample --check                    # 画面の項目一覧が画面と揃っているか
-npx --no-install dgm new ../my-docs/docs/order/design/order-screen --kind screen   # 画面と項目一覧を一緒に作る
-npx --no-install docpresenter init --root ../my-docs --title "注文管理 設計書"   # ワークスペースを準備する（上書きしない）
-npx --no-install docpresenter new doc ../my-docs/docs/order/design --title "注文" --series SD-ORD-
+npx --no-install dgm items --root sample --check                    # do the screens' item lists match the screens
+npx --no-install dgm new ../my-docs/docs/order/design/order-screen --kind screen   # a screen and its item list together
+npx --no-install docpresenter init --root ../my-docs --title "Order management design"   # set up a workspace (overwrites nothing)
+npx --no-install docpresenter new doc ../my-docs/docs/order/design --title "Orders" --series SD-ORD-
 npx --no-install dgm new ../my-docs/docs/order/design/flow --kind flow
 ```
 
-## 表示言語
+## Display language
 
-UI は日本語と英語。[決め方は決定事項 §9.4](design/decisions.md)。
+The UI speaks Japanese and English. [How it is chosen: decisions §9.4](design/decisions.md).
 
-- **VS Code** — VS Code の表示言語に従う（日本語以外は英語）。
-- **Web 版**（`out/editor.html`・`out/canvas-app.html`）— 初めて開いたときに一度だけ尋ね、この端末に覚える。
-  設定パネルの「表示言語 / Language」で変えられる。`?lang=en` を付けるとその回だけ英語で開く。
-- **CLI** — `docpresenter export --lang en`（`dgm` も同じ）。無ければこの機械の言語設定から決める。
+- **VS Code** follows VS Code's display language (English for anything but Japanese).
+- **The web pages** (`out/editor.html`, `out/canvas-app.html`) ask once, the first time, and remember it on this
+  device. Change it under "表示言語 / Language" in the settings panel; `?lang=en` opens in English that once.
+- **The command line**: `docpresenter export --lang en` (`dgm` too). Without it, the machine's language settings decide.
 
-表紙の見出し・目次・「図 1 / Figure 1」など**成果物に入る文言も、ビルドした人の言語になる**。
-CI で成果物の言語を揃えたいときは `--lang` で固定する。
+**Words that go into the outputs** — the cover's headings, the table of contents, "図 1 / Figure 1" — are in the
+language of whoever builds. To keep the outputs' language fixed in CI, pass `--lang`.
 
-文言を足すときは、そのパッケージの `src/messages.ts` に日本語と英語を並べて書く。
-英語が抜けていればテスト（`checkMessages`）が落ちる。VS Code 拡張の `package.json` の文言は
-`package.nls.json`（英語）と `package.nls.ja.json`（日本語）に書き、編集画面（WebView）には `open` メッセージの
-`locale` で同じ言語を渡す。拡張機能の README は表示言語にかかわらず英語版が表示されるので、日本語版を冒頭からリンクしている。
+To add wording, write the Japanese and the English side by side in the package's `src/messages.ts`. A missing English
+string fails the tests (`checkMessages`). The wording in a VS Code extension's `package.json` goes into
+`package.nls.json` (English) and `package.nls.ja.json` (Japanese), and the editor (WebView) gets the same language in
+the `locale` of its `open` message. An extension's README is shown in English whatever the display language, so the
+Japanese one is linked at its top. This README is the same: `README.md` is English and `README.ja.md` Japanese.
 
-## VS Code で使う
+## Using it in VS Code
 
-拡張機能は 2 つに分かれている。設計書の **DocPresenter** と、作図の **DocPresenter Diagram** である。
-DocPresenter を入れると、拡張パックとして DocPresenter Diagram も一緒に入る。
+There are two extensions: **DocPresenter** for design documents and **DocPresenter Diagram** for drawing.
+Installing DocPresenter installs DocPresenter Diagram with it, as an extension pack.
 
 ```
-npx tsc --build                  # 型検査（2 つの拡張機能を含む）
-node tools/build-vscode.mjs      # 両方を出力：packages/app-vscode/media/（extension.cjs ＋ webview.js ＋ exporter.js ＋ theme.css
-                                 # ＋ mermaid-page.js ＋ harfbuzz-subset.wasm）と packages/app-vscode-diagram/media/（extension.cjs ＋ canvas.js ＋ theme.css）
+npx tsc --build                  # type check (both extensions included)
+node tools/build-vscode.mjs      # both: packages/app-vscode/media/ (extension.cjs + webview.js + exporter.js + theme.css
+                                 # + mermaid-page.js + harfbuzz-subset.wasm) and packages/app-vscode-diagram/media/ (extension.cjs + canvas.js + theme.css)
 
-tools\package-vscode.bat            # ビルドして out\vsix\ に docpresenter-<バージョン>.vsix と docpresenter-diagram-<バージョン>.vsix を作成する
-tools\package-vscode.bat install    # 作成したうえで、この PC の VS Code に両方をインストールする
-toolseinstall-vscode.bat          # ビルド・作成のうえ、入っている両方を外して入れ直す（同じバージョンのままでよい）。終わったら VS Code で「ウィンドウの再読み込み」
-code --install-extension out\vsix\docpresenter-diagram-0.1.9.vsix   # 別の PC では、作図の拡張を先に入れ、
-code --install-extension out\vsix\docpresenter-0.1.9.vsix           # 次にこちらを入れる（パックが作図の拡張を名指しするため）
+tools\package-vscode.bat            # build, then make docpresenter-<version>.vsix and docpresenter-diagram-<version>.vsix in out\vsix\
+tools\package-vscode.bat install    # the same, then install both into this computer's VS Code
+tools\reinstall-vscode.bat          # build and make them, then uninstall both and install them again (the version may stay the same). Then "Reload Window" in VS Code
+code --install-extension out\vsix\docpresenter-diagram-0.1.9.vsix   # on another computer, the drawing extension first,
+code --install-extension out\vsix\docpresenter-0.1.9.vsix           # then this one (the pack names the drawing extension)
 ```
 
-DocPresenter Diagram のキャンバスは作図のパッケージ（`@docpresenter/base` と `@docpresenter/diagram`）だけから作り、
-文書側のものは何も含まない。
+DocPresenter Diagram's canvas is made from the drawing packages alone (`@docpresenter/base` and
+`@docpresenter/diagram`) and carries nothing of the document side.
 
-新しいリポジトリでは「DocPresenter: ワークスペースを初期化」で、推奨のフォルダ・最初の文書・エージェント向けの書き方の仕様書（`.docpresenter/guide.md`）が揃う。
-`.md` を開いて「DocPresenter: この文書を開く」。編集は **1 操作 ＝ 1 つのバイト範囲**の
-`WorkspaceEdit` として渡すので、**取り消し・未保存の点・git の差分は VS Code のものがそのまま効く**。
-開発中はリポジトリを VS Code で開いて **F5**（起動の前に `npm run build:vscode` が走り、2 つの拡張機能を読み込んで
-`sample/` を開いた開発用ウィンドウが起動する）。
-開いた文書の上にある **「書き出し: HTML / PDF / PPTX」** のボタンで、その文書を `out/build` に書き出せる。
-`output:` を持つ文書をまとめて書き出すコマンド（各文書の指定どおり／形式を選んで）もある。
-エクスプローラーで `.md` を右クリックすると「DocPresenter で開く」、`.dgm` を右クリックすると
-「DocPresenter Diagram で開く」が出る。`.dgm` はテキストで書けば色分けと入力候補が出て、整形と SVG への書き出しもできる
-（[`packages/app-vscode-diagram/README.ja.md`](packages/app-vscode-diagram/README.ja.md)）。
-コードブロックは言語名で色が付き、` ```mermaid ` は図になる（見本は
-[`sample/docs/code-and-mermaid.md`](sample/docs/code-and-mermaid.md)）。詳しくは
-[`packages/app-vscode/README.md`](packages/app-vscode/README.md)。
+In a new repository, "DocPresenter: Set Up This Folder" sets up the recommended folders, a first document, and a
+specification of how to write for agents (`.docpresenter/guide.md`). Open a `.md` and run "DocPresenter: Open in DocPresenter". Edits are handed over as `WorkspaceEdit`s of **one byte range per gesture**, so **undo, the unsaved dot and
+the Git diff are VS Code's own**. While developing, open the repository in VS Code and press **F5** (`npm run
+build:vscode` runs first, then a development window opens with both extensions loaded and `sample/` open).
+The **Export (HTML / PDF / PPTX)** buttons above an open document write it to `out/build`. There are also commands to
+export every document with `output:` (as each says, or in the formats you pick). Right-click a `.md` in the Explorer for
+"Open in DocPresenter", or a `.dgm` for "Open in DocPresenter Diagram". A `.dgm` written as text gets colouring and
+completion, and can be formatted and exported to SVG
+([`packages/app-vscode-diagram/README.md`](packages/app-vscode-diagram/README.md)). Code blocks are coloured by their
+language and ` ```mermaid ` becomes a diagram (see [`sample/docs/code-and-mermaid.md`](sample/docs/code-and-mermaid.md)).
+More in [`packages/app-vscode/README.md`](packages/app-vscode/README.md).
 
-`out/canvas-app.html` は base ＋ diagram だけで作られている。文書エンジンは 1 バイトも入っていない
-（`out/canvas/index.html` はそれを 1 枚に畳んだもの）。
+`out/canvas-app.html` is made from base + diagram alone: not one byte of the document engine is in it
+(`out/canvas/index.html` is the same folded into one file).
 
-## 仕様
+## Specifications
 
-`.dgm` と `.table` の仕様は **英語で [`spec/`](spec/README.md) にあります**。
-この 2 つの形式は[ライセンスの対象外](LICENSE.md#7-file-formats-and-notations-are-not-covered)で、**誰がどの言語で実装しても構いません**。
+The `.dgm` and `.table` specifications are **in English in [`spec/`](spec/README.md)**. These two formats are
+[not covered by the licence](LICENSE.md#7-file-formats-and-notations-are-not-covered): **anyone may implement them, in
+any language**.
 
 | | |
 |---|---|
-| [`spec/dgm.md`](spec/dgm.md) | 作図：図形・接続・手で置いた位置・スタイル |
-| [`spec/table.md`](spec/table.md) | 表：結合セル・ブロック・名前付き範囲・スタイル |
-| [`spec/inline-text.md`](spec/inline-text.md) | ラベルとセルの中で使える書式 |
+| [`spec/dgm.md`](spec/dgm.md) | Drawings: shapes, connections, positions placed by hand, style |
+| [`spec/table.md`](spec/table.md) | Tables: merged cells, blocks, named ranges, style |
+| [`spec/inline-text.md`](spec/inline-text.md) | The formatting allowed inside labels and cells |
 
-## ライセンス
+## Licence
 
-**ソースは公開していますが、オープンソースではありません。**
-商用を含めて自由に使い、そのまま再配布できます。改変は許諾していません（ビルド・バンドル・最小化は改変に当たりません）。
-無償・無保証で、作者は損害を賠償しません。条文は [`LICENSE.md`](LICENSE.md)（英語が正文）です。
+**The source is available, but this is not open source.**
+Use it freely, commercially too, and redistribute it unchanged. Modification is not licensed (building, bundling and
+minifying are not modification). It is free of charge and comes with no warranty; the author is not liable for
+damages. The text is [`LICENSE.md`](LICENSE.md) (the English text is authoritative).
 
 | | |
 |---|---|
-| [`LICENSE.md`](LICENSE.md) | ライセンスの条文（2026-11-04 発効。それ以前に公開した版にも適用） |
-| [`legal/CLA.draft.md`](legal/CLA.draft.md) | 貢献の許諾のドラフト。著作権は貢献者が持ったままです |
-| [design/licensing.md](design/licensing.md) | 方針とその理由 |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | 報告と PR の手順 |
-| [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | 分かっている不具合 |
+| [`LICENSE.md`](LICENSE.md) | The licence (in force from 2026-11-04, and applying to versions published before then) |
+| [`legal/CLA.draft.md`](legal/CLA.draft.md) | A draft of the contribution licence. Contributors keep their copyright |
+| [design/licensing.md](design/licensing.md) | The policy and why |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to report and send PRs |
+| [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | Known defects |
 
-## 設計
+## Design
 
-決定事項は [design/decisions.md](design/decisions.md) に集約してある。未実装の一覧は
-[design/backlog.md](design/backlog.md)、まだ決めていないことは [design/open-issues.md](design/open-issues.md)。
+Decisions are gathered in [design/decisions.md](design/decisions.md). What is not built yet is in
+[design/backlog.md](design/backlog.md), and what is not decided yet in [design/open-issues.md](design/open-issues.md).

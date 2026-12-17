@@ -7,12 +7,16 @@ import type { ByteSpan, Phrase } from '@docpresenter/base';
 export type ShapeKind =
   | 'rect' | 'round-rect' | 'stadium' | 'cylinder' | 'diamond'
   | 'ellipse' | 'note' | 'text' | 'group'
-  // The flowchart set. A loop needs a start and an end that are read as a
-  // pair, which is what the two trapezoids are for.
-  | 'parallelogram' | 'hexagon' | 'loop-start' | 'loop-end'
+  // The flowchart set, as JIS X 0121 (ISO 5807) draws it. The two trapezoids
+  // are Mermaid's (`[/…\]` and `[\…/]`): the one wide at the top is the
+  // flowchart's manual operation. A loop's ends are boxes with two corners
+  // cut off, read as a pair.
+  | 'parallelogram' | 'hexagon' | 'trapezoid' | 'manual' | 'loop-start' | 'loop-end'
+  | 'manual-input' | 'display' | 'off-page' | 'annotation' | 'parallel'
+  | 'delay' | 'collate' | 'extract' | 'merge' | 'sort'
   // A step defined elsewhere, and a document: Mermaid's subroutine and its
-  // `@{ shape: doc }`.
-  | 'subroutine' | 'document'
+  // `@{ shape: doc }`. Several documents are a stack of them.
+  | 'subroutine' | 'document' | 'documents'
   // A rectangle filled part of the way, from one side: how far along something
   // is, how full a store is. How far is the shape's style (`level: 60%`), so
   // changing the figure changes one line of the style, not what the drawing is.

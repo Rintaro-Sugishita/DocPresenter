@@ -57,11 +57,19 @@ check('dgm §1', 'layout が複数あれば統合する',
 const shapes = {
   '[x]': 'rect', '(x)': 'round-rect', '([x])': 'stadium', '[(x)]': 'cylinder',
   '((x))': 'ellipse', '{x}': 'diamond', '{{x}}': 'hexagon', '[/x/]': 'parallelogram',
-  '[/x\\]': 'loop-start', '[\\x/]': 'loop-end', '>x]': 'note', '"x"': 'text',
+  '[/x\\]': 'trapezoid', '[\\x/]': 'manual', '>x]': 'note', '"x"': 'text',
 };
 for (const [written, shape] of Object.entries(shapes)) {
   const found = node(dgm('free {', `  a ${written}`, '}'), 'a');
   check('dgm §3.1', `${written} は ${shape}`, found?.shape === shape, found?.shape);
+}
+for (const [name, shape] of Object.entries({
+  'loop-start': 'loop-start', 'loop-end': 'loop-end', docs: 'documents', 'manual-input': 'manual-input',
+  display: 'display', 'off-page': 'off-page', comment: 'annotation', parallel: 'parallel', delay: 'delay',
+  collate: 'collate', extract: 'extract', merge: 'merge', sort: 'sort',
+})) {
+  const found = node(dgm('free {', `  a@{ shape: ${name}, label: "x" }`, '}'), 'a');
+  check('dgm §3.1', `@{ shape: ${name} } は ${shape}`, found?.shape === shape, found?.shape);
 }
 check('dgm §3.1', 'ラベルは空でもよい', node(dgm('free {', '  a []', '}'), 'a')?.text === '');
 check('dgm §3.1', ':::class を読む',
@@ -113,7 +121,7 @@ check('dgm §3 L2', '入りきらない中身は描いたうえで言う',
   laidOut('free {', '  frame [ ]', '  a [あ]', '  b [い]', '}',
     'layout {', '  frame @ (0, 0) 300x40',
     '  stack frame (down; gap: 10; pad: 10) { a ; b }', '}')
-    .diagnostics.join(' ').includes('入りきらない'));
+    .diagnostics.join(' ').includes('収まりません'));
 check('dgm §3 L2', '入れ物は 1 つのバイト範囲',
   dgm('free {', '  f [ ]', '  a [A]', '}', 'layout {', '  stack f (down) {', '    a', '  }', '}')
     .containers.get('f').span.end > 0);
@@ -179,9 +187,9 @@ check('dgm §3 L2', '格子は埋まったセルには入れない（押し出�
 // 足すものは選んだものの次に入る。入れ物が置くので座標は書かれない。
 const grown = applyEdit(OUTSIDE, addNode(outside, OUTSIDE,
   { shape: 'rect', text: '', part: 'textbox', into: { container: 'frame', after: 'a' } }));
-check('dgm §3 L2', '足した部品は選んだものの次に入る', /\{\s*a\s+part1\s+b\s*\}/.test(grown),
+check('dgm §3 L2', '足した部品は選んだものの次に入る', /\{\s*a\s+textbox1\s+b\s*\}/.test(grown),
   (/\{\s*a[^}]*\}/.exec(grown) ?? [''])[0]);
-check('dgm §3 L2', '2 つ以上の stack は 1 行に 1 つずつ書く', /\{\n\s+a\n\s+part1\n\s+b\n\s*\}/.test(grown));
+check('dgm §3 L2', '2 つ以上の stack は 1 行に 1 つずつ書く', /\{\n\s+a\n\s+textbox1\n\s+b\n\s*\}/.test(grown));
 check('dgm §3 L2', '入れ物に足しても座標は増えない',
   (grown.match(/@ \(/g) ?? []).length === (OUTSIDE.match(/@ \(/g) ?? []).length);
 
@@ -198,7 +206,7 @@ check('dgm §3.5', '部品でない図形は部品になる',
       WRITTEN.replace('dept select:"情報システム部"', 'dept [情報システム部]'), 'dept', 'textbox'))
     .includes('dept textbox:"情報システム部"'));
 check('dgm §3.5', '図形の種類を変えると部品ではなくなる、と言う',
-  setNodeShape(written, 'dept', 'ellipse').description === '部品をやめて図形にする',
+  setNodeShape(written, 'dept', 'ellipse').description === '部品から図形に変更',
   setNodeShape(written, 'dept', 'ellipse').description);
 const reachable = withParts(written, () => undefined);
 check('dgm §3.5', '選べる部品は使っているライブラリが決める',
@@ -268,7 +276,7 @@ const rowEdit = setItems(folded, FOLDED, 'nav', [
   ...node(folded, 'nav').items.slice(2),
 ]);
 check('dgm §10.2', '行を変えるのは一覧ごとの 1 つのバイト範囲',
-  rowEdit.description === '一覧を変える'
+  rowEdit.description === '一覧を変更'
   && rowEdit.span.start >= node(folded, 'nav').span.start
   && rowEdit.span.end <= node(folded, 'nav').span.end,
   `${rowEdit.span.start}〜${rowEdit.span.end}`);
@@ -299,7 +307,7 @@ check('dgm §10.1', 'weight は class ではなく変数で渡す',
   renderDiagram(lone('--', 'weight: 2').file).includes('--dp-weight:2'));
 check('dgm §10.1', '線だけが arrow を持つ',
   diagramDiagnostics(dgm('free {', '  a [x]', '}', 'layout {', '  a @ (0,0)', '}',
-    'style {', '  a { arrow: end }', '}')).join(' ').includes('線だけが'));
+    'style {', '  a { arrow: end }', '}')).join(' ').includes('線だけです'));
 
 // §2 identifiers
 check('dgm §2', '仮名・漢字は識別子に使える',

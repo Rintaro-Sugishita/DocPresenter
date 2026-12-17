@@ -101,6 +101,8 @@ const page = `<!doctype html>
   .dpw-notes summary { cursor: pointer; color: #7a5300; }
   .dpw-notes ul { margin: 6px 0 0; padding-left: 1.4em; max-height: 12em; overflow: auto; }
   #dpw-doc, .dpw-doc { max-width: 48em; margin: 2em auto 4em; padding: 0 16px; }
+  body.dpw-full .dpw-layout > .dpw-doc { max-width: none; margin-left: 0; margin-right: 0; padding: 0 24px; }
+  .dpw-bar .dpw-width-toggle[aria-pressed="true"] { background: #e8eef7; border-color: #1f5fa8; }
   /* Heading numbers hang in the margin where there is one, so the structure
      reads down the left edge without indenting what is below a heading. */
   @media (min-width: 900px) {
@@ -214,6 +216,7 @@ const page = `<!doctype html>
   .dpw-review .dpw-review-tag[aria-pressed="true"] { background: #1f5fa8; color: #fff; border-color: #1f5fa8; }
   .dpw-review .dpw-review-tag-input { flex: 1; min-width: 8em; width: auto; padding: 1px 6px; font-size: 12px; }
   .dp-review-tag { font-size: 11px; padding: 0 7px; border-radius: 9px; background: #e3edf9; color: #1f5fa8; }
+  .dp-review-tag-key { opacity: .7; }
   .dpw-review-float { position: fixed; z-index: 70; font: 12px system-ui, sans-serif; padding: 4px 12px; background: #1f5fa8;
     color: #fff; border: 0; border-radius: 14px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); cursor: pointer; }
   .dpw-review-float[hidden] { display: none; }
@@ -234,8 +237,19 @@ const page = `<!doctype html>
   .dp-review-changed { color: #8a5a00; margin-top: 4px; }
   .dp-review-reply { margin-top: 4px; padding-left: 8px; border-left: 3px solid #c3d3e6; color: #3a4048; white-space: pre-wrap; }
   /* Editing: the presenter's screen takes the whole place beside the file list. */
-  body.dpw-editing .dpw-layout > .dpw-doc { max-width: none; margin: 0; padding: 0; }
-  .dpw-editor { height: calc(100vh - var(--dpw-bar, 45px)); }
+  /* The page itself does not scroll: the bar, the status and the notes take
+     what they need, and the screen the rest, so its sheet tabs stay at the
+     foot of the window whatever is shown above it. */
+  body.dpw-editing { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  body.dpw-editing > .dpw-bar, body.dpw-editing > .dpw-status, body.dpw-editing > .dpw-notes { flex: none; }
+  body.dpw-editing > .dpw-layout { flex: 1 1 auto; min-height: 0; align-items: stretch; }
+  body.dpw-editing .dpw-side { position: relative; top: 0; height: auto; }
+  body.dpw-editing .dpw-layout > .dpw-doc { max-width: none; margin: 0; padding: 0;
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .dpw-editor { flex: 1 1 0; min-height: 0; position: relative; }
+  /* The column a read document is set in is not the editor's: it takes the
+     whole width, and shows the paper in it itself. */
+  body.dpw-editing .dpw-doc.dpw-tabbed > .dpw-editor { width: auto; margin: 0; }
   .dpw-bar .dpw-edit-start, .dpw-bar .dpw-edit-save:not(:disabled) { background: #1f5fa8; color: #fff; border-color: #1f5fa8; }
   .dpw-edit-state { font-size: 12px; color: #5a6270; }
   .dpw-edit-state[data-dirty="true"] { color: #8a5a00; font-weight: 600; }

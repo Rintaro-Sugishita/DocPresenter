@@ -349,6 +349,8 @@ export function appendReplies(
 
 /** What an engineer sets on a comment: its state, and the answer to it. */
 export interface ReviewEntryUpdate {
+  /** The comment's words, corrected. An empty one is not written: a comment always says something. */
+  readonly body?: string | undefined;
   readonly status?: string | undefined;
   /** The answer. An empty one takes the answer off. */
   readonly reply?: string | undefined;
@@ -358,7 +360,8 @@ export interface ReviewEntryUpdate {
 
 /**
  * Sets a comment's `status:`, `reply:` and `tags:` — the lines of a review file
- * that are an engineer's to write (design/review-model.md §8). Only those
+ * that are an engineer's to write (design/review-model.md §8) — and its
+ * `body:`, when the words themselves are corrected. Only those
  * lines change: the comment, its anchor and everything around it stay as they
  * are. A line that is not there yet is added at the end of the comment. An
  * answer written over several lines (`reply: |`) is replaced whole.
@@ -404,6 +407,7 @@ export function updateReviewEntry(existing: string, id: number, update: ReviewEn
     const anchor = after === undefined ? undefined : find(after);
     lines.splice(anchor ? anchor.at + anchor.count : endOf(), 0, written);
   };
+  if (update.body !== undefined && update.body.trim() !== '') set('body', update.body, 'context');
   if (update.status !== undefined) set('status', update.status, 'body');
   if (update.reply !== undefined) set('reply', update.reply.trim() === '' ? undefined : update.reply, 'status');
   if (update.tags !== undefined) set('tags', update.tags.length === 0 ? undefined : tagList(update.tags), 'status');

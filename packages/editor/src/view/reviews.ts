@@ -304,7 +304,16 @@ export function tagChips(owner: Document, tags: readonly string[]): HTMLElement 
   for (const tag of tags) {
     const chip = owner.createElement('span');
     chip.className = 'dp-review-tag';
-    chip.textContent = tag;
+    // A key and its value: the key a shade apart, so `重要度: 高` reads as what it is.
+    const pair = /^(.+?)\s*[:：]\s*(.+)$/u.exec(tag);
+    if (pair) {
+      const key = owner.createElement('span');
+      key.className = 'dp-review-tag-key';
+      key.textContent = `${pair[1]!}: `;
+      chip.append(key, pair[2]!);
+    } else {
+      chip.textContent = tag;
+    }
     row.append(chip);
   }
   return row;

@@ -22,6 +22,7 @@ import { byteLength, padToWidth, displayWidth, sliceBytes, type Phrase } from '@
 import { containerOf, members } from './arrange.js';
 import { layOutDiagram } from './layout.js';
 import { dgm } from './messages.js';
+import { namedPair } from './shape-names.js';
 import type { Bend, Callout, Container, DiagramFile, Edge, Node, Part, Placement, Sizing, SwimLane } from './model.js';
 import { parseDiagram } from './parse.js';
 import { splitDeclarations, STYLE_RULE_LINE } from './note.js';
@@ -773,13 +774,25 @@ const BRACKETS: Readonly<Record<Node['shape'], readonly [string, string]>> = {
   group: ['[', ']'],
   parallelogram: ['[/', '/]'],
   hexagon: ['{{', '}}'],
-  'loop-start': ['[/', '\\]'],
-  'loop-end': ['[\\', '/]'],
+  trapezoid: ['[/', '\\]'],
+  manual: ['[\\', '/]'],
   subroutine: ['[[', ']]'],
-  // No bracket pair: Mermaid names this one.
-  document: ['@{ shape: doc, label: "', '" }'],
-  // dgm's own, named the same way.
-  gauge: ['@{ shape: gauge, label: "', '" }'],
+  // No bracket pair: written by name (shape-names.ts).
+  document: namedPair('document')!,
+  documents: namedPair('documents')!,
+  gauge: namedPair('gauge')!,
+  'loop-start': namedPair('loop-start')!,
+  'loop-end': namedPair('loop-end')!,
+  'manual-input': namedPair('manual-input')!,
+  display: namedPair('display')!,
+  'off-page': namedPair('off-page')!,
+  annotation: namedPair('annotation')!,
+  parallel: namedPair('parallel')!,
+  delay: namedPair('delay')!,
+  collate: namedPair('collate')!,
+  extract: namedPair('extract')!,
+  merge: namedPair('merge')!,
+  sort: namedPair('sort')!,
   line: ['--', ''],
 };
 
