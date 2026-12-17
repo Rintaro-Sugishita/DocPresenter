@@ -41,13 +41,27 @@ const PRESETS: Readonly<Record<
   'group':         { preset: 'rect' },
   'parallelogram': { preset: 'parallelogram' },
   'hexagon':       { preset: 'hexagon' },
-  // A trapezoid in DrawingML is wide at the bottom, which is the shape a
-  // flowchart uses to open a loop; the one that closes it is the same shape
-  // turned over.
-  'loop-start':    { preset: 'trapezoid' },
-  'loop-end':      { preset: 'trapezoid', flipV: true },
+  // A trapezoid in DrawingML is wide at the bottom; the one wide at the top
+  // is PowerPoint's manual operation.
+  'trapezoid':     { preset: 'trapezoid' },
+  'manual':        { preset: 'flowChartManualOperation' },
+  // A loop's ends: a box with two corners cut off, and the same turned over.
+  'loop-start':    { preset: 'snip2SameRect' },
+  'loop-end':      { preset: 'snip2SameRect', flipV: true },
   'subroutine':    { preset: 'flowChartPredefinedProcess' },
   'document':      { preset: 'flowChartDocument' },
+  'documents':     { preset: 'flowChartMultidocument' },
+  'manual-input':  { preset: 'flowChartManualInput' },
+  'display':       { preset: 'flowChartDisplay' },
+  'off-page':      { preset: 'flowChartOffpageConnector' },
+  'annotation':    { preset: 'leftBracket' },
+  // PowerPoint has no parallel mode: a rectangle is the nearest.
+  'parallel':      { preset: 'rect' },
+  'delay':         { preset: 'flowChartDelay' },
+  'collate':       { preset: 'flowChartCollate' },
+  'extract':       { preset: 'flowChartExtract' },
+  'merge':         { preset: 'flowChartMerge' },
+  'sort':          { preset: 'flowChartSort' },
   'gauge':         { preset: 'rect' },
 };
 
@@ -73,9 +87,22 @@ export function shapeKindOf(
     case 'foldedCorner': return 'note';
     case 'parallelogram': case 'flowChartInputOutput': return 'parallelogram';
     case 'hexagon': case 'flowChartPreparation': return 'hexagon';
-    case 'trapezoid': return options.flipV ? 'loop-end' : 'loop-start';
+    // Turned over, a trapezoid is wide at the top: the manual operation.
+    case 'trapezoid': return options.flipV ? 'manual' : 'trapezoid';
+    case 'flowChartManualOperation': return 'manual';
+    case 'snip2SameRect': return options.flipV ? 'loop-end' : 'loop-start';
     case 'flowChartPredefinedProcess': return 'subroutine';
     case 'flowChartDocument': return 'document';
+    case 'flowChartMultidocument': return 'documents';
+    case 'flowChartManualInput': return 'manual-input';
+    case 'flowChartDisplay': return 'display';
+    case 'flowChartOffpageConnector': return 'off-page';
+    case 'leftBracket': return 'annotation';
+    case 'flowChartDelay': return 'delay';
+    case 'flowChartCollate': return 'collate';
+    case 'flowChartExtract': return 'extract';
+    case 'flowChartMerge': return 'merge';
+    case 'flowChartSort': return 'sort';
     default: return undefined;
   }
 }
@@ -184,6 +211,8 @@ export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): D
     shapes.push({
       id,
       preset: preset.preset,
+      ...(preset.adjust !== undefined ? { adjust: [['adj', preset.adjust]] as const } : {}),
+      ...(preset.flipV ? { flipV: true } : {}),
       x: box.x, y: box.y, width: box.width, height: box.height,
       lines: node.shape === 'group' ? groupLabel(box) : box.lines.map(line => [...line]),
       // `fill: none` is see-through: a frame drawn round a screen shows what

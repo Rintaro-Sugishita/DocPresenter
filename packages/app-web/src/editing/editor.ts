@@ -35,6 +35,8 @@ export interface WebEditorOptions {
   readonly locale: Locale;
   /** The repository's settings (`.docpresenter/settings.yml`), read: the cover's fields. */
   readonly repository: unknown;
+  /** The page as wide as its place rather than its paper; `setFullWidth` switches it. */
+  readonly fullWidth?: boolean;
   /** Called after every change, for the page to show whether anything is unsaved. */
   onChange(): void;
   onError(message: string): void;
@@ -45,6 +47,8 @@ export interface WebEditor {
   flush(): void;
   /** Draws the screen again from the session, keeping the sheet and the place (after a reload). */
   redraw(): void;
+  /** The page as wide as its place, or as its paper. */
+  setFullWidth(on: boolean): void;
   destroy(): void;
 }
 
@@ -123,6 +127,7 @@ export function mountWebEditor(options: WebEditorOptions): WebEditor {
 
   const taken = (): Set<string> => new Set([...options.paths(), ...session.paths(), ...images.keys()]);
 
+  let fullWidth = options.fullWidth ?? true;
   const mount = (): void => {
     const at = view?.active ?? 1;
     const pane = options.root.querySelector<HTMLElement>('.dp-editor-pane');
@@ -134,7 +139,7 @@ export function mountWebEditor(options: WebEditorOptions): WebEditor {
       render,
       settings,
       history,
-      fullWidth: true,
+      fullWidth,
       readResource: written => read(here(written)),
       listResources: () => [...taken()]
         .filter(path => /\.(dgm|table|mmd|ermlx)$/i.test(path))
@@ -215,6 +220,7 @@ export function mountWebEditor(options: WebEditorOptions): WebEditor {
   return {
     flush: () => view?.save(),
     redraw,
+    setFullWidth: on => { fullWidth = on; view?.setFullWidth(on); },
     destroy: () => {
       if (pending) cancelAnimationFrame(pending);
       view?.destroy();

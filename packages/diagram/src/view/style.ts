@@ -92,7 +92,7 @@ export const DIAGRAM_STYLE = `
    compose from, the same reason the grid keeps one over the selected cell. */
 /* The format bar over a label. The shared rule pins it to the top right of
    whatever it is in; over a drawing it is placed by hand instead. */
-.dp-canvas-format { top: auto; right: auto; }
+.dp-canvas-format { top: auto; right: auto; z-index: 4; }
 .dp-canvas-text {
   position: absolute; box-sizing: border-box; font: inherit; font-size: 13px;
   text-align: center; border: 1.5px solid #1f5fa8; border-radius: 2px;

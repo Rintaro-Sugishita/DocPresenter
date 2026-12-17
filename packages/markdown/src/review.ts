@@ -52,15 +52,44 @@ export interface StoredComment {
 /**
  * The tags of a comment as written: a list, or one line parted by commas
  * (a person typing into the file writes either). Blank ones and repeats are dropped.
+ *
+ * A tag may be a key and its value, `重要度: 高`: written as a string, or as
+ * the map YAML makes of `- 重要度: 高` in a list, it reads as that one string.
+ * A comment carries one value for a key (withTag).
  */
 export function tagsOf(value: unknown): string[] {
   const raw = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,、，]/u) : [];
   const out: string[] = [];
+  const add = (text: string): void => { if (text !== '' && !out.includes(text)) out.push(text); };
   for (const one of raw) {
-    const text = typeof one === 'string' ? one.trim() : typeof one === 'number' ? String(one) : '';
-    if (text !== '' && !out.includes(text)) out.push(text);
+    if (one && typeof one === 'object' && !Array.isArray(one)) {
+      for (const [key, inner] of Object.entries(one as Record<string, unknown>)) {
+        const said = typeof inner === 'string' ? inner.trim() : typeof inner === 'number' || typeof inner === 'boolean' ? String(inner) : '';
+        add(said === '' ? key.trim() : `${key.trim()}: ${said}`);
+      }
+      continue;
+    }
+    add(typeof one === 'string' ? one.trim().replace(/\s*[:：]\s*/u, ': ').trim() : typeof one === 'number' ? String(one) : '');
   }
   return out;
+}
+
+/** A tag that is a key and its value (`重要度: 高`); undefined for a plain tag. */
+export function tagPair(tag: string): { readonly key: string; readonly value: string } | undefined {
+  const found = /^(.+?)\s*[:：]\s*(.+)$/u.exec(tag.trim());
+  return found ? { key: found[1]!, value: found[2]! } : undefined;
+}
+
+/**
+ * The tags with one more: a key and value takes the place of the value the
+ * key had, since a comment is, say, of one 重要度 only. Already there, the
+ * tags as they were.
+ */
+export function withTag(tags: readonly string[], tag: string): string[] {
+  const [written] = tagsOf([tag]);
+  if (written === undefined || tags.includes(written)) return [...tags];
+  const pair = tagPair(written);
+  return [...tags.filter(one => pair === undefined || tagPair(one)?.key !== pair.key), written];
 }
 
 /**

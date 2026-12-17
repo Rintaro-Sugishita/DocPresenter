@@ -163,6 +163,26 @@ describe('commenting lines out', () => {
     expect(back.select).toEqual({ start: 5, end: 5 });
   });
 
+  it('comments out part of a line on its own, and takes it off again', () => {
+    const text = 'keep this out of it';
+    const once = toggleComment(text, 5, 9);
+    const after = text.slice(0, once.start) + once.text + text.slice(once.end);
+    expect(after).toBe('keep <!-- this --> out of it');
+    expect(after.slice(once.select.start, once.select.end)).toBe('this');
+    const back = toggleComment(after, once.select.start, once.select.end);
+    expect(after.slice(0, back.start) + back.text + after.slice(back.end)).toBe(text);
+    expect(text.slice(back.select.start, back.select.end)).toBe('this');
+    // The whole comment selected comes off too.
+    const whole = toggleComment(after, 5, 18);
+    expect(after.slice(0, whole.start) + whole.text + after.slice(whole.end)).toBe(text);
+  });
+
+  it('comments the whole line when the whole line is selected', () => {
+    const text = 'one\ntwo\n';
+    const change = toggleComment(text, 4, 7);
+    expect(text.slice(0, change.start) + change.text + text.slice(change.end)).toBe('one\n<!-- two -->\n');
+  });
+
   it('wraps every line the selection touches in one comment', () => {
     const text = 'one\ntwo\nthree\n';
     const change = toggleComment(text, 1, 6);

@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { unzipSync, strFromU8 } from 'fflate';
 import { parseDiagram, withParts } from '@docpresenter/diagram';
-import { drawingOf, escapeXml, hex, SLIDE_4_3, writePptx, type Deck } from '../src/index.js';
+import { drawingOf, escapeXml, hex, shapeKindOf, SLIDE_4_3, writePptx, type Deck } from '../src/index.js';
 
 const NL = String.fromCharCode(10);
 const diagram = (...lines: string[]) => parseDiagram(lines.join(NL));
@@ -35,7 +35,7 @@ describe('図形の対応', () => {
     expect(presets.get('f')).toBe('parallelogram');
     expect(presets.get('g')).toBe('hexagon');
     expect(presets.get('h')).toBe('trapezoid');
-    expect(presets.get('i')).toBe('trapezoid');
+    expect(presets.get('i')).toBe('flowChartManualOperation');
   });
 
   it('接続は点の並びとして出る', () => {
@@ -247,5 +247,17 @@ describe('中身を持つ表', () => {
     const rules = drawing.connectors.filter(line => !line.arrow && line.points.length === 2 && line.start === undefined);
     expect(rules.length).toBeGreaterThanOrEqual(2);
     expect(diagnostics.join(' ')).not.toContain(' t');
+  });
+});
+
+describe('フローチャート記号の行き来', () => {
+  it('JIS の記号はどれも、書き出したプリセットから同じ図形に読み戻る', () => {
+    const shapes = ['trapezoid', 'manual', 'loop-start', 'loop-end', 'manual-input', 'display', 'documents',
+      'off-page', 'annotation', 'delay', 'collate', 'extract', 'merge', 'sort'] as const;
+    const written = shapes.map((shape, i) => `  s${i}@{ shape: ${shape === 'documents' ? 'docs' : shape === 'annotation' ? 'comment' : shape}, label: "x" }`);
+    const fixed = shapes.map((_, i) => `  s${i} @ (${i * 150}, 0)`);
+    const drawn = drawingOf(parseDiagram(['free {', ...written, '}', 'layout {', ...fixed, '}'].join('\n')));
+    const back = drawn.shapes.map(shape => shapeKindOf(shape.preset, { flipV: shape.flipV === true }));
+    expect(back).toEqual([...shapes]);
   });
 });

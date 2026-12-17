@@ -72,8 +72,16 @@ changes one line there and nothing in what the drawing says.
 Right-click a `.dgm` → **"Open in DocPresenter Diagram"**, or press **Ctrl+K V** in the text to open the canvas beside it.
 
 - Drag shapes to move them and the bottom-right handle to resize; they snap to guides lined up with other shapes.
-- Double-click to change text. "+ Shape" adds shapes; "+ Part" adds icons such as routers and servers, and screen parts
-  such as buttons and inputs.
+- Double-click to change text. "+ Add" adds shapes such as rectangles and diamonds, icons such as routers and servers,
+  and screen parts such as buttons and inputs. The shapes come first; on a drawing that uses screen parts (one with a
+  `use` line), the parts come first and the shapes are under "Shapes".
+- The flowchart symbols of JIS X 0121 (ISO 5807) are all there. The common ones — input/output, manual input, display, hexagon
+  (preparation), loop start and end, subroutine, document — are in the shape list; several documents, manual operation,
+  off-page connector, annotation, parallel mode, delay, collate, extract, merge and sort are under
+  **"More flowchart symbols"**. In text they are written by name, as in `a@{ shape: loop-start, label: "…" }`.
+- A gauge (`shape: gauge`) has a **"Gauge"** item on its right-click menu: how full (0–100%), the side it fills from
+  (left, right, top, bottom) and the colour of the filled part. They are written into its style, as
+  `level: 60%, level-from: bottom`.
 - Right-click to draw a line, group, delete, or hand a shape back to the automatic layout. Pick several shapes to line
   them up or spread them evenly; drag the middle of a line to bend it.
 - Every gesture is written back as **one byte range** of the file, handed to VS Code as a `WorkspaceEdit`: undo, the

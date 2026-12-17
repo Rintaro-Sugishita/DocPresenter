@@ -13,6 +13,7 @@ import { formatDiagram } from './format.js';
 import { dgm } from './messages.js';
 import type { DiagramFile, Edge, FlowDirection, Node, ShapeKind } from './model.js';
 import { parseDiagram } from './parse.js';
+import { NAMED_SHAPES, namedPair, SHAPE_NAMES } from './shape-names.js';
 
 /** What a conversion made, and what it could not carry across. */
 export interface Converted {
@@ -26,11 +27,21 @@ export interface Converted {
 const MERMAID_SHAPE: Readonly<Record<ShapeKind, readonly [string, string]>> = {
   rect: ['[', ']'], 'round-rect': ['(', ')'], stadium: ['([', '])'], cylinder: ['[(', ')]'],
   ellipse: ['((', '))'], diamond: ['{', '}'], hexagon: ['{{', '}}'], parallelogram: ['[/', '/]'],
-  'loop-start': ['[/', '\\]'], 'loop-end': ['[\\', '/]'], note: ['>', ']'], text: ['[', ']'],
+  trapezoid: ['[/', '\\]'], manual: ['[\\', '/]'], note: ['>', ']'], text: ['[', ']'],
   group: ['[', ']'], line: ['[', ']'],
-  subroutine: ['[[', ']]'], document: ['@{ shape: doc, label: ', ' }'],
-  // Mermaid has nothing filled part of the way: it is a rectangle there.
-  gauge: ['[', ']'],
+  subroutine: ['[[', ']]'],
+  // By Mermaid's name, where it has one (shape-names.ts gives dgm's).
+  document: ['@{ shape: doc, label: ', ' }'], documents: ['@{ shape: docs, label: ', ' }'],
+  'loop-start': ['@{ shape: notch-pent, label: ', ' }'],
+  // Mermaid has the loop limit one way up only.
+  'loop-end': ['@{ shape: notch-pent, label: ', ' }'],
+  'manual-input': ['@{ shape: sl-rect, label: ', ' }'], display: ['@{ shape: curv-trap, label: ', ' }'],
+  annotation: ['@{ shape: brace, label: ', ' }'], delay: ['@{ shape: delay, label: ', ' }'],
+  collate: ['@{ shape: hourglass, label: ', ' }'], extract: ['@{ shape: tri, label: ', ' }'],
+  merge: ['@{ shape: flip-tri, label: ', ' }'],
+  // The nearest shape Mermaid has. Nothing is filled part of the way there,
+  // and there is no off-page connector, sort or parallel mode.
+  gauge: ['[', ']'], 'off-page': ['[', ']'], sort: ['{', '}'], parallel: ['[', ']'],
 };
 
 /** Words for inside Mermaid's quotes: a line break is `<br>`, a quote an entity. */
@@ -132,8 +143,8 @@ const FROM_MERMAID: readonly { open: string; close: string; shape: ShapeKind }[]
   { open: '[(', close: ')]', shape: 'cylinder' },
   { open: '((', close: '))', shape: 'ellipse' },
   { open: '{{', close: '}}', shape: 'hexagon' },
-  { open: '[/', close: '\\]', shape: 'loop-start' },
-  { open: '[\\', close: '/]', shape: 'loop-end' },
+  { open: '[/', close: '\\]', shape: 'trapezoid' },
+  { open: '[\\', close: '/]', shape: 'manual' },
   { open: '[/', close: '/]', shape: 'parallelogram' },
   { open: '[\\', close: '\\]', shape: 'parallelogram' },
   { open: '(', close: ')', shape: 'round-rect' },
@@ -146,21 +157,13 @@ const FROM_MERMAID: readonly { open: string; close: string; shape: ShapeKind }[]
 const DGM_SHAPE: Readonly<Partial<Record<ShapeKind, readonly [string, string]>>> = {
   rect: ['[', ']'], 'round-rect': ['(', ')'], stadium: ['([', '])'], cylinder: ['[(', ')]'],
   ellipse: ['((', '))'], diamond: ['{', '}'], hexagon: ['{{', '}}'], parallelogram: ['[/', '/]'],
-  'loop-start': ['[/', '\\]'], 'loop-end': ['[\\', '/]'], note: ['>', ']'], text: ['"', '"'],
-  subroutine: ['[[', ']]'], document: ['@{ shape: doc, label: "', '" }'],
+  trapezoid: ['[/', '\\]'], manual: ['[\\', '/]'], note: ['>', ']'], text: ['"', '"'],
+  subroutine: ['[[', ']]'],
+  ...Object.fromEntries(Object.keys(SHAPE_NAMES).map(shape => [shape, namedPair(shape as ShapeKind)!])),
 };
 
 /** Mermaid's names for its shapes (`@{ shape: … }`), as far as dgm has them. */
-const MERMAID_NAMES: Readonly<Record<string, ShapeKind>> = {
-  rect: 'rect', rectangle: 'rect', proc: 'rect', process: 'rect',
-  rounded: 'round-rect', event: 'round-rect', stadium: 'stadium', pill: 'stadium', terminal: 'stadium',
-  subproc: 'subroutine', subprocess: 'subroutine', subroutine: 'subroutine', 'fr-rect': 'subroutine',
-  cyl: 'cylinder', cylinder: 'cylinder', database: 'cylinder', db: 'cylinder',
-  circle: 'ellipse', circ: 'ellipse', diam: 'diamond', diamond: 'diamond', decision: 'diamond',
-  hex: 'hexagon', hexagon: 'hexagon', prepare: 'hexagon',
-  'lean-r': 'parallelogram', 'in-out': 'parallelogram', 'trap-b': 'loop-start', 'trap-t': 'loop-end',
-  doc: 'document', document: 'document', text: 'text',
-};
+const MERMAID_NAMES = NAMED_SHAPES;
 
 interface Shape { id: string; text: string; shape: ShapeKind; className: string | undefined }
 interface Link { from: string; to: string; connector: string; label: string | undefined }

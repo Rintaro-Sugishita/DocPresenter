@@ -89,21 +89,95 @@ export function shapeOutlines(
         { x: x + w - cut, y: y + h }, { x: x + cut, y: y + h }, { x, y: y + h / 2 },
       ])];
     }
-    // The two ends of a loop. Read as a pair, so they are mirror images: the
-    // one that opens a loop narrows at the top, the one that closes it at the
-    // bottom.
-    case 'loop-start': {
+    // Mermaid's two trapezoids: wide at the bottom, and wide at the top —
+    // the second is a flowchart's manual operation.
+    case 'trapezoid': {
       const cut = slantOf(w);
       return [polygon([
         { x: x + cut, y }, { x: x + w - cut, y }, { x: x + w, y: y + h }, { x, y: y + h },
       ])];
     }
-    case 'loop-end': {
+    case 'manual': {
       const cut = slantOf(w);
       return [polygon([
         { x, y }, { x: x + w, y }, { x: x + w - cut, y: y + h }, { x: x + cut, y: y + h },
       ])];
     }
+    // The two ends of a loop (JIS X 0121's loop limit). Read as a pair, so
+    // they are mirror images: the box that opens a loop has its top corners
+    // cut off, the one that closes it its bottom corners.
+    case 'loop-start': {
+      const cut = cornerOf(w, h);
+      return [polygon([
+        { x: x + cut, y }, { x: x + w - cut, y }, { x: x + w, y: y + cut },
+        { x: x + w, y: y + h }, { x, y: y + h }, { x, y: y + cut },
+      ])];
+    }
+    case 'loop-end': {
+      const cut = cornerOf(w, h);
+      return [polygon([
+        { x, y }, { x: x + w, y }, { x: x + w, y: y + h - cut },
+        { x: x + w - cut, y: y + h }, { x: x + cut, y: y + h }, { x, y: y + h - cut },
+      ])];
+    }
+    // Typed in by hand: the top edge rises to the right.
+    case 'manual-input': {
+      const rise = Math.min(h * 0.3, 14);
+      return [polygon([{ x, y: y + rise }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }])];
+    }
+    // Shown on a screen: pointed at the left, rounded at the right.
+    case 'display': {
+      const point = slantOf(w);
+      const round = Math.min(w / 5, h / 2);
+      return [{ outline: { kind: 'path', d:
+        `M ${n(x)} ${n(y + h / 2)} L ${n(x + point)} ${n(y)} L ${n(x + w - round)} ${n(y)}`
+        + ` A ${n(round)} ${n(h / 2)} 0 0 1 ${n(x + w - round)} ${n(y + h)}`
+        + ` L ${n(x + point)} ${n(y + h)} Z` } }];
+    }
+    // Carried on to another page: a box that comes to a point at the bottom.
+    case 'off-page': {
+      const point = Math.min(h * 0.35, w / 2);
+      return [polygon([
+        { x, y }, { x: x + w, y }, { x: x + w, y: y + h - point }, { x: x + w / 2, y: y + h }, { x, y: y + h - point },
+      ])];
+    }
+    // A remark on what it is drawn beside: a bracket open to the right, and
+    // nothing else — the words are not a step.
+    case 'annotation': {
+      const arm = Math.min(12, w / 4);
+      return [{ detail: 'fold', outline: { kind: 'path', d:
+        `M ${n(x + arm)} ${n(y)} L ${n(x)} ${n(y)} L ${n(x)} ${n(y + h)} L ${n(x + arm)} ${n(y + h)}` } }];
+    }
+    // Two steps that start, or end, together: two level lines.
+    case 'parallel':
+      return [{ detail: 'fold', outline: { kind: 'path', d:
+        `M ${n(x)} ${n(y)} L ${n(x + w)} ${n(y)} M ${n(x)} ${n(y + h)} L ${n(x + w)} ${n(y + h)}` } }];
+    // A wait: square at the left, a half round at the right.
+    case 'delay': {
+      const round = Math.min(w / 2, h / 2);
+      return [{ outline: { kind: 'path', d:
+        `M ${n(x)} ${n(y)} L ${n(x + w - round)} ${n(y)}`
+        + ` A ${n(round)} ${n(h / 2)} 0 0 1 ${n(x + w - round)} ${n(y + h)} L ${n(x)} ${n(y + h)} Z` } }];
+    }
+    // Two triangles meeting point to point.
+    case 'collate':
+      return [polygon([
+        { x, y }, { x: x + w, y }, { x: x + w / 2, y: y + h / 2 },
+        { x: x + w, y: y + h }, { x, y: y + h }, { x: x + w / 2, y: y + h / 2 },
+      ])];
+    case 'extract':
+      return [polygon([{ x: x + w / 2, y }, { x: x + w, y: y + h }, { x, y: y + h }])];
+    case 'merge':
+      return [polygon([{ x, y }, { x: x + w, y }, { x: x + w / 2, y: y + h }])];
+    // A diamond cut across the middle.
+    case 'sort':
+      return [
+        polygon([
+          { x: x + w / 2, y }, { x: x + w, y: y + h / 2 },
+          { x: x + w / 2, y: y + h }, { x, y: y + h / 2 },
+        ]),
+        { detail: 'fold', outline: { kind: 'path', d: `M ${n(x)} ${n(y + h / 2)} L ${n(x + w)} ${n(y + h / 2)}` } },
+      ];
     // A step written down elsewhere: a box with a bar inside each end.
     case 'subroutine': {
       const inset = Math.min(10, w / 8);
@@ -115,13 +189,18 @@ export function shapeOutlines(
       ];
     }
     // A sheet of paper: its bottom edge waves, down at the left and up at the right.
-    case 'document': {
-      const wave = Math.min(8, h * 0.12);
-      const base = y + h - wave;
-      return [{ outline: { kind: 'path', d:
-        `M ${n(x)} ${n(y)} L ${n(x + w)} ${n(y)} L ${n(x + w)} ${n(base)}`
-        + ` Q ${n(x + w * 0.75)} ${n(base - wave * 2)} ${n(x + w / 2)} ${n(base)}`
-        + ` T ${n(x)} ${n(base)} Z` } }];
+    case 'document':
+      return [{ outline: { kind: 'path', d: sheetPath(x, y, w, h) } }];
+    // Several sheets: two more behind the first, up and to the right.
+    case 'documents': {
+      const step = Math.min(6, w / 10, h / 10);
+      const sw = w - 2 * step;
+      const sh = h - 2 * step;
+      return [
+        { outline: { kind: 'path', d: sheetPath(x + 2 * step, y, sw, sh) } },
+        { outline: { kind: 'path', d: sheetPath(x + step, y + step, sw, sh) } },
+        { outline: { kind: 'path', d: sheetPath(x, y + 2 * step, sw, sh) } },
+      ];
     }
     case 'cylinder': {
       const ry = cylinderRadius(h);
@@ -171,6 +250,20 @@ function head(from: Point, to: Point): ShapePart {
 
 function polygon(points: readonly Point[]): ShapePart {
   return { outline: { kind: 'polygon', points } };
+}
+
+/** A sheet of paper with a waved bottom edge, as path data. */
+function sheetPath(x: number, y: number, w: number, h: number): string {
+  const wave = Math.min(8, h * 0.12);
+  const base = y + h - wave;
+  return `M ${n(x)} ${n(y)} L ${n(x + w)} ${n(y)} L ${n(x + w)} ${n(base)}`
+    + ` Q ${n(x + w * 0.75)} ${n(base - wave * 2)} ${n(x + w / 2)} ${n(base)}`
+    + ` T ${n(x)} ${n(base)} Z`;
+}
+
+/** How much of a corner a loop's end cuts off. */
+function cornerOf(width: number, height: number): number {
+  return Math.min(14, width / 6, height / 2.5);
 }
 
 export function slantOf(width: number): number {

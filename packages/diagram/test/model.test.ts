@@ -245,16 +245,44 @@ describe('フローチャートの図形', () => {
       'flow {',
       '  a [/入出力/]',
       '  b {{準備}}',
-      '  c [/ループ開始\\]',
-      '  d [\\ループ終了/]',
+      '  c [/台形\\]',
+      '  d [\\手作業/]',
       '}',
     ].join('\n'));
     expect(d.nodes.map(n => [n.shape, n.text])).toEqual([
       ['parallelogram', '入出力'],
       ['hexagon', '準備'],
-      ['loop-start', 'ループ開始'],
-      ['loop-end', 'ループ終了'],
+      ['trapezoid', '台形'],
+      ['manual', '手作業'],
     ]);
+  });
+
+  it('JIS のフローチャート記号は名前で書き、Mermaid の名前でも読む', () => {
+    const d = parseDiagram([
+      'flow {',
+      '  a@{ shape: loop-start, label: "繰り返し" }',
+      '  b@{ shape: loop-end, label: "繰り返し" }',
+      '  c@{ shape: manual-input, label: "入力" }',
+      '  d@{ shape: display, label: "表示" }',
+      '  e@{ shape: docs, label: "帳票" }',
+      '  f@{ shape: off-page, label: "A" }',
+      '  g@{ shape: comment, label: "補足" }',
+      '  h@{ shape: notch-pent, label: "Mermaid" }',
+      '  i@{ shape: sl-rect }',
+      '  j@{ shape: curv-trap }',
+      '  k@{ shape: hourglass }',
+      '  l@{ shape: tri }',
+      '  m@{ shape: flip-tri }',
+      '  n@{ shape: sort }',
+      '  o@{ shape: parallel }',
+      '  p@{ shape: delay }',
+      '}',
+    ].join('\n'));
+    expect(d.nodes.map(n => n.shape)).toEqual([
+      'loop-start', 'loop-end', 'manual-input', 'display', 'documents', 'off-page', 'annotation',
+      'loop-start', 'manual-input', 'display', 'collate', 'extract', 'merge', 'sort', 'parallel', 'delay',
+    ]);
+    expect(d.nodes[4]!.text).toBe('帳票');
   });
 
   it('サブルーチンは [[ ]]、ドキュメントは Mermaid の @{ shape: doc } で書く', () => {

@@ -35,6 +35,7 @@ export const PAGE_STYLE = `
   /* Tags: shown on a comment, chosen on the form and in the list, and a way to narrow the list. */
   .dp-review-tags { display: flex; flex-wrap: wrap; gap: 3px; margin: 2px 0; }
   .dp-review-tag { padding: 0 6px; border-radius: 8px; background: #e8eef7; color: #1f4f8a; font-size: 11px; line-height: 16px; }
+  .dp-review-tag-key { opacity: .7; }
   .dp-review-filter { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
   .dp-review-filter button, .dp-review-tag-toggle {
     font: inherit; font-size: 11px; padding: 0 8px; line-height: 18px; border-radius: 9px;
@@ -70,6 +71,9 @@ export const PAGE_STYLE = `
   .dp-review-confirm button { font: inherit; padding: 2px 10px; border: 1px solid #c9ced6; border-radius: 3px; background: #fff; color: #1f2329; cursor: pointer; }
   .dp-review-confirm .dp-review-confirm-yes { background: #b3261e; border-color: #b3261e; color: #fff; }
   .dp-review-controls .dp-review-delete { margin-top: 6px; background: none; border: none; padding: 0; color: #b3261e; text-decoration: underline; cursor: pointer; font-size: 11px; }
+  .dp-review-controls .dp-review-fix { display: block; margin-top: 6px; background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font-size: 11px; opacity: .85; }
+  .dp-review-no-answer { margin: 4px 0 0; font-size: 11px; color: #b3261e; }
+  .dp-review-fixing textarea { width: 100%; box-sizing: border-box; min-height: 4em; margin-top: 6px; font: inherit; }
   .dp-review-answer .dp-review-save { background: #1f5fa8; border-color: #1f5fa8; color: #fff; }
   .dp-review-add {
     position: fixed; z-index: 55; font: 12px system-ui, sans-serif; padding: 4px 10px; cursor: pointer;

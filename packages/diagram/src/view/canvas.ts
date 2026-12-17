@@ -40,6 +40,7 @@ import {
   setColumnPart, setRowRole, setScroll, tableOf, type RowRole,
 } from '../table.js';
 import { stackNodes } from '../stack-up.js';
+import { LEVEL_SIDES, levelOf, levelSideOf } from '../gauge.js';
 import { straightenLines } from '../straighten.js';
 import { duplicateInSwim, duplicateNodes, type Copied } from '../copy.js';
 import { checkState, isDisabled, isHidden, setEnabled, setVisible, toggleCheck } from '../states.js';
@@ -130,14 +131,35 @@ const PALETTE = [
   // part of it, and neither of those joins two shapes together.
   'line',
   // The flowchart set. Kept together at the end, after the shapes that get
-  // used in any kind of drawing.
+  // used in any kind of drawing: the ones most flowcharts use here, the rest
+  // one step in (MORE_FLOW).
   'parallelogram',
+  'manual-input',
+  'display',
   'hexagon',
   'loop-start',
   'loop-end',
   'subroutine',
   'document',
   'gauge',
+] as const satisfies readonly ShapeKind[];
+
+/** A shape the menus offer: every kind but a group, which is made by grouping. */
+type PaletteShape = Exclude<ShapeKind, 'group'>;
+
+/** The rest of the flowchart set (JIS X 0121), offered one step in. */
+const MORE_FLOW = [
+  'documents',
+  'manual',
+  'off-page',
+  'annotation',
+  'parallel',
+  'delay',
+  'collate',
+  'extract',
+  'merge',
+  'sort',
+  'trapezoid',
 ] as const satisfies readonly ShapeKind[];
 
 export interface CanvasOptions {
@@ -2106,12 +2128,19 @@ export function createCanvas(options: CanvasOptions): Canvas {
     return [...own, ...drawingItems().map((item, index) => ({ ...item, separated: index === 0 && own.length > 0 }))];
   }
 
+  /** Every shape on offer, each as `item` makes it: the palette, and the rest of the flowchart set one step in. */
+  function paletteMenu(item: (shape: PaletteShape) => MenuItem): MenuItem[] {
+    return [
+      ...PALETTE.map((shape): MenuItem => ({ ...item(shape), separated: shape === 'parallelogram' })),
+      { label: t('diagram.canvas.moreFlowShapes'), icon: shapeIcon('documents'), items: MORE_FLOW.map(item) },
+    ];
+  }
+
   /** The shapes of the palette, put where the pointer was or beside what is picked. */
   function paletteItems(event?: MouseEvent): MenuItem[] {
-    return PALETTE.map((shape): MenuItem => ({
+    return paletteMenu((shape): MenuItem => ({
       label: t(`diagram.shape.${shape}`),
       icon: shapeIcon(shape),
-      separated: shape === 'parallelogram',
       run: () => addShape(shape, event),
     }));
   }
@@ -2124,16 +2153,21 @@ export function createCanvas(options: CanvasOptions): Canvas {
   }
 
   /**
-   * Everything that can be put on the drawing. A screen leads with its parts
-   * and keeps the plain shapes one step in; a flow is drawn in shapes, so
-   * they come first and the pictures after.
+   * Everything that can be put on the drawing. A screen — a drawing that
+   * names a library of parts — leads with its parts and keeps the plain
+   * shapes one step in. Any other drawing is drawn in shapes first, a
+   * flowchart as much as a network: the shapes lead, and the screen parts
+   * and the pictures come after, a step in.
    */
   function everythingItems(event?: MouseEvent): MenuItem[] {
-    if (file.mode === 'flow') {
-      return [...paletteItems(event), ...stencilItems(event).map((item, index) => ({ ...item, separated: index === 0 }))];
+    if (file.mode === 'free' && file.library.size > 0) {
+      const parts = partItems(event);
+      return [...parts, { label: t('diagram.canvas.shapes'), icon: shapeIcon('rect'), separated: true, items: paletteItems(event) }];
     }
-    const parts = partItems(event);
-    return [...parts, { label: t('diagram.canvas.shapes'), icon: shapeIcon('rect'), separated: true, items: paletteItems(event) }];
+    const screen: MenuItem[] = file.mode === 'free'
+      ? [{ label: t('diagram.canvas.screenParts'), items: partItems(event, false) }]
+      : [];
+    return [...paletteItems(event), ...[...screen, ...stencilItems(event)].map((item, index) => ({ ...item, separated: index === 0 }))];
   }
 
   /**
@@ -2230,13 +2264,13 @@ export function createCanvas(options: CanvasOptions): Canvas {
    * pictures shipped with the tool are the answer only for a drawing with no
    * library to speak of, such as a network diagram.
    */
-  function partItems(event?: MouseEvent): MenuItem[] {
+  function partItems(event?: MouseEvent, pictures = true): MenuItem[] {
     // A screen drawn with no library still wants a text box and a button,
     // which are no pictures: the shipped library's parts are offered, and the
     // first one put on it names that library in the file. The pictures stay
     // after them, for a drawing that is not a screen.
     const drawing = file.library.size > 0 ? { file, source } : file.mode === 'free' ? shipped() : undefined;
-    if (!drawing) return stencilItems(event);
+    if (!drawing) return pictures ? stencilItems(event) : [];
     const items = libraryItems(name => addPart(name, event, true, drawing), undefined, drawing.file);
     // An input comes with its label. For the odd one that should not, the
     // same parts again, as they are.
@@ -2249,7 +2283,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     // The pictures stay on a drawing that names a library too: putting one
     // screen part on it wrote the `use` line, and that is no reason for the
     // network pictures to be gone from it.
-    items.push(...stencilItems(event).map((item, index) => ({ ...item, separated: index === 0 })));
+    if (pictures) items.push(...stencilItems(event).map((item, index) => ({ ...item, separated: index === 0 })));
     return items;
   }
 
@@ -2633,6 +2667,62 @@ export function createCanvas(options: CanvasOptions): Canvas {
   }
 
   /**
+   * How full a gauge is, the side it fills from and the colour of the filled
+   * part: `level`, `level-from` and `level-fill` in its style, written as a
+   * hand would write them. Offered on a gauge only.
+   */
+  function gaugeItems(id: string): MenuItem[] {
+    const node = file.nodes.find(one => one.id === id);
+    if (node?.shape !== 'gauge') return [];
+    const own = file.style.get(id);
+    const set = (property: string, value: string | undefined): void => {
+      if (own?.get(property) === value) return;
+      options.apply(() => setNodeStyle(file, source, id, { [property]: value }), [id]);
+    };
+    const level = levelOf(own);
+    const side = levelSideOf(own);
+    const fill = own?.get('level-fill');
+    const FILLS: readonly (readonly [string, string])[] = [
+      ['#9cc3ea', 'blue'], ['#a5d6a7', 'green'], ['#ffe082', 'yellow'], ['#ef9a9a', 'red'], ['#d3d7dd', 'grey'],
+    ];
+    const swatch = (colour: string): string =>
+      `<svg viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="2.5" width="11" height="11" fill="${colour}" stroke="#888"/></svg>`;
+    return [{
+      label: t('diagram.canvas.gauge'),
+      items: [
+        {
+          label: level === undefined ? t('diagram.canvas.gaugeLevel') : t('diagram.canvas.gaugeLevelNow', { level: Math.round(level * 100) }),
+          items: Array.from({ length: 11 }, (_, index): MenuItem => ({
+            label: `${index * 10}%`,
+            disabled: level !== undefined && Math.round(level * 100) === index * 10,
+            run: () => set('level', `${index * 10}%`),
+          })),
+        },
+        {
+          label: t('diagram.canvas.gaugeFrom'),
+          items: LEVEL_SIDES.map((one): MenuItem => ({
+            label: t(`diagram.canvas.gaugeFrom.${one}`),
+            disabled: one === side,
+            // Left is what an unwritten side means: chosen, the line goes.
+            run: () => set('level-from', one === 'left' ? undefined : one),
+          })),
+        },
+        {
+          label: t('diagram.canvas.gaugeFill'),
+          items: [
+            ...FILLS.map(([colour, name]): MenuItem => ({
+              label: t(`diagram.canvas.colour.${name}` as never), icon: swatch(colour),
+              disabled: fill === colour,
+              run: () => set('level-fill', colour),
+            })),
+            { label: t('diagram.canvas.defaultColour'), separated: true, disabled: fill === undefined, run: () => set('level-fill', undefined) },
+          ],
+        },
+      ],
+    }];
+  }
+
+  /**
    * The picture a shape shows: chosen from a file, or taken away. Written as
    * the shape's `icon`, the path as the drawing writes it.
    */
@@ -2888,18 +2978,16 @@ export function createCanvas(options: CanvasOptions): Canvas {
     }
     items.push(
       { ...colourItems(id), separated: true },
+      ...gaugeItems(id),
       ...alignItems(id),
       ...iconItems(id),
       ...pictureItems(id),
     );
     // Another shape for it, one step in: the same list as adding a shape,
     // which at the top level read as adding one beside it.
-    const shapes: MenuItem[] = [];
-    for (const shape of PALETTE) {
-      shapes.push({
+    const shapes: MenuItem[] = paletteMenu((shape): MenuItem => ({
         label: t(`diagram.shape.${shape}`),
         icon: shapeIcon(shape),
-        separated: shape === 'parallelogram',
         // Becoming a line means losing the words: the notation has nowhere to
         // keep them. So it is offered for a shape that has none, and a shape
         // with words is left to be emptied first — rather than quietly emptied.
@@ -2907,8 +2995,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
           || (node?.items.length ?? 0) > 0
           || (shape === 'line' && (node?.text ?? '') !== ''),
         run: () => options.apply(() => setNodeShape(file, id, shape), [id]),
-      });
-    }
+    }));
     if (node?.shape !== 'group') {
       items.push({ label: t('diagram.canvas.changeShape'), icon: shapeIcon(node?.shape ?? 'rect'), separated: true, items: shapes });
     }
@@ -3010,7 +3097,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
         label: t('diagram.canvas.addInCell'),
         icon: shapeIcon('rect'),
         separated: true,
-        items: PALETTE.map((shape): MenuItem => ({
+        items: paletteMenu((shape): MenuItem => ({
           label: t(`diagram.shape.${shape}`), icon: shapeIcon(shape),
           run: () => options.apply(
             () => addNode(file, source, { shape, text: t('diagram.new.shape'), cell: at }),
@@ -3472,11 +3559,18 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const toolbar = createToolbar(owner, mark => applyMark(mark), locale);
     toolbar.element.classList.add('dp-canvas-format');
     stage.append(toolbar.element);
+    // Above the box, or below it when there is no room above in the part of
+    // the drawing that is in sight: never over the words being written. The
+    // box as it is laid out, which may be wider or taller than the shape.
     const bar = toolbar.element.getBoundingClientRect();
-    // Above the shape, or below it when the shape is against the top edge.
-    const above = top - bar.height - 4;
-    toolbar.element.style.left = `${Math.max(0, left)}px`;
-    toolbar.element.style.top = `${above >= 0 ? above : top + box.height * factor + 4}px`;
+    const typed = input.getBoundingClientRect();
+    const frame = scroller.getBoundingClientRect();
+    const sight = { top: Math.max(frame.top, 0), left: frame.left, right: Math.min(frame.right, owner.defaultView?.innerWidth ?? frame.right) };
+    const above = typed.top - bar.height - 4;
+    const barTop = above >= sight.top ? above : typed.bottom + 4;
+    const barLeft = Math.max(sight.left, Math.min(typed.left, sight.right - bar.width));
+    toolbar.element.style.left = `${barLeft - stageAt.left}px`;
+    toolbar.element.style.top = `${barTop - stageAt.top}px`;
 
     input.focus();
     input.select();

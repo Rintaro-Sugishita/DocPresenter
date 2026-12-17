@@ -187,6 +187,30 @@ const render = (text: string): string => {
   });
 };
 
+/** The sheet and the scroll this document was left at, kept in the page's saved state. */
+function placeLeft(): { sheet: number; scroll: number } | undefined {
+  const place = (vscode.getState() as { place?: { document?: string; sheet?: number; scroll?: number } } | undefined)?.place;
+  if (!place || place.document !== documentPath) return undefined;
+  return { sheet: Math.max(0, Math.floor(place.sheet ?? 0)), scroll: Math.max(0, place.scroll ?? 0) };
+}
+
+/**
+ * Where the reader is, written into the saved state as it changes: a page
+ * made again has no other way to know, since it is thrown away whole.
+ * Looked at every half second rather than on each scroll, which is cheap
+ * and needs no hook into the view for its sheets.
+ */
+let placeKept = '';
+setInterval(() => {
+  if (!view) return;
+  const pane = document.querySelector<HTMLElement>('.dp-editor-pane');
+  const place = { document: documentPath, sheet: view.active, scroll: Math.round(pane?.scrollTop ?? 0) };
+  const written = JSON.stringify(place);
+  if (written === placeKept) return;
+  placeKept = written;
+  keepState({ place });
+}, 500);
+
 /**
  * Builds the screen, keeping the sheet the author was on.
  *
@@ -196,12 +220,15 @@ const render = (text: string): string => {
  * is the single thing this tool must not do.
  */
 function mount(keep = true): void {
-  const at = view?.active ?? 0;
+  // The page made again (reloaded from disk, or VS Code bringing the editor
+  // back): the sheet and the scroll it was left at are in its saved state.
+  const left = !keep && view === undefined ? placeLeft() : undefined;
+  const at = left?.sheet ?? view?.active ?? 0;
   // Where the reader was: a file arriving from outside (a table just made,
   // a drawing saved elsewhere) redraws the page, and must not send the reader
   // back to the top of it.
   const pane = document.querySelector<HTMLElement>('.dp-editor-pane');
-  const scroll = keep ? pane?.scrollTop ?? 0 : 0;
+  const scroll = left?.scroll ?? (keep ? pane?.scrollTop ?? 0 : 0);
   view?.destroy();
   const root = document.getElementById('editor');
   if (!root) return;

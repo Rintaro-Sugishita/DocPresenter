@@ -189,7 +189,7 @@ function shapeXml(
 
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${escapeXml(shape.id)}"/>`
     + `<p:cNvSpPr/><p:nvPr/></p:nvSpPr>`
-    + `<p:spPr>${xfrm(frame)}<a:prstGeom prst="${shape.preset}">${guides(shape.adjust)}</a:prstGeom>`
+    + `<p:spPr>${xfrm(frame, shape.flipV)}<a:prstGeom prst="${shape.preset}">${guides(shape.adjust)}</a:prstGeom>`
     + `${fill}${line}</p:spPr>`
     + `<p:txBody><a:bodyPr anchor="ctr" wrap="square"><a:normAutofit/></a:bodyPr>`
     + `<a:lstStyle/>${body}</p:txBody></p:sp>`;
@@ -476,8 +476,8 @@ function border(): string {
     .map(name => `<a:${name} w="6350">${line}</a:${name}>`).join('');
 }
 
-export function xfrm(frame: Frame): string {
-  return `<a:xfrm><a:off x="${Math.round(frame.x)}" y="${Math.round(frame.y)}"/>`
+export function xfrm(frame: Frame, flipV = false): string {
+  return `<a:xfrm${flipV ? ' flipV="1"' : ''}><a:off x="${Math.round(frame.x)}" y="${Math.round(frame.y)}"/>`
     + `<a:ext cx="${Math.round(frame.width)}" cy="${Math.round(frame.height)}"/></a:xfrm>`;
 }
 

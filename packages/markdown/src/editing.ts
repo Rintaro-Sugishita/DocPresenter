@@ -190,11 +190,15 @@ const COMMENT_CLOSE = '-->';
 
 /**
  * Comments out the lines the selection touches with `<!-- … -->`, or takes
- * the comment off when they are already one: the same key does both. The
- * comment is on whole lines, so what is left out of the output is always a
- * whole paragraph or line, never half a mark.
+ * the comment off when they are already one: the same key does both. With
+ * nothing selected, or a selection over several lines or a whole line, the
+ * comment is on whole lines. A selection of part of one line is commented on
+ * its own, inside the line, as code editors do; the same key on (or inside) a
+ * comment within a line takes that one off.
  */
 export function toggleComment(text: string, start: number, end: number): TextChange {
+  const inline = commentInLine(text, start, end);
+  if (inline) return inline;
   const last = end > start && text[end - 1] === '\n' ? end - 1 : end;
   const from = lineAt(text, start).start;
   const to = lineAt(text, last).end;
@@ -212,6 +216,34 @@ export function toggleComment(text: string, start: number, end: number): TextCha
   const written = `${indent}${COMMENT_OPEN} ${body.slice(indent.length)} ${COMMENT_CLOSE}`;
   const moved = COMMENT_OPEN.length + 1;
   return { start: from, end: to, text: written, select: { start: start + moved, end: end + moved } };
+}
+
+/** The comment for a selection of part of one line; undefined when the whole lines are to be commented. */
+function commentInLine(text: string, start: number, end: number): TextChange | undefined {
+  if (start === end) return undefined;
+  const selected = text.slice(start, end);
+  if (selected.includes('\n')) return undefined;
+  const line = lineAt(text, start);
+  const whole = text.slice(line.start, line.end);
+  // A selection inside a comment of the line, or that is one: that comment comes off.
+  const found = /<!--[ \t]?([\s\S]*?)[ \t]?-->/g;
+  for (let match = found.exec(whole); match; match = found.exec(whole)) {
+    const from = line.start + match.index;
+    const to = from + match[0].length;
+    if (start < from || end > to) continue;
+    // The whole line being this one comment is the whole-line case.
+    if (whole.trim() === match[0]) return undefined;
+    const inner = match[1]!;
+    const innerAt = from + match[0].indexOf(inner, COMMENT_OPEN.length);
+    const shift = (at: number): number => Math.min(from + inner.length, Math.max(from, at - (innerAt - from)));
+    return { start: from, end: to, text: inner, select: { start: shift(start), end: shift(end) } };
+  }
+  if (selected.trim() === whole.trim()) return undefined;
+  const moved = COMMENT_OPEN.length + 1;
+  return {
+    start, end, text: `${COMMENT_OPEN} ${selected} ${COMMENT_CLOSE}`,
+    select: { start: start + moved, end: end + moved },
+  };
 }
 
 /** What is being typed at the cursor, when there is something to offer for it. */

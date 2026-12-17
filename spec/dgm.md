@@ -151,28 +151,54 @@ The brackets around the label decide the shape, as in Mermaid:
 | `id {text}` | diamond | a decision |
 | `id {{text}}` | hexagon | preparation |
 | `id [/text/]` | parallelogram | input / output |
-| `id [/text\]` | trapezoid, wide at the bottom | **start of a loop** |
-| `id [\text/]` | trapezoid, wide at the top | **end of a loop** |
+| `id [/text\]` | trapezoid, wide at the bottom | |
+| `id [\text/]` | trapezoid, wide at the top | a manual operation |
 | `id >text]` | note | an aside, not part of the flow |
 | `id "text"` | text only, no outline | a caption sitting on something else |
 | `id [[text]]` | rectangle with a bar inside each end | a subroutine: a step defined elsewhere |
 | `id@{ shape: doc, label: "text" }` | sheet with a waved bottom | a document |
 | `id@{ shape: gauge, label: "text" }` | rectangle filled part of the way | a gauge: how full, how far (§7.9) |
 
+The rest of the flowchart set of JIS X 0121 (ISO 5807) has no bracket pair
+and is written by name, as the document is:
+
+| Name | Shape | Notes | Mermaid's name |
+|---|---|---|---|
+| `loop-start` | box with its top corners cut off | **start of a loop** | `notch-pent` |
+| `loop-end` | box with its bottom corners cut off | **end of a loop** | — (`notch-pent`) |
+| `docs` | three sheets stacked | several documents | `docs` |
+| `manual-input` | box whose top edge rises to the right | input by hand | `sl-rect` |
+| `display` | pointed at the left, rounded at the right | output on a screen | `curv-trap` |
+| `off-page` | box coming to a point at the bottom | continued on another page | — |
+| `comment` | bracket open to the right, no outline | an annotation | `brace` |
+| `parallel` | two level lines, no outline | steps that start or end together | — |
+| `delay` | square at the left, half round at the right | a wait | `delay` |
+| `collate` | two triangles point to point | | `hourglass` |
+| `extract` | triangle pointing up | | `tri` |
+| `merge` | triangle pointing down | | `flip-tri` |
+| `sort` | diamond cut across the middle | | — |
+
 A reader MUST try the pairs in the order given, with `[[…]]` first: `[[…]]`
 before `[/…\]` before `[/…/]` before `[…]`, and `{{…}}` before `{…}`.
-Otherwise a loop start reads as a parallelogram and a hexagon as a diamond.
+Otherwise a trapezoid reads as a parallelogram and a hexagon as a diamond.
 
 **A shape by name.** Mermaid 11 names the shapes it has no bracket pair for:
 `id@{ shape: doc, label: "text" }`, the space before `@` optional. dgm reads
-this form for the document, which has no pair, and for Mermaid's names of the
-shapes above (`subproc`, `cyl`, `diam`, `hex`, `lean-r`, `trap-b`, `trap-t`,
-`rounded`, `stadium`, `circle`, `text`, …), so a flowchart copied from Mermaid
-reads as written. The label is optional and `\"` is a quote inside it. A name
-dgm does not know is an error. A formatter writes a shape that has a bracket
-pair with its pair, and the document and the gauge by name
-(`@{ shape: doc, label: "…" }`, `@{ shape: gauge, label: "…" }`). Mermaid has
-no gauge; a Mermaid export draws it as a rectangle.
+this form for the shapes that have no pair (the tables above), and for
+Mermaid's names of all of them (`subproc`, `cyl`, `diam`, `hex`, `lean-r`,
+`trap-b`, `trap-t`, `rounded`, `stadium`, `circle`, `text`, `notch-pent`,
+`sl-rect`, `curv-trap`, `brace`, `hourglass`, `tri`, `flip-tri`, …), so a
+flowchart copied from Mermaid reads as written. The label is optional and `\"`
+is a quote inside it. A name dgm does not know is an error. A formatter writes
+a shape that has a bracket pair with its pair, and the rest by the name in
+the first column (`@{ shape: doc, label: "…" }`). A Mermaid export writes
+Mermaid's name; where Mermaid has none it draws the nearest shape it has —
+a rectangle for the gauge, the off-page connector and parallel mode, a
+diamond for sort, and `notch-pent` for both ends of a loop.
+
+Earlier versions of this table read `[/…\]` and `[\…/]` as the start and the
+end of a loop. They read as trapezoids now, so a drawing keeps its look;
+to draw JIS's loop limit, write `loop-start` and `loop-end`.
 
 A label **MAY be empty** (`id []`). The label takes the inline notation in
 [`inline-text.md`](inline-text.md) — `**bold**`, `` `code` ``,

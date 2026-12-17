@@ -296,6 +296,16 @@ describe('レビューの指摘', () => {
     const told = reviewsSent(view.sent);
     expect(told?.kind === 'reviews' && told.notes[0]).toMatchObject({ status: 'resolved', reply: '直しました' });
   });
+
+  it('指摘の文を直して保存すると body の行が書き換わり、画面に渡り直す', async () => {
+    const view = await open({ 'docs/design.md': DOC, 'docs/auth/login.dgm': DGM, 'reviews/r1.review.yml': REVIEW });
+    await view.say({ kind: 'ready' });
+    const before = view.sent.length;
+    await view.say({ kind: 'review-update', round: 'reviews/r1.review.yml', id: 1, body: '書き直した指摘\n2 行目' });
+    expect(held.get('reviews/r1.review.yml')).toContain('body: "書き直した指摘\\n2 行目"');
+    const told = reviewsSent(view.sent.slice(before));
+    expect(told?.kind === 'reviews' && told.notes[0]).toMatchObject({ body: '書き直した指摘\n2 行目' });
+  });
 });
 
 describe('ビルドのコマンド', () => {

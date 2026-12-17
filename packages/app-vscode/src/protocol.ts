@@ -178,6 +178,8 @@ export type FromView =
     readonly kind: 'review-update';
     readonly round: string;
     readonly id: number;
+    /** The comment's words, corrected. */
+    readonly body?: string;
     readonly status?: string;
     readonly reply?: string;
     /** Every tag it carries now; empty takes them all off. */
