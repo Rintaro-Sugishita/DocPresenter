@@ -515,7 +515,7 @@ const GROUP_BLOCK = /^group\s+([A-Za-z0-9_぀-鿿]+)\s*(?:"([^"]*)")?\s*\{$/;
  * like written down: `-` for a row, `+` for a branch drawn closed, and a `*`
  * at the end for the one that is chosen. Indentation is the depth.
  */
-const PART_ITEMS = /^([A-Za-z0-9_-]+):\s*\{\s*(.*)$/;
+const PART_ITEMS = /^([A-Za-z0-9_-]+):\s*(?:"([^"]*)"\s*)?\{\s*(.*)$/;
 const ITEM = /^([-+])\s+(.*)$/;
 
 function parseBody(
@@ -618,7 +618,7 @@ function parseBody(
       if (listed) {
         const rows: SourceLine[] = [];
         let last = source;
-        const tail = listed[2]!;
+        const tail = listed[3]!;
         if (tail.includes('}')) {
           if (tail.slice(0, tail.indexOf('}')).trim() !== '') {
             throw new DiagramParseError(dgm('diagram.parse.itemsPerLine', { text }), line);
@@ -636,7 +636,7 @@ function parseBody(
         span = { start: source.span.start, end: last.span.end };
         partOf.set(node[1]!, listed[1]!);
         nodes.push({
-          id: node[1]!, text: '', shape: 'rect', className: node[3],
+          id: node[1]!, text: listed[2] ?? '', shape: 'rect', className: node[3],
           children: [], items: readItems(rows), span,
         });
         continue;

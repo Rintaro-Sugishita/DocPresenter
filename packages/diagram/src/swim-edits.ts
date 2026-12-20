@@ -277,12 +277,23 @@ export function insertSteps(
   return splice(source, changes, dgm(count === 1 ? 'diagram.did.insertRow' : 'diagram.did.insertRows', { count }));
 }
 
-/** Whether rows `from` to `from + count - 1` hold nothing in the lanes given (every lane, by default). */
+/**
+ * Whether rows `from` to `from + count - 1` hold nothing in the lanes given
+ * (every lane, by default). A group with no shapes left in it holds nothing:
+ * nothing of it is seen but its frame, and taking the step out takes it too.
+ */
 export function stepsEmpty(file: DiagramFile, from: number, count: number, columns?: readonly number[]): boolean {
   const grid = file.grid;
   if (!grid) return false;
   return lanesOf(grid, columns).every(lane =>
-    lane.slots.every(slot => slot.step <= from || slot.step > from + count || slot.entry === undefined));
+    lane.slots.every(slot => slot.step <= from || slot.step > from + count || slot.entry === undefined
+      || hollowGroup(file, slot.entry)));
+}
+
+/** A group at a step with no shapes in it: what taking all of them out of it used to leave. */
+function hollowGroup(file: DiagramFile, id: string): boolean {
+  const node = file.nodes.find(one => one.id === id);
+  return node?.shape === 'group' && node.children.length === 0;
 }
 
 /**
@@ -381,8 +392,9 @@ export function addLane(file: DiagramFile, source: string, label: string): { edi
 /**
  * What taking these shapes away does to the lanes, and which of them that
  * already takes care of: an entry taken away leaves a blank line, so the
- * steps after it stay where they are. A group at a step goes only when what
- * it holds goes too, or it holds one shape, which then takes its place. A
+ * steps after it stay where they are. A group at a step goes when what it
+ * holds goes (with or without it named), or, named, when it holds one shape,
+ * which then takes its place. A
  * lane goes whole — refused while it holds a shape that is staying.
  */
 export function laneRemoval(
@@ -407,8 +419,12 @@ export function laneRemoval(
       continue;
     }
     for (const entry of lane.entries) {
-      if (!going.has(entry.id)) continue;
       const node = byId.get(entry.id);
+      // A group whose shapes all go goes with them: left behind, it would be
+      // an empty frame holding the step.
+      const emptied = node?.shape === 'group' && node.children.length > 0
+        && node.children.every(member => going.has(member));
+      if (!going.has(entry.id) && !emptied) continue;
       handled.add(entry.id);
       if (node?.shape === 'group') {
         const staying = node.children.filter(member => !going.has(member));

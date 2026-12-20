@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { parseDiagram } from '@docpresenter/diagram';
-import { layOutDiagram, renderDiagram, renderOverlay, roundedPath, withParts } from '../src/index.js';
+import { applyEdit } from '@docpresenter/base';
+import { layOutDiagram, renderDiagram, renderOverlay, roundedPath, setNodeText, withParts } from '../src/index.js';
 
 const draw = (path: string): string => renderDiagram(parseDiagram(readFileSync(path, 'utf8')));
 
@@ -218,6 +219,40 @@ describe('行から描かれる部品', () => {
       .map(found => Number(found[1]));
     expect(ys).toHaveLength(2);
     expect(ys[1]! - ys[0]!).toBe(22);
+  });
+
+  it('ラジオボタンのグループは、枠に見出しを入れ、選択肢を 1 行ずつ描く', () => {
+    const svg = draw3('  one radios:"性別" {\n    - 男性 *\n    - 女性\n    - 回答しない\n  }', '200x110');
+    expect(svg).toContain('dp-listing-caption');
+    expect((svg.match(/性別/g) ?? []).length).toBe(1);
+    for (const words of ['男性', '女性', '回答しない']) expect(svg).toContain(words);
+    // 選択中の 1 つだけに点が入る
+    expect((svg.match(/r="3.5"/g) ?? []).length).toBe(1);
+  });
+
+  it('ラジオボタンのグループの見出しを変えても、選択肢の行はそのまま', () => {
+    const source = 'use "default"\n\nfree {\n  one radios:"性別" {\n    - 男性 *\n    - 女性\n  }\n}\n';
+    const file = withParts(parseDiagram(source), () => undefined);
+    const next = applyEdit(source, setNodeText(file, 'one', '性別（任意）', source));
+    expect(next).toContain('one radios:"性別（任意）" {\n    - 男性 *\n    - 女性\n  }');
+    expect(parseDiagram(next).nodes.find(node => node.id === 'one')?.text).toBe('性別（任意）');
+  });
+
+  it('orientation: horizontal のラジオボタンは横に並び、収まらない分は次の行へ回る', () => {
+    const across = (size: string): { x: number; y: number }[] => {
+      const svg = renderDiagram(withParts(parseDiagram(
+        'use "default"\n\nfree {\n  one radios:"性別" {\n    - 男性 *\n    - 女性\n    - 回答しない\n  }\n}\n\n'
+        + `layout {\n  one @ (0, 0) ${size}\n}\n\nstyle {\n  one { orientation: horizontal }\n}\n`),
+      () => undefined));
+      return [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="7"/g)].map(found => ({ x: Number(found[1]), y: Number(found[2]) }));
+    };
+    const wide = across('360x56');
+    expect(wide).toHaveLength(3);
+    expect(new Set(wide.map(one => one.y)).size).toBe(1);
+    expect(wide[1]!.x).toBeGreaterThan(wide[0]!.x);
+    const narrow = across('170x80');
+    expect(narrow).toHaveLength(3);
+    expect(narrow[2]!.y).toBeGreaterThan(narrow[0]!.y);
   });
 
   it('行が無ければ、同梱の絵がそのまま出る', () => {

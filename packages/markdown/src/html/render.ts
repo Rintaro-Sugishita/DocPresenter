@@ -319,6 +319,25 @@ function image(src: string, attributes: ReadonlyMap<string, string>): string {
  * only the person who put it there knows. A percentage is of the text column,
  * so it survives a change of paper or margins; a length is taken as written.
  */
+/**
+ * A drawing drawn larger or smaller than its own size (`{zoom="150%"}`), as the
+ * author fixed it from the zoom on screen. Only the size the drawing asks for
+ * changes: the page still holds it to its width, so it never runs off the paper.
+ * A value that is not a percentage leaves the drawing as it is.
+ */
+function zoomed(svg: string, zoom: string | undefined): string {
+  const found = zoom === undefined ? undefined : /^(\d+(?:\.\d+)?)%$/.exec(zoom.trim());
+  const scale = found ? Number(found[1]) / 100 : 1;
+  if (!(scale > 0) || scale === 1) return svg;
+  return svg.replace(
+    /^(<svg class="dp-diagram"[^>]*?) width="([\d.]+)" height="([\d.]+)"/,
+    (_, head: string, width: string, height: string) =>
+      `${head} width="${round(Number(width) * scale)}" height="${round(Number(height) * scale)}"`,
+  );
+}
+
+const round = (value: number): number => Math.round(value * 100) / 100;
+
 function sized(attributes: ReadonlyMap<string, string>): string {
   const width = attributes.get('width');
   if (width === undefined || !/^[\d.]+(%|px|pt|mm|cm|em|rem|in)$/.test(width.trim())) return '';
@@ -406,7 +425,9 @@ function renderKnown(
     }
     const gone = options.marks?.showRemoved === 'strike' && marks?.removed
       ? goneList(options, 'markdown.diff.goneParts', [...marks.removed.nodes, ...marks.removed.edges]) : '';
-    if (diagram.mode !== 'overlay') return renderDiagram(diagram, picture, marks, options.locale) + gone;
+    if (diagram.mode !== 'overlay') {
+      return zoomed(renderDiagram(diagram, picture, marks, options.locale), attributes.get('zoom')) + gone;
+    }
     // The image is written relative to the diagram, not to the document.
     const image = diagram.image === undefined ? undefined : url(joinPath(path, diagram.image));
     return renderOverlay(diagram, image, options.locale);

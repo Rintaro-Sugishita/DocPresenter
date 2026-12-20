@@ -69,7 +69,8 @@ await page.waitForTimeout(200);
 const box = page.locator('.dp-block-source');
 check('段落が開く', await box.count() === 1);
 const place = async at => {
-  await box.evaluate((node, at) => { node.setSelectionRange(at, at); node.dispatchEvent(new Event('select')); }, at);
+  // The bar shows for a selection: two characters from the place.
+  await box.evaluate((node, at) => { node.setSelectionRange(at, at + 2); node.dispatchEvent(new Event('select')); }, at);
   await page.waitForTimeout(100);
   return page.evaluate(() => {
     const bar = document.querySelector('.dp-editing > .dp-format-bar').getBoundingClientRect();
@@ -102,6 +103,34 @@ check('" でも囲う', (await box.evaluate(node => node.value)).includes('"3" �
 await select(at, at);
 await page.keyboard.press('(');
 check('　選択が無ければ、ふつうに打たれる', (await box.evaluate(node => node.value)).includes('("3" 行目'));
+// 全角の括弧は入力メソッドから来る。変換中の文字が選択を置き換えてから確定する。
+const cdp = await page.context().newCDPSession(page);
+const ime = async (typed, keyCode = 229) => {
+  // A key the input method takes: keydown says "Process" (229), then the composition.
+  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', code: 'BracketRight', windowsVirtualKeyCode: keyCode });
+  await cdp.send('Input.imeSetComposition', { text: typed, selectionStart: typed.length, selectionEnd: typed.length });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Process', code: 'BracketRight', windowsVirtualKeyCode: keyCode });
+  await page.waitForTimeout(50);
+  // Enter confirms it.
+  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', code: 'Enter', windowsVirtualKeyCode: 229 });
+  await cdp.send('Input.insertText', { text: typed });
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await page.waitForTimeout(100);
+};
+at = (await box.evaluate(node => node.value)).indexOf('4 行目') + 2;
+await select(at, at + 2);
+await ime('「');
+check('選んだ語の上で 「 を入力メソッドで打つと 「…」 で囲う', (await box.evaluate(node => node.value)).includes('4 「行目」の'),
+  JSON.stringify((await box.evaluate(node => node.value)).slice(at - 6, at + 12)));
+check('　選択は語の上に残る', await box.evaluate(node => node.value.slice(node.selectionStart, node.selectionEnd)) === '行目');
+await ime('（');
+check('　続けて （ でさらに囲う', (await box.evaluate(node => node.value)).includes('4 「（行目）」の'));
+// 行の頭の語でも（Chrome は選択の前の改行まで置き換えることがある）。
+at = (await box.evaluate(node => node.value)).indexOf('9 行目');
+await select(at, at + 1);
+await ime('「');
+check('　行の頭の語も 「…」 で囲い、前の行はそのまま', (await box.evaluate(node => node.value)).includes('8 行目の文章。\n「9」 行目'),
+  JSON.stringify((await box.evaluate(node => node.value)).slice(at - 8, at + 8)));
 
 // --- Ctrl+/ でコメント化と解除 ----------------------------------------------------
 at = (await box.evaluate(node => node.value)).indexOf('5 行目');

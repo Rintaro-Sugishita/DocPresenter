@@ -1,12 +1,15 @@
 # Publishes the web viewer (packages/app-web) to this repository's GitHub Pages,
-# as two builds in one site. See design/web-viewer.md. Pages must be set to
-# deploy from GitHub Actions.
+# as two builds in one site, when a release tag is pushed. See design/web-viewer.md.
+# Pages must be set to deploy from GitHub Actions.
 #
-#   /view.html?src=...          the release: the newest tag web-v<version>
-#   /preview/view.html?src=...  the preview: main as it is now, marked so
+#   /view.html?src=...          the release: the newest tag of an even minor
+#   /preview/view.html?src=...  the preview: the newest tag, pre-releases included
+#                               (an odd minor, as the extensions number them), marked so
 #
-# A release is made by pushing a tag:  git tag web-v0.1.0 && git push origin web-v0.1.0
-# Until the first one, the site's root carries the preview build too.
+# The tags are those tools/tag-release.mjs puts on the extensions (ext-v<version>),
+# so the web viewer goes out with them; web-v<version> puts out the web viewer
+# alone. Merging into main publishes nothing. Until there is a release, the
+# site's root carries the preview build too.
 #
 # Sign-in (viewer.config.json) redirects back to the page's own address, so an
 # OAuth app registered for the root needs /preview/view.html as a second
@@ -15,15 +18,7 @@ name: Web viewer
 
 on:
   push:
-    branches: [main]
-    paths:
-      - 'packages/**'
-      - 'themes/**'
-      - 'tools/build-web-viewer.mjs'
-      - 'tools/web-shell/**'
-      - 'package-lock.json'
-      - '.github/workflows/pages.yml'
-    tags: ['web-v*']
+    tags: ['ext-v*', 'web-v*']
   workflow_dispatch:
 
 permissions:
@@ -39,28 +34,44 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # main, whatever started the run (a release tag included): the preview is main.
-      # Full history, so the release tag can be found and checked out beside it.
-      - uses: actions/checkout@v4
+      # Full history, so every tag can be found and checked out.
+      - uses: actions/checkout@v7
         with:
-          ref: main
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npx tsc --build
-      - run: npx vitest run packages/app-web
-      - name: Build the preview (main)
-        run: node tools/build-web-viewer.mjs --channel preview
-      - name: Find the release
-        id: release
-        run: echo "tag=$(git tag --list 'web-v*' --sort=-v:refname | head -n 1)" >> "$GITHUB_OUTPUT"
-      - name: Build the release (${{ steps.release.outputs.tag || 'none yet' }})
-        if: steps.release.outputs.tag != ''
+      - name: Find the tags
+        id: tags
         run: |
-          git worktree add ../release "${{ steps.release.outputs.tag }}"
+          node - >> "$GITHUB_OUTPUT" <<'EOF'
+          const { execFileSync } = require('node:child_process');
+          const tags = execFileSync('git', ['tag', '--list', 'ext-v*', 'web-v*'], { encoding: 'utf8' })
+            .split('\n').map((t) => t.trim()).filter((t) => /^(ext|web)-v\d+\.\d+\.\d+$/.test(t))
+            .map((tag) => ({ tag, v: tag.replace(/^\w+-v/, '').split('.').map(Number) }))
+            .sort((a, b) => b.v[0] - a.v[0] || b.v[1] - a.v[1] || b.v[2] - a.v[2] || (a.tag < b.tag ? -1 : 1));
+          const release = tags.find((t) => t.v[1] % 2 === 0);
+          console.log(`preview=${tags[0]?.tag ?? ''}`);
+          console.log(`release=${release?.tag ?? ''}`);
+          EOF
+      - name: No tag yet
+        if: steps.tags.outputs.preview == ''
+        run: |
+          echo "No ext-v* or web-v* tag: nothing to publish." >&2
+          exit 1
+      - name: Build the preview (${{ steps.tags.outputs.preview }})
+        run: |
+          git worktree add ../preview "${{ steps.tags.outputs.preview }}"
+          cd ../preview
+          npm ci
+          npx tsc --build
+          npx vitest run packages/app-web
+          node tools/build-web-viewer.mjs --channel preview
+      - name: Build the release (${{ steps.tags.outputs.release || 'none yet' }})
+        if: steps.tags.outputs.release != ''
+        run: |
+          git worktree add ../release "${{ steps.tags.outputs.release }}"
           cd ../release
           npm ci
           npx tsc --build
@@ -68,18 +79,21 @@ jobs:
       - name: Put the two together
         run: |
           mkdir -p site
-          if [ -n "${{ steps.release.outputs.tag }}" ]; then
+          if [ -n "${{ steps.tags.outputs.release }}" ]; then
             cp -r ../release/out/web/. site/
           else
-            cp -r out/web/. site/
+            cp -r ../preview/out/web/. site/
           fi
           rm -rf site/preview
-          cp -r out/web site/preview
-          echo "release: ${{ steps.release.outputs.tag || '(none yet: root is main)' }}" > site/preview/BUILD.txt
-          git rev-parse HEAD >> site/preview/BUILD.txt
-      - uses: actions/upload-pages-artifact@v3
+          cp -r ../preview/out/web site/preview
+          echo "release: ${{ steps.tags.outputs.release || '(none yet: root is the preview)' }}" > site/preview/BUILD.txt
+          echo "preview: ${{ steps.tags.outputs.preview }}" >> site/preview/BUILD.txt
+          git -C ../preview rev-parse HEAD >> site/preview/BUILD.txt
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          # The viewer writes .nojekyll; from v4 on, files starting with a dot are left out unless asked for.
+          include-hidden-files: true
 
   deploy:
     needs: build
@@ -89,4 +103,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}view.html
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

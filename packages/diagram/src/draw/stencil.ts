@@ -208,7 +208,7 @@ const CONTROLS: readonly Drawn[] = [
     group: 'ui',
     holds: 'none',
     body: `<rect x="4" y="4" width="16" height="16" rx="2" fill="${UI_MARK}" stroke="${UI_MARK}"/>`
-      + `<path d="M7.5 12.5 l3 3 l6 -6" fill="none" stroke="#ffffff" stroke-width="2"`
+      + `<path class="dp-art-keep" d="M7.5 12.5 l3 3 l6 -6" fill="none" stroke="#ffffff" stroke-width="2"`
       + ` stroke-linecap="round" stroke-linejoin="round"/>`,
   },
   {
@@ -286,6 +286,18 @@ const CONTROLS: readonly Drawn[] = [
       + `<rect x="3" y="26" width="153" height="22" fill="#dce6f2"/>`
       + `<path d="M12 15 h70 M12 37 h86 M12 59 h60 M12 81 h78" stroke="#c8ccd2"`
       + ` stroke-width="3" stroke-linecap="round"/>`,
+  },
+  {
+    name: 'ui/radios',
+    group: 'ui',
+    fit: { width: 160, height: 96 },
+    holds: 'none',
+    body: `<path d="M12 10 H3.7 Q0.7 10 0.7 13 V92 Q0.7 95.3 3.7 95.3 H156.3 Q159.3 95.3 159.3 92 V13 Q159.3 10 156.3 10 H60"`
+      + ` fill="none" stroke="#aeb4bd" stroke-width="1.3"/>`
+      + `<path d="M16 10 h40" stroke="#8b929c" stroke-width="3" stroke-linecap="round"/>`
+      + `<circle cx="18" cy="36" r="7" ${UI_FACE}/><circle cx="18" cy="36" r="3.5" fill="${UI_MARK}"/>`
+      + `<circle cx="18" cy="58" r="7" ${UI_FACE}/><circle cx="18" cy="80" r="7" ${UI_FACE}/>`
+      + `<path d="M34 36 h60 M34 58 h48 M34 80 h54" stroke="#c8ccd2" stroke-width="3" stroke-linecap="round"/>`,
   },
   {
     name: 'ui/menu',

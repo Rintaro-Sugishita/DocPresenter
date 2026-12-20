@@ -111,6 +111,7 @@ const PROPERTIES: readonly { name: string; detail: DiagramMessage }[] = [
   { name: 'enabled', detail: 'diagram.complete.enabled' },
   { name: 'visible', detail: 'diagram.complete.visible' },
   { name: 'opacity', detail: 'diagram.complete.opacity' },
+  { name: 'orientation', detail: 'diagram.complete.orientation' },
   { name: 'note', detail: 'diagram.complete.note' },
   { name: 'note-at', detail: 'diagram.complete.noteAt' },
   { name: 'level', detail: 'diagram.complete.level' },
@@ -127,6 +128,7 @@ const TOKENS: Readonly<Record<string, readonly string[]>> = {
   slope: ['down', 'up'],
   enabled: ['false'],
   visible: ['false'],
+  orientation: ['horizontal', 'vertical'],
   item: ['no'],
   'level-from': ['left', 'right', 'top', 'bottom'],
 };
@@ -472,7 +474,8 @@ function parts({ context, say }: At, from: number): Completion[] {
       label: `${part.name}:`, kind: 'part',
       // A part that holds rows takes a list, one row a line; any other takes
       // its words in quotes.
-      insert: rows ? `${part.name}: {\n\t- $0\n}` : `${part.name}:"$0"`,
+      insert: part.style.get('icon') === 'ui/radios' ? `${part.name}:"$1" {\n\t- $0\n}`
+        : rows ? `${part.name}: {\n\t- $0\n}` : `${part.name}:"$0"`,
       detail: rows ? say('diagram.complete.rows')
         : group === undefined ? say('diagram.complete.part') : say('diagram.complete.partGroup', { group }),
       from, sort: `2${part.name}`,

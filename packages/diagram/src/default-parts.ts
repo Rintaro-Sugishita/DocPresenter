@@ -85,6 +85,10 @@ parts {
   checked    [ ] { icon: ui/check-on, item: 入力 }                             16x16
   radio      [ ] { icon: ui/radio, item: 入力 }                                16x16
   selected   [ ] { icon: ui/radio-on, item: 入力 }                             16x16
+  # ラジオボタンは単独では使わない。見出しと選択肢をまとめて 1 つの部品にする。
+  # 書き方: sex radios:"性別" { - 男性 * - 女性 } のように、選択肢を 1 行ずつ。* が選択中。
+  # 横に並べるときは style に orientation: horizontal を書く（右クリックの「選択肢を横に並べる」でも切り替えられる）。
+  radios     [ ] { icon: ui/radios, item: 入力 }                              200x104
 
   # --- ボタン ---
   primary    ( ) { fill: #2f6fb5, line: #2f6fb5, color: #ffffff, item: 操作 } 320x38

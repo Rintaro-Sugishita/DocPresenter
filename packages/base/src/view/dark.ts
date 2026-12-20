@@ -30,45 +30,6 @@ const NAMED: Record<string, string> = {
   white: '#ffffff', black: '#000000', red: '#ff0000', gray: '#808080', grey: '#808080', silver: '#c0c0c0',
 };
 
-/** Hand-written rules for what turning colours round cannot fix. */
-export const DARK_EXTRA_STYLE = `
-html.${DARK_CLASS} { color-scheme: dark; }
-/* Mermaid draws in its own light palette, dark lines on nothing; on a dark page
-   the lines would vanish. It keeps a light ground of its own instead. */
-html.${DARK_CLASS} .dp-mermaid-diagram > svg:not(.${PRINT_CLASS} *) {
-  background: #f7f8fa; border-radius: 4px; padding: 8px; box-sizing: border-box;
-}
-/* A shape the author filled keeps the author's colour; its words then keep the
-   light theme's dark ink, unless the author chose an ink too. */
-html.${DARK_CLASS} .dp-diagram [style*="--dp-fill"]:not([style*="--dp-text"]):not(.${PRINT_CLASS} *) .dp-label {
-  fill: #1c1f24;
-}
-/* A drawing's notes: on a dark screen a pale yellow balloon is the brightest
-   thing there, so they go to a dim ochre that still reads as a note. */
-html.${DARK_CLASS} .dp-annotation:not(.${PRINT_CLASS} *) {
-  --dp-note-fill: #3a3424; --dp-note-line: #8a7740; --dp-note-ink: #ddd2ab;
-}
-html.${DARK_CLASS} .dp-canvas-note {
-  background: #3a3424 !important; border-color: #8a7740 !important; color: #ddd2ab !important;
-}
-html.${DARK_CLASS} .dp-figure-notes[aria-pressed="true"] { background: #3a3424; border-color: #8a7740; color: #ddd2ab; }
-/* The zoom bar is a see-through dark strip on either ground. Its see-through
-   background is kept as it is, so its words must keep their light ink too:
-   turned round with the rest, they went dark on dark and only showed on hover.
-   The copies made from the light sheet carry more selectors than these, so
-   these say !important. */
-html.${DARK_CLASS} .dp-zoom-bar button, html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value { color: #e6e8eb !important; background: transparent !important; }
-html.${DARK_CLASS} .dp-zoom-bar button:hover, html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value:hover { background: #454b54 !important; }
-html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value:focus { background: #1c1f24 !important; }
-html.${DARK_CLASS} .dp-zoom-bar button[aria-pressed="true"] { background: #e6e8eb !important; color: #1c1f24 !important; }
-/* A gauge's filled part, unless its author chose a colour: a dimmer blue, so
-   the words over it keep the light ink the rest of the dark screen has. */
-html.${DARK_CLASS} .dp-diagram:not(.${PRINT_CLASS} *) { --dp-gauge-fill: #2f5c88; }
-/* An icon the repository gives a dark picture for: that one on a dark screen. */
-html.${DARK_CLASS} .dp-part-image-dark:not(.${PRINT_CLASS} *) { display: inline !important; }
-html.${DARK_CLASS} .dp-part-image-light:not(.${PRINT_CLASS} *) { display: none; }
-`;
-
 // --- Colours --------------------------------------------------------------
 
 type Rgb = readonly [number, number, number];
@@ -317,6 +278,71 @@ function darkItems(css: string): string[] {
   }
   return out;
 }
+
+/**
+ * The colours a drawing's controls are drawn with as SVG attributes — a text
+ * box's white face, a list's grey bar, a table's shaded head. An attribute is
+ * not a stylesheet, so nothing above reaches it: each colour gets a rule of its
+ * own. A mark that must stay as it is (the white tick on a blue box) is
+ * `.dp-art-keep`. Blue and red marks are left out: they read on either ground.
+ * The drawing tests check that every colour drawn this way is in the list.
+ */
+export const DRAWN_PALETTE: readonly string[] = [
+  '#ffffff', '#fbfbfc', '#f6f7f9', '#f4f5f7', '#f2f3f5', '#f0f1f3', '#eef0f3', '#dce6f2',
+  '#d3d7dd', '#c8ccd2', '#aeb4bd', '#8b929c', '#5a6270', '#3a4048',
+];
+
+function drawnPaletteRules(): string {
+  return DRAWN_PALETTE.flatMap(colour => (['fill', 'stroke'] as const).map(paint =>
+    `html.${DARK_CLASS} .dp-diagram [${paint}="${colour}" i]:not(.dp-art-keep):not(.${PRINT_CLASS} *) { ${paint}: ${darkValue(colour)}; }`,
+  )).join('\n');
+}
+
+/** Hand-written rules for what turning colours round cannot fix. */
+export const DARK_EXTRA_STYLE = `
+html.${DARK_CLASS} { color-scheme: dark; }
+/* Mermaid draws in its own light palette, dark lines on nothing; on a dark page
+   the lines would vanish. It keeps a light ground of its own instead. */
+html.${DARK_CLASS} .dp-mermaid-diagram > svg:not(.${PRINT_CLASS} *) {
+  background: #f7f8fa; border-radius: 4px; padding: 8px; box-sizing: border-box;
+}
+/* A shape the author filled keeps the author's colour; its words then keep the
+   light theme's dark ink, unless the author chose an ink too. */
+html.${DARK_CLASS} .dp-diagram [style*="--dp-fill"]:not([style*="--dp-text"]):not([style*="--dp-fill-dark"]):not(.${PRINT_CLASS} *) .dp-label {
+  fill: #1c1f24;
+}
+/* The colours a shape took from its part — a control's face, outline and
+   words — have dark twins written beside them, put in place here. They outrank
+   the light ones on the shape itself, so they say !important. */
+html.${DARK_CLASS} .dp-diagram [style*="--dp-fill-dark"]:not(.${PRINT_CLASS} *) { --dp-fill: var(--dp-fill-dark) !important; }
+html.${DARK_CLASS} .dp-diagram [style*="--dp-line-dark"]:not(.${PRINT_CLASS} *) { --dp-line: var(--dp-line-dark) !important; }
+html.${DARK_CLASS} .dp-diagram [style*="--dp-text-dark"]:not(.${PRINT_CLASS} *) { --dp-text: var(--dp-text-dark) !important; }
+${drawnPaletteRules()}
+/* A drawing's notes: on a dark screen a pale yellow balloon is the brightest
+   thing there, so they go to a dim ochre that still reads as a note. */
+html.${DARK_CLASS} .dp-annotation:not(.${PRINT_CLASS} *) {
+  --dp-note-fill: #3a3424; --dp-note-line: #8a7740; --dp-note-ink: #ddd2ab;
+}
+html.${DARK_CLASS} .dp-canvas-note {
+  background: #3a3424 !important; border-color: #8a7740 !important; color: #ddd2ab !important;
+}
+html.${DARK_CLASS} .dp-figure-notes[aria-pressed="true"] { background: #3a3424; border-color: #8a7740; color: #ddd2ab; }
+/* The zoom bar is a see-through dark strip on either ground. Its see-through
+   background is kept as it is, so its words must keep their light ink too:
+   turned round with the rest, they went dark on dark and only showed on hover.
+   The copies made from the light sheet carry more selectors than these, so
+   these say !important. */
+html.${DARK_CLASS} .dp-zoom-bar button, html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value { color: #e6e8eb !important; background: transparent !important; }
+html.${DARK_CLASS} .dp-zoom-bar button:hover, html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value:hover { background: #454b54 !important; }
+html.${DARK_CLASS} .dp-zoom-bar .dp-zoom-value:focus { background: #1c1f24 !important; }
+html.${DARK_CLASS} .dp-zoom-bar button[aria-pressed="true"] { background: #e6e8eb !important; color: #1c1f24 !important; }
+/* A gauge's filled part, unless its author chose a colour: a dimmer blue, so
+   the words over it keep the light ink the rest of the dark screen has. */
+html.${DARK_CLASS} .dp-diagram:not(.${PRINT_CLASS} *) { --dp-gauge-fill: #2f5c88; }
+/* An icon the repository gives a dark picture for: that one on a dark screen. */
+html.${DARK_CLASS} .dp-part-image-dark:not(.${PRINT_CLASS} *) { display: inline !important; }
+html.${DARK_CLASS} .dp-part-image-light:not(.${PRINT_CLASS} *) { display: none; }
+`;
 
 /**
  * The dark counterpart of a light stylesheet: its painting rules, under

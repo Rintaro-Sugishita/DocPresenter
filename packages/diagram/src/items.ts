@@ -90,7 +90,7 @@ const ALIGN: Readonly<Record<string, 'left' | 'center' | 'right'>> = {
 const PICTURE_ITEMS: Readonly<Record<string, string>> = {
   'ui/check': '入力', 'ui/check-on': '入力', 'ui/radio': '入力', 'ui/radio-on': '入力',
   'ui/select': '入力', 'ui/spinner': '入力', 'ui/slider': '入力',
-  'ui/grid': '表示', 'ui/list': '表示', 'ui/tree': '表示', 'ui/menu': '操作',
+  'ui/grid': '表示', 'ui/list': '表示', 'ui/tree': '表示', 'ui/menu': '操作', 'ui/radios': '入力',
 };
 /** What a shape's own style says to keep it off the item table: `item: no` (or `none`). */
 const NOT_AN_ITEM = new Set(['no', 'none']);
@@ -1006,11 +1006,11 @@ export interface ItemCellContext {
  */
 const PART_TYPES: Readonly<Record<string, string>> = {
   textbox: 'varchar', textarea: 'text', select: 'varchar', spinner: 'int', slider: 'int',
-  checkbox: 'bool', checked: 'bool', radio: 'varchar', selected: 'varchar',
+  checkbox: 'bool', checked: 'bool', radio: 'varchar', selected: 'varchar', radios: 'varchar',
 };
 const PICTURE_TYPES: Readonly<Record<string, string>> = {
   'ui/check': 'bool', 'ui/check-on': 'bool', 'ui/radio': 'varchar', 'ui/radio-on': 'varchar',
-  'ui/select': 'varchar', 'ui/spinner': 'int', 'ui/slider': 'int',
+  'ui/select': 'varchar', 'ui/spinner': 'int', 'ui/slider': 'int', 'ui/radios': 'varchar',
 };
 
 /**

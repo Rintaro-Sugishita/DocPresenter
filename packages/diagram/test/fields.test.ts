@@ -92,6 +92,16 @@ describe('a field: an input and its label', () => {
     expect(itemName(file, 'mail')).toBe('メール');
     expect(() => addLabel(read(TOP), TOP, 'idBox', 'x')).toThrow();
   });
+
+  it('gives a label to a pinned input whose pin is the last line of the layout', () => {
+    const source = 'use "default"\n\nfree {\n  name textbox:\n  memo textbox:\n}\n\nlayout {\n  name @ (10, 10) 200x34\n  memo @ (46, 113)\n}\n';
+    const added = addLabel(read(source), source, 'memo', 'メモ');
+    const { text, file } = after(source, added.edit);
+    expect(text).toContain(stack('memoField (down; gap: 2; pad: 0)', 'memoLabel', 'memo'));
+    expect(text).toMatch(/memoField @ \(46, 113\) 320x54\n\}/);
+    expect(text).not.toMatch(/memo @/);
+    expect(itemName(file, 'memo')).toBe('メモ');
+  });
 });
 
 describe('labels on the left', () => {

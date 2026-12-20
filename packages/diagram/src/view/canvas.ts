@@ -27,7 +27,7 @@ import { hasNotes, noteOf, noteOffsetValue, noteValue } from '../note.js';
 import { DIAGRAM_MESSAGES, dgm } from '../messages.js';
 import {
   addNode, bendEdge, canUnpin, editBetween, withLibrary, connectNodes, disconnectNodes, groupMembers, groupNodes, groupsToJoin, joinGroup, leaveGroup, parentGroup,
-  nextShapeId, pinNode, pinNodes, restack, setDrawingRoute, setLineRoute, setLocked, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, setStackFlow,
+  nextShapeId, pinNode, pinNodes, restack, setDrawingRoute, setLineRoute, setLocked, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, rowsPart, setStackFlow,
   putIntoContainer, setNodePart, setNodeShape, setNodeStyle, setNodeText, unpinNode,
   setEdgeLabel, renameNode, moveToOrigin,
   DiagramEditError,
@@ -50,7 +50,7 @@ import {
 import { isCommit, toggleInline, type CommitKey, type InlineMark } from '@docpresenter/base';
 import { createMenu, createToolbar, type MenuItem } from '@docpresenter/base';
 import { alignIcon, lineIcon, partIcon, rowIcon, shapeIcon } from './shape-icon.js';
-import { isListing, rowBoxes, rowTextAt, type Listing } from '../draw/listing.js';
+import { isAcross, isListing, rowBoxes, rowTextAt, type Listing } from '../draw/listing.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /**
@@ -100,6 +100,8 @@ const INPUTS = new Set(['入力', 'input']);
 interface Held {
   readonly icon: Listing;
   readonly items: readonly Item[];
+  /** A group of radio buttons laid side by side. */
+  readonly across: boolean;
 }
 /** How far a shape's edge may be from another's to be pulled into line. */
 const SNAP = 5;
@@ -297,12 +299,34 @@ export function createCanvas(options: CanvasOptions): Canvas {
   const lineOf = (name: string | undefined) =>
     routes.find(r => nameOf(r.edge) === name);
 
-  /** Which rows a shape holds, if it is a tree, a list or a menu. */
+  /**
+   * Which rows a shape holds, if it is a tree, a list, a menu or a group of
+   * radio buttons. A shape that only shows one of those pictures offers rows
+   * when the drawing's parts have the part drawn with it — its first row
+   * writes it as that part — and none otherwise: the format has nowhere else
+   * to keep them.
+   */
+  /**
+   * What the rows are called in the menus and on the buttons: a group of
+   * radio buttons holds choices, everything else rows.
+   */
+  const rowWords = (icon: string | undefined) => {
+    const choices = icon === 'ui/radios';
+    return {
+      edit: t(choices ? 'diagram.canvas.editChoiceText' : 'diagram.canvas.editRowText'),
+      below: t(choices ? 'diagram.canvas.addChoiceBelow' : 'diagram.canvas.addRowBelow'),
+      first: t(choices ? 'diagram.canvas.addFirstChoice' : 'diagram.canvas.addFirstRow'),
+      last: t(choices ? 'diagram.canvas.addLastChoice' : 'diagram.canvas.addLastRow'),
+      drop: t(choices ? 'diagram.canvas.dropChoice' : 'diagram.canvas.dropRow'),
+      hint: t(choices ? 'diagram.canvas.choiceHint' : 'diagram.canvas.rowHint'),
+      fresh: t(choices ? 'diagram.new.choice' : 'diagram.new.item'),
+    };
+  };
   const listingOf = (id: string | undefined): Held | undefined => {
-    if (id === undefined) return undefined;
+    if (id === undefined || rowsPart(file, id) === undefined) return undefined;
     const node = file.nodes.find(one => one.id === id);
     const icon = file.style.get(id)?.get('icon');
-    return node && isListing(icon) ? { icon, items: node.items } : undefined;
+    return node && isListing(icon) ? { icon, items: node.items, across: isAcross(file.style.get(id)) } : undefined;
   };
   /**
    * The row picked before the last edit, if that row is still there. A row
@@ -315,7 +339,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const held = listingOf(kept?.id);
     const box = kept && laid.boxes.get(kept.id);
     if (!kept || !held || !box || !picked.includes(kept.id)) return undefined;
-    return rowBoxes(held.icon, box, held.items)[kept.index] ? kept : undefined;
+    return rowBoxes(held.icon, box, held.items, held.across)[kept.index] ? kept : undefined;
   })();
   /** The listing being worked on, whether or not one of its rows is picked. */
   const listingNow = (): { id: string; held: Held } | undefined => {
@@ -635,7 +659,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const held = listingOf(row?.id);
     const listBox = boxOf(row?.id);
     if (row && held && listBox) {
-      const one = rowBoxes(held.icon, listBox, held.items)[row.index];
+      const one = rowBoxes(held.icon, listBox, held.items, held.across)[row.index];
       if (one) {
         const mark = shape('rect', 'dp-canvas-row');
         place(mark, one);
@@ -1785,6 +1809,13 @@ export function createCanvas(options: CanvasOptions): Canvas {
    * Pulls an edge, a centre or a midline into line with another shape's. This
    * is what makes a drawn screen look drawn rather than sprinkled; a coordinate
    * that lines up with nothing falls back to a round number.
+   *
+   * Inside a frame, an edge is also pulled to the mirror of another shape's
+   * margin: a left edge as far in from the frame's left as some shape's right
+   * edge is from the frame's right, and so on for each side. A screen laid out
+   * by hand is balanced by that — a button at the left kept as far from its
+   * edge as the one at the right is from the other. Both lines are shown, the
+   * one lined up to and the margin it mirrors.
    */
   function snap(
     x: number, y: number, width: number, height: number, ignore: ReadonlySet<string>,
@@ -1792,34 +1823,51 @@ export function createCanvas(options: CanvasOptions): Canvas {
     // Shapes moving with the pointer are not something to line up against.
     const others = [...laid.boxes].filter(([id]) => !ignore.has(id)).map(([, box]) => box);
     const guides: { axis: 'x' | 'y'; at: number }[] = [];
+    // The frame the shape is being put in: the smallest other box round its middle.
+    const middle = { x: x + width / 2, y: y + height / 2 };
+    const frame = others
+      .filter(box => middle.x > box.x && middle.x < box.x + box.width && middle.y > box.y && middle.y < box.y + box.height
+        && box.width > width && box.height > height)
+      .sort((a, b) => a.width * a.height - b.width * b.height)[0];
+    // What else is in that frame: the margins there are to mirror.
+    const inFrame = frame === undefined ? [] : others.filter(box => box !== frame
+      && box.x >= frame.x && box.y >= frame.y && box.x + box.width <= frame.x + frame.width
+      && box.y + box.height <= frame.y + frame.height);
 
     const axis = (
       start: number, size: number, edgesOf: (box: Box) => [number, number, number],
       which: 'x' | 'y',
     ): number => {
       const mine: [number, number, number] = [start, start + size / 2, start + size];
-      let best: { at: number; delta: number } | undefined;
+      let best: { at: number; delta: number; also?: number } | undefined;
+      const consider = (own: number, edge: number, also?: number): void => {
+        const delta = edge - own;
+        if (Math.abs(delta) <= SNAP && (!best || Math.abs(delta) < Math.abs(best.delta))) {
+          best = also === undefined ? { at: edge, delta } : { at: edge, delta, also };
+        }
+      };
       for (const box of others) {
         const theirs = edgesOf(box);
         // An edge lines up with an edge and a centre with a centre. Letting a
         // left edge stick to the middle of a checkbox is a line nobody drew.
-        const pairs: [number, number[]][] = [
-          [mine[0], [theirs[0], theirs[2]]],
-          [mine[1], [theirs[1]]],
-          [mine[2], [theirs[0], theirs[2]]],
-        ];
-        for (const [own, candidates] of pairs) {
-          for (const edge of candidates) {
-            const delta = edge - own;
-            if (Math.abs(delta) <= SNAP && (!best || Math.abs(delta) < Math.abs(best.delta))) {
-              best = { at: edge, delta };
-            }
-          }
+        for (const edge of [theirs[0], theirs[2]]) consider(mine[0], edge);
+        consider(mine[1], theirs[1]);
+        for (const edge of [theirs[0], theirs[2]]) consider(mine[2], edge);
+      }
+      if (frame !== undefined) {
+        const [from, , to] = edgesOf(frame);
+        for (const box of inFrame) {
+          const [near, , far] = edgesOf(box);
+          // My near side as far in as its far side is from the frame's far side, and the other way about.
+          consider(mine[0], from + (to - far), far);
+          consider(mine[2], to - (near - from), near);
         }
       }
       if (!best) return round(start);
-      guides.push({ axis: which, at: best.at });
-      return start + best.delta;
+      const found: { at: number; delta: number; also?: number } = best;
+      guides.push({ axis: which, at: found.at });
+      if (found.also !== undefined) guides.push({ axis: which, at: found.also });
+      return start + found.delta;
     };
 
     return {
@@ -1982,7 +2030,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     if (!held || !box) return undefined;
     // The far edge belongs to the next row, not to both: rows touch, and a
     // press on the line between two of them has to mean one of them.
-    const found = rowBoxes(held.icon, box, held.items)
+    const found = rowBoxes(held.icon, box, held.items, held.across)
       .findIndex(one => one !== undefined
         && at.x >= one.x && at.x < one.x + one.width
         && at.y >= one.y && at.y < one.y + one.height);
@@ -2048,7 +2096,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     changeRows((items, at) => {
       const after = branch(items, at);
       items.splice(after, 0, {
-        text: t('diagram.new.item'), depth: items[at]?.depth ?? 0, closed: false, picked: false,
+        text: rowWords(listingOf(row?.id)?.icon).fresh, depth: items[at]?.depth ?? 0, closed: false, picked: false,
       });
       return { items, at: after };
     });
@@ -2066,7 +2114,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const now = listingNow();
     if (!now) return;
     const items: Item[] = [...now.held.items, {
-      text: t('diagram.new.item'), depth: now.held.items[now.held.items.length - 1]?.depth ?? 0,
+      text: rowWords(now.held.icon).fresh, depth: now.held.items[now.held.items.length - 1]?.depth ?? 0,
       closed: false, picked: false,
     }];
     pickRow({ id: now.id, index: items.length - 1 });
@@ -2312,9 +2360,15 @@ export function createCanvas(options: CanvasOptions): Canvas {
     return editBetween(source, written, edit.phrase ?? dgm('diagram.did.addPart'));
   }
 
-  /** Whether a part of the library is an input, which is drawn with a label. */
+  /**
+   * Whether a part of the library is an input, which is drawn with a label.
+   * A group of radio buttons is not given one: its caption, set in its frame,
+   * is its label.
+   */
   function isInputPart(name: string, drawing: DiagramFile = file): boolean {
-    return INPUTS.has(drawing.library.get(name)?.style.get('item')?.trim().toLowerCase() ?? '');
+    const style = drawing.library.get(name)?.style;
+    if (style?.get('icon')?.trim() === 'ui/radios') return false;
+    return INPUTS.has(style?.get('item')?.trim().toLowerCase() ?? '');
   }
 
   /**
@@ -2355,10 +2409,15 @@ export function createCanvas(options: CanvasOptions): Canvas {
   function stencilItems(event?: MouseEvent): MenuItem[] {
     const kinds = new Map<string, MenuItem[]>();
     for (const part of stencilParts(locale)) {
+      // A picture that holds rows is placed as the drawing's own part drawn
+      // with it, when there is one: only a part can be given its rows.
+      const holder = isListing(part.name)
+        ? [...file.library].find(([, one]) => one.style.get('icon')?.trim() === part.name)?.[0]
+        : undefined;
       const one: MenuItem = {
         label: part.label,
         icon: partIcon(part.body),
-        run: () => addShape('text', event, part.name, part.label),
+        run: () => (holder === undefined ? addShape('text', event, part.name, part.label) : addPart(holder, event, false)),
       };
       const kind = kinds.get(part.group);
       if (kind) kind.push(one);
@@ -2930,10 +2989,11 @@ export function createCanvas(options: CanvasOptions): Canvas {
     // the row that is picked, and only once one is.
     const held = listingOf(id);
     const onRow = held && row?.id === id ? row.index : undefined;
+    const words = rowWords(held?.icon);
     items.push(
       // A line holds no words, so there is nothing for a text box to edit.
       {
-        label: held ? t('diagram.canvas.editRowText') : t('diagram.canvas.editText'),
+        label: held ? words.edit : t('diagram.canvas.editText'),
         run: () => (onRow === undefined ? beginText(id) : beginRow(id, onRow)),
         disabled: node?.shape === 'line' || (held !== undefined && onRow === undefined),
       },
@@ -2941,11 +3001,16 @@ export function createCanvas(options: CanvasOptions): Canvas {
       // bar: a row is what a list is for, and a picture alone is easy to miss.
       ...(held ? [
         {
-          label: onRow !== undefined ? t('diagram.canvas.addRowBelow')
-            : held.items.length === 0 ? t('diagram.canvas.addFirstRow') : t('diagram.canvas.addLastRow'),
+          label: onRow !== undefined ? words.below : held.items.length === 0 ? words.first : words.last,
           run: addRowHere,
         },
-        { label: t('diagram.canvas.dropRow'), run: dropRowHere, disabled: onRow === undefined },
+        { label: words.drop, run: dropRowHere, disabled: onRow === undefined },
+        // A group of radio buttons: its choices one under another, or side by side.
+        ...(held.icon === 'ui/radios' ? [{
+          label: held.across ? t('diagram.canvas.radiosDown') : t('diagram.canvas.radiosAcross'),
+          run: () => options.apply(
+            () => setNodeStyle(file, source, id, { orientation: held.across ? undefined : 'horizontal' }), [id]),
+        }] : []),
       ] : []),
       {
         label: connecting === undefined ? t('diagram.canvas.connect') : t('diagram.canvas.connectPick'),
@@ -3111,7 +3176,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
           { label: t('diagram.canvas.rowBelow'), run: () => options.apply(() => insertRow(file, source, at.row + 1), [...picked]) },
           {
             label: t('diagram.canvas.removeRow'),
-            disabled: file.grid!.rows[at.row]!.cells.some(cell => cell.items.length > 0),
+            disabled: !stepsEmpty(file, at.row, 1),
             run: () => options.apply(() => removeRow(file, source, at.row), [...picked]),
           },
         );
@@ -3470,7 +3535,10 @@ export function createCanvas(options: CanvasOptions): Canvas {
     if (file.mode !== 'free') return [];
     const out: MenuItem[] = [];
     const field = fieldOf(file, id);
-    if (itemShapes(file).has(id) && field?.label === undefined) {
+    // A group of radio buttons has its heading for a label: another one over
+    // it would say the same twice.
+    const heading = file.style.get(id)?.get('icon')?.trim() === 'ui/radios';
+    if (itemShapes(file).has(id) && field?.label === undefined && !heading) {
       out.push({ label: t('diagram.canvas.addLabel'), run: () => labelInput(id) });
     }
     const form = formOf(file, id);
@@ -4180,10 +4248,10 @@ export function createCanvas(options: CanvasOptions): Canvas {
       // shown for it at all, rather than shown and dead.
       button.hidden = button.dataset.rowOnly === 'tree' && inRow?.icon !== 'ui/tree';
       button.disabled = row === undefined && !adds;
+      const words = rowWords(inRow?.icon);
       if (adds) {
-        button.title = row !== undefined ? t('diagram.canvas.addRowBelow')
-          : (inRow?.items.length ?? 0) === 0 ? t('diagram.canvas.addFirstRow') : t('diagram.canvas.addLastRow');
-      }
+        button.title = row !== undefined ? words.below : (inRow?.items.length ?? 0) === 0 ? words.first : words.last;
+      } else if (button.dataset.rowAdd === 'drop') button.title = words.drop;
     }
     for (const button of lookButtons) {
       const [property, value] = (button.dataset.look ?? '=').split('=');
@@ -4210,7 +4278,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
       // answering a question nobody asked. The buttons are small pictures;
       // this is where they are named.
       hint.textContent = row !== undefined
-        ? t('diagram.canvas.rowHint')
+        ? rowWords(listingNow()?.held.icon).hint
         : alone?.shape === 'line'
           ? t('diagram.canvas.lineShapeHint')
           : HINT;
@@ -4358,7 +4426,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     rows = element('span', 'dp-canvas-rows');
     const rowed: HTMLButtonElement[] = [];
     const onRow = (
-      picture: string, title: string, run: () => void, only?: 'tree', marks?: 'add',
+      picture: string, title: string, run: () => void, only?: 'tree', marks?: 'add' | 'drop',
     ): void => {
       const button = owner.createElement('button');
       button.type = 'button';
@@ -4381,7 +4449,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     // — a different tree than the one anybody asked for, and sometimes one
     // with a gap in its depths that cannot be drawn at all.
     onRow(rowIcon('add'), t('diagram.canvas.addRowBelow'), addRowHere, undefined, 'add');
-    onRow(rowIcon('drop'), t('diagram.canvas.dropRow'), dropRowHere);
+    onRow(rowIcon('drop'), t('diagram.canvas.dropRow'), dropRowHere, undefined, 'drop');
     onRow(rowIcon('in'), t('diagram.canvas.deeper'), () => changeRows((items, at) => {
       // A row can only be as deep as one step past the row above it: a gap in
       // the depths is a tree nobody can draw.

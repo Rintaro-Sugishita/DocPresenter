@@ -72,6 +72,9 @@ export function partsOf(diagram: DiagramFile, read: PartReader): ReadonlyMap<str
   return found;
 }
 
+/** The declarations that colour a shape. */
+const PAINTS: ReadonlySet<string> = new Set(['fill', 'line', 'color']);
+
 /**
  * The drawing with its parts resolved: shapes take the part's shape, styles
  * take the part's declarations under the drawing's own, and a pin with no size
@@ -84,7 +87,9 @@ export function partsOf(diagram: DiagramFile, read: PartReader): ReadonlyMap<str
 export function withParts(diagram: DiagramFile, read: PartReader): DiagramFile {
   // The repository's own icons go with the drawing, whichever way it is read.
   const themed = themedIconSetFor(read);
-  const made = withLibraries(diagram, read);
+  const built = withLibraries(diagram, read);
+  // A drawing the parts changed nothing in is handed back as it came.
+  const made = built === diagram ? built : { ...built, ownStyle: diagram.ownStyle ?? diagram.style };
   if (themed === undefined) return made;
   const icons = new Map([...themed].map(([name, picture]) => [name, picture.light]));
   const dark = new Map([...themed].flatMap(([name, picture]) => (picture.dark ? [[name, picture.dark] as const] : [])));
@@ -139,7 +144,16 @@ function withLibraries(diagram: DiagramFile, read: PartReader): DiagramFile {
     partSizes.set(id, { width: part.width, height: part.height });
   }
 
-  return withItems(withDisabled({ ...diagram, nodes, style, layout, partSizes, library: parts }), read);
+  const partColours = new Map<string, Set<string>>();
+  for (const [id, name] of diagram.partOf) {
+    const part = parts.get(name);
+    if (!part) continue;
+    const own = diagram.style.get(id);
+    const taken = new Set([...part.style.keys()].filter(key => PAINTS.has(key) && !own?.has(key)));
+    if (taken.size > 0) partColours.set(id, taken);
+  }
+
+  return withItems(withDisabled({ ...diagram, nodes, style, layout, partSizes, partColours, library: parts }), read);
 }
 
 /**

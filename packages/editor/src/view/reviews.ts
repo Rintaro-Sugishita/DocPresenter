@@ -399,14 +399,9 @@ export interface BubbleOptions {
  * overlap. Called again after a redraw, a zoom, or a change of size; the
  * bubbles from before are taken off first.
  */
-export function layoutBubbles(page: HTMLElement, placed: readonly PlacedNote[], options: BubbleOptions = {}): void {
-  for (const layer of page.querySelectorAll('.dp-review-bubbles')) layer.remove();
-  const owner = page.ownerDocument;
-  const t = EDITOR_MESSAGES.in(options.locale ?? DEFAULT_LOCALE);
-  const byKey = new Map(placed.map(one => [one.note.key, one]));
+/** The first thing on the page, on a sheet that is showing, that carries each comment. */
+function bubbleTargets(page: HTMLElement, byKey: ReadonlyMap<string, PlacedNote>): { element: Element; keys: string[] }[] {
   const seen = new Set<string>();
-
-  // The first thing on the page, on a sheet that is showing, that carries each comment.
   const targets: { element: Element; keys: string[] }[] = [];
   for (const element of page.querySelectorAll<Element>('[data-review]')) {
     if (element.closest('.dp-sheet[hidden]')) continue;
@@ -418,6 +413,24 @@ export function layoutBubbles(page: HTMLElement, placed: readonly PlacedNote[], 
     for (const key of keys) seen.add(key);
     targets.push({ element, keys });
   }
+  return targets;
+}
+
+/**
+ * Whether any bubble would be put beside the sheets showing now. The room for
+ * bubbles at the page's right is made only then: comments on another sheet
+ * leave this one as wide as it would be with none.
+ */
+export function hasBubbles(page: HTMLElement, placed: readonly PlacedNote[]): boolean {
+  return bubbleTargets(page, new Map(placed.map(one => [one.note.key, one]))).length > 0;
+}
+
+export function layoutBubbles(page: HTMLElement, placed: readonly PlacedNote[], options: BubbleOptions = {}): void {
+  for (const layer of page.querySelectorAll('.dp-review-bubbles')) layer.remove();
+  const owner = page.ownerDocument;
+  const t = EDITOR_MESSAGES.in(options.locale ?? DEFAULT_LOCALE);
+  const byKey = new Map(placed.map(one => [one.note.key, one]));
+  const targets = bubbleTargets(page, byKey);
 
   const bubble = (keys: readonly string[], className: string): HTMLElement => {
     const node = owner.createElement('div');

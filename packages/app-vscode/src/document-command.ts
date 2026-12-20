@@ -5,12 +5,20 @@
 // number is picked, not typed from memory: the series the repository already
 // uses are offered with their next free number, beside a new series and a
 // number of one's own — which is refused when it is taken.
+//
+// Several people write in one repository at once, each on a branch of their
+// own, so a number free in this checkout may already be taken on someone
+// else's branch. The numbers on every other branch git knows of here (local
+// ones and the remote ones fetched so far) count as taken too. What nobody
+// has pushed yet cannot be seen; two documents that still meet with one
+// number are reported when the build reads them both (build.duplicateNumber).
 
 import * as vscode from 'vscode';
 import { documentNumberOf, firstNumber, numberSeries, suggestNumber } from '@docpresenter/markdown';
 import {
   TEMPLATE_FOLDER, TEMPLATE_REVISION, documentFiles, documentPaths, documentTemplates, nameProblem,
 } from '@docpresenter/build';
+import { git } from './git.js';
 import { hostLocale, t } from './l10n.js';
 import { SheetEditorProvider } from './sheet-editor.js';
 
@@ -28,16 +36,52 @@ export async function numbersInUse(): Promise<Map<string, string>> {
   return used;
 }
 
-/** Asks for a document number that no document of the workspace has. Undefined when cancelled. */
+/** The most branches looked through, so a repository with thousands of them still answers at once. */
+const MOST_BRANCHES = 200;
+/** How far down a file `document:` is read as its frontmatter. */
+const FRONTMATTER_LINES = 20;
+
+/**
+ * Document numbers on the other branches git knows of in each workspace
+ * folder, with the branch and file that has each. Empty where there is no
+ * git (VS Code for the Web) or no repository.
+ */
+export async function numbersOnBranches(): Promise<Map<string, { branch: string; path: string }>> {
+  const found = new Map<string, { branch: string; path: string }>();
+  for (const folder of vscode.workspace.workspaceFolders ?? []) {
+    if (folder.uri.scheme !== 'file') continue;
+    const root = folder.uri.fsPath;
+    const head = (await git(root, ['symbolic-ref', '-q', 'HEAD']))?.trim();
+    const refs = (await git(root, ['for-each-ref', '--sort=-committerdate', '--format=%(refname)', 'refs/heads', 'refs/remotes']))
+      ?.split('\n').map(ref => ref.trim())
+      .filter(ref => ref !== '' && ref !== head && !ref.endsWith('/HEAD'))
+      .slice(0, MOST_BRANCHES) ?? [];
+    if (refs.length === 0) continue;
+    // The frontmatter is at the top: a `document:` further down is an example in the text.
+    const out = await git(root, ['grep', '-I', '-n', '-E', '^document:[[:space:]]*[^[:space:]#]', ...refs, '--', '*.md']);
+    for (const line of out?.split('\n') ?? []) {
+      const match = /^([^:]+):(.+?):(\d+):document:\s*(.+?)\s*$/.exec(line);
+      if (!match || Number(match[3]) > FRONTMATTER_LINES) continue;
+      const number = match[4]!.replace(/\s+#.*$/, '').replace(/^(['"])(.*)\1$/, '$2').trim();
+      if (number === '' || found.has(number)) continue;
+      found.set(number, { branch: match[1]!.replace(/^refs\/(heads|remotes)\//, ''), path: match[2]! });
+    }
+  }
+  return found;
+}
+
+/** Asks for a document number that no document of the workspace, or of another branch, has. Undefined when cancelled. */
 export async function pickNumber(title: string): Promise<string | undefined> {
-  const used = await numbersInUse();
+  const [used, elsewhere] = await Promise.all([numbersInUse(), numbersOnBranches()]);
   const free = (number: string): string | undefined => {
     const trimmed = number.trim();
     if (trimmed === '') return t('vscode.number.empty');
     const by = used.get(trimmed);
-    return by ? t('vscode.number.taken', { number: trimmed, path: by }) : undefined;
+    if (by) return t('vscode.number.taken', { number: trimmed, path: by });
+    const there = elsewhere.get(trimmed);
+    return there ? t('vscode.number.takenOnBranch', { number: trimmed, branch: there.branch, path: there.path }) : undefined;
   };
-  const series = numberSeries([...used.keys()]);
+  const series = numberSeries([...new Set([...used.keys(), ...elsewhere.keys()])]);
   type Item = vscode.QuickPickItem & { number?: string; action?: 'series' | 'custom' };
   const items: Item[] = [
     ...(series.length === 0

@@ -215,8 +215,9 @@ export function layOutDiagram(
     // P6: a scrollbar has nowhere to put words, and neither has a line, so
     // words written into one are not drawn. Saying so is the difference
     // between a decision and a loss.
-    if (node.text !== '' && (node.shape === 'line'
-      || textPlace(diagram.style.get(node.id)?.get('icon')) === 'none')) {
+    const icon = diagram.style.get(node.id)?.get('icon');
+    // A group of radio buttons draws its words itself, as the caption on its frame.
+    if (node.text !== '' && (node.shape === 'line' || (textPlace(icon) === 'none' && icon !== 'ui/radios'))) {
       diagnostics.push(dgm('diagram.layout.noText', { id: node.id }));
     }
     for (const problem of lookProblems(node, diagram.style.get(node.id))) {
@@ -711,7 +712,7 @@ function route(
   // A group's frame is not a shape a line hides behind: a crossing inside one
   // is drawn, so it is stepped over like any other.
   const solid = new Map([...boxes].filter(([id]) => byId.get(id)?.shape !== 'group'));
-  return placeLabels(stepOver(routes, solid, across));
+  return placeLabels(stepOver(routes, solid, across), solid);
 }
 
 /** Between two connections turning in the same gap between two rows. */
@@ -1567,33 +1568,96 @@ function elbow(a: Point, b: Point, from: Box, to: Box): Point[] {
 }
 
 /**
- * Two connections that leave the same shape meet again near their middles, so
- * their labels would sit on top of each other. A label that cannot stay in the
- * middle slides along its own line instead — still unambiguously on that line,
- * which a label moved sideways would not be.
+ * Where each connection's label goes: on its own line, always — a label moved
+ * off its line could be read as another's — but not necessarily at the middle.
+ * In a busy drawing the middle can be over a shape, under another label, or
+ * across a second line running close by (two lines side by side, each with a
+ * label at its middle, leave the reader to guess which is whose). So places
+ * along the line are tried, the middle first, and the one that covers the
+ * least is taken: a shape or a label covered costs most, another line through
+ * the plate less, and the way from the middle a little.
  */
-function placeLabels(routes: readonly EdgeRoute[]): EdgeRoute[] {
+function placeLabels(routes: readonly EdgeRoute[], shapes: ReadonlyMap<string, Box>): EdgeRoute[] {
   const placed: Box[] = [];
   const overlap = (a: Box, b: Box): boolean =>
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const solid = [...shapes.values()];
+  // The plate with a little room round it: a line that only grazes it still reads as running into it.
+  const near = (box: Box): Box => ({ ...box, x: box.x - LABEL_ROOM, y: box.y - LABEL_ROOM,
+    width: box.width + LABEL_ROOM * 2, height: box.height + LABEL_ROOM * 2 });
 
-  return routes.map(route => {
+  return routes.map((route, index) => {
     const label = route.edge.label;
     if (!label) return route;
-    const boxAt = (at: Point): Box => plateAt(label, at);
-
-    for (const t of [0.5, 0.36, 0.64, 0.24, 0.76]) {
-      const at = pointAlong(route.points, t);
-      const box = boxAt(at);
-      if (!placed.some(other => overlap(other, box))) {
-        placed.push(box);
-        return { ...route, labelAt: at };
+    const others = routes.filter((_, i) => i !== index);
+    const cost = (at: Point, t: number): number => {
+      const box = plateAt(label, at);
+      const room = near(box);
+      let total = Math.abs(t - 0.5) * 40;
+      for (const shape of solid) if (overlap(shape, box)) total += 1000;
+      for (const other of placed) if (overlap(other, box)) total += 1000;
+      for (const other of others) {
+        if (other.points.some((p, i) => i > 0 && segmentMeetsBox(other.points[i - 1]!, p, room))) total += 200;
       }
+      return total;
+    };
+
+    let best: { at: Point; cost: number } | undefined;
+    for (const t of LABEL_PLACES) {
+      const at = pointAlong(route.points, t);
+      const here = cost(at, t);
+      if (!best || here < best.cost) best = { at, cost: here };
+      if (here === 0) break;
     }
-    const at = pointAlong(route.points, 0.5);
-    placed.push(boxAt(at));
+    // The middle of each straight run as well: on a long run it is often clear when the fractions are not.
+    const total = routeLength(route.points);
+    let walked = 0;
+    for (let i = 1; i < route.points.length && total > 0; i++) {
+      const a = route.points[i - 1]!;
+      const b = route.points[i]!;
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      const at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const here = cost(at, (walked + length / 2) / total);
+      if (best && here < best.cost) best = { at, cost: here };
+      walked += length;
+    }
+    const at = best?.at ?? pointAlong(route.points, 0.5);
+    placed.push(plateAt(label, at));
     return { ...route, labelAt: at };
   });
+}
+
+/** Where along its line a label is tried, as fractions of its length: the middle first. */
+const LABEL_PLACES = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.12, 0.88];
+
+/** The room kept round a label's plate, for another line to be counted as running into it. */
+const LABEL_ROOM = 4;
+
+function routeLength(points: readonly Point[]): number {
+  let length = 0;
+  for (let i = 1; i < points.length; i++) length += Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y);
+  return length;
+}
+
+/** Whether a segment passes through a box (Liang–Barsky clipping). */
+function segmentMeetsBox(a: Point, b: Point, box: Box): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let low = 0;
+  let high = 1;
+  const edges: [number, number][] = [
+    [-dx, a.x - box.x], [dx, box.x + box.width - a.x], [-dy, a.y - box.y], [dy, box.y + box.height - a.y],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) { if (r > high) return false; if (r > low) low = r; }
+    else { if (r < low) return false; if (r < high) high = r; }
+  }
+  return low < high;
 }
 
 /** True when the segment runs through a shape that is not one of its ends. */

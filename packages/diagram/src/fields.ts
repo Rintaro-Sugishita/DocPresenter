@@ -256,6 +256,8 @@ export function addLabel(file: DiagramFile, source: string, id: string, text: st
   const lines = [captionLine(file, names.label, text)];
   const held = containerOf(file).get(id);
   const holder = held === undefined ? undefined : file.containers.get(held);
+  // The input's own pin, when the field takes its place in the layout.
+  let replaced: Change['span'] | undefined;
 
   // The empty cell before it in a form: the label goes there, and nothing else moves.
   const row = holder?.kind === 'grid' ? holder.cells.findIndex(cells => cells.includes(id)) : -1;
@@ -278,7 +280,9 @@ export function addLabel(file: DiagramFile, source: string, id: string, text: st
     if (pin) {
       // The pin moves to the field, and keeps the input's width: a stack with
       // none would squeeze it.
-      changes.push(whole(source, pin.span, ''));
+      // Its line is written over where it stands, not dropped and added at
+      // the end: when it is the last line, both would touch the same place.
+      replaced = pin.span;
       const box = { width: pin.width ?? file.partSizes.get(id)?.width ?? 320, height: pin.height ?? file.partSizes.get(id)?.height ?? 34 };
       const caption = file.library.get('label');
       const words = { width: caption?.width ?? 200, height: caption?.height ?? 18 };
@@ -294,7 +298,10 @@ export function addLabel(file: DiagramFile, source: string, id: string, text: st
     span: { start: file.body.insertAt, end: file.body.insertAt },
     text: lines.map(line => `\n${file.body!.indent}${line}`).join(''),
   });
-  changes.push(...layoutLines(file, source, layout));
+  if (replaced) {
+    const indent = /[ \t]*$/.exec(sliceBytes(source, 0, replaced.start))?.[0] ?? '';
+    changes.push({ span: replaced, text: layout.flatMap(line => line.split('\n')).join(`\n${indent}`) });
+  } else changes.push(...layoutLines(file, source, layout));
   return {
     edit: splice(source, changes, dgm('diagram.did.addLabel', { id })),
     item: id, label: names.label, field: layout.length > 0 ? names.field : undefined,

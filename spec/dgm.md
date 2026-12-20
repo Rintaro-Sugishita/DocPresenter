@@ -699,7 +699,7 @@ go, and a group's shapes come one level deeper than its first line.
 | header | `flow Title LR {` — the title, then the direction (§3.5); `swim` the same |
 | lane | `lane id "label" {`, its steps one a line (a blank line an empty one), `}` |
 | shape | `id [label]:::class`, the ids padded to one column. The brackets as tight as reading them back allows: `[ /a/ ]` keeps its spaces, or it would read as a parallelogram |
-| part | `id part:"label"`; a part holding rows writes them two spaces deeper per level, `-` or `+`, then `*` for the picked one |
+| part | `id part:"label"`; a part holding rows writes them two spaces deeper per level, `-` or `+`, then `*` for the picked one. A group of radio buttons (`ui/radios`) also keeps its caption: `id part:"label" {` |
 | group | `group id "label" LR {`, then one member to a line two spaces deeper, then `}`. The label is left out when it is the id, which is what a group without one shows |
 | connection | `from --> to "label"`, with a trailing `~` when it does not order the flow. One spelling per meaning: `-->` (also for `->`), `--`, `-.->`, `<-->` (also for `<->`), `<-.->`, `~~~` |
 
@@ -971,6 +971,34 @@ out. A shape drawn as a picture (§7.4) is faded too, unless that part gives an
 A check box or a radio button that is ticked is another picture of the same
 control (`ui/check-on`, `ui/radio-on`), so each row of a table can be ticked or
 not on its own.
+
+Radio buttons are never used alone: they are the choices of one question. So
+the picture `ui/radios` (the shipped part `radios`) is a group of them, drawn
+as a GroupBox is — a frame with the caption set into its top edge — and its
+choices are its rows, one a line, the one picked marked `*`:
+
+```
+sex radios:"性別" {
+  - 男性 *
+  - 女性
+  - 回答しない
+}
+```
+
+The choices go one under another. `orientation: horizontal` puts them side by
+side instead, each as wide as its words, a choice that does not fit starting the
+next line; `vertical`, or no `orientation`, is one under another:
+
+```
+style {
+  sex { orientation: horizontal }
+}
+```
+
+It is one item of the screen, not three. As HTML it is a `fieldset` with a
+`legend` and radio buttons sharing one `name`; as XAML, a `GroupBox` holding
+`RadioButton`s of one `GroupName`, in a `StackPanel` that is horizontal when the
+choices are side by side.
 
 ### 7.8 A note
 

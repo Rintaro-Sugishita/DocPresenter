@@ -24,7 +24,7 @@ await openGrid();
 // ダブルクリックで編集が始まる
 await page.dblclick(cell(0, 0));
 await page.waitForTimeout(250);
-check('ダブルクリックで編集が始まる', await page.isVisible('.dp-grid .dp-format-bar'));
+check('ダブルクリックで編集が始まる', await page.isVisible('.dp-grid-input'));
 await page.keyboard.press('Escape');
 await page.waitForTimeout(150);
 

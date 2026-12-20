@@ -14,10 +14,10 @@ import { ANNOTATION, lineHeightFor, type Annotation } from '../layout.js';
 import { lineText, type TextLine } from '../inline.js';
 import { textWidth } from '../text.js';
 import { isFramelessGroup, type DiagramFile, type Item, type Node, type Point, type ShapeKind } from '../model.js';
-import { DEFAULT_LOCALE, escapeAttr, escapeHtml, type Locale } from '@docpresenter/base';
+import { DEFAULT_LOCALE, darkValue, escapeAttr, escapeHtml, type Locale } from '@docpresenter/base';
 import { isIconPath, stencilArt, textPlace } from './stencil.js';
 import { darkIconPicture, iconPicture } from '../icon-set.js';
-import { isListing, listingArt } from './listing.js';
+import { isAcross, isListing, listingArt } from './listing.js';
 import { TABLE_PICTURE, type TableRules } from '../arrange.js';
 import { members, scrollsAcross, scrollsDown, shownPage, tabPages, SCROLL_BAR, TAB_STRIP } from '../arrange.js';
 import {
@@ -224,7 +224,8 @@ function renderNode(
       + ` style="fill: none; stroke: none" pointer-events="all"/>`
     : icon
     ? (table && icon === TABLE_PICTURE ? tableArt(box, table)
-      : picture(iconPicture(diagram, icon) ?? icon, box, url, node.items, darkIconPicture(diagram, icon)))
+      : picture(iconPicture(diagram, icon) ?? icon, box, url, node.items, darkIconPicture(diagram, icon), node.text,
+        isAcross(diagram.style.get(node.id))))
     : shapeElement(node.shape, box, lineLook(diagram.style.get(node.id)));
   const place = textPlace(icon);
   const text = node.shape === 'group'
@@ -459,12 +460,13 @@ function artSize(box: Box): number {
  * pictures shipped with the tool.
  */
 function picture(
-  icon: string, box: Box, url?: (path: string) => string, items: readonly Item[] = [], dark?: string,
+  icon: string, box: Box, url?: (path: string) => string, items: readonly Item[] = [], dark?: string, caption = '',
+  across = false,
 ): string {
   // Three pictures are drawn from what the shape holds rather than from fixed
   // artwork: a tree with twenty rows is not the same drawing as one with four.
   if (isListing(icon) && items.length > 0) {
-    return `<g class="dp-part-art dp-listing">${listingArt(icon, box, items)}</g>`;
+    return `<g class="dp-part-art dp-listing">${listingArt(icon, box, items, caption, across)}</g>`;
   }
   const size = artSize(box);
   const x = box.x + (box.width - size) / 2;
@@ -532,7 +534,38 @@ function styleColours(diagram: DiagramFile, id: string): string {
     if (property === 'line') parts.push(`--dp-line:${value}`);
     if (property === 'color') parts.push(`--dp-text:${value}`);
   }
-  return parts.join(';');
+  return [...parts, ...darkTwins(diagram, id, rule)].join(';');
+}
+
+const PAINT_VARIABLE: Readonly<Record<string, string>> = { fill: '--dp-fill', line: '--dp-line', color: '--dp-text' };
+
+/**
+ * The colours a part gave a shape, as a dark screen draws them: a control's
+ * white face goes dark with the page around it. Only a light face is turned:
+ * a dark one (a blue button with white words) already reads on either
+ * ground, and turning its words round would put dark on dark. The dark rules
+ * put these in place; on paper they are never read.
+ */
+function darkTwins(diagram: DiagramFile, id: string, rule: ReadonlyMap<string, string>): string[] {
+  const taken = diagram.partColours?.get(id);
+  if (!taken) return [];
+  const fill = rule.get('fill');
+  if (fill !== undefined && COLOUR.test(fill) && !isLight(fill)) return [];
+  return [...taken].flatMap(property => {
+    const value = rule.get(property);
+    return value !== undefined && COLOUR.test(value) ? [`${PAINT_VARIABLE[property]}-dark:${darkValue(value)}`] : [];
+  });
+}
+
+/** Whether a colour is a light one, as paper and the faces of controls are. */
+function isLight(colour: string): boolean {
+  const digits = colour.slice(1);
+  const full = digits.length === 3 ? [...digits].map(d => d + d).join('') : digits;
+  const [r, g, b] = [0, 2, 4].map(at => {
+    const c = parseInt(full.slice(at, at + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4;
 }
 
 /** The outline, as SVG. What the marks are is decided in `geometry.ts`. */

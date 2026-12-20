@@ -251,7 +251,7 @@ export const VSCODE_MESSAGES = defineMessages({
   'vscode.zip.done': '{path} に {count} 個のファイルをフォルダ構成のまま書き出しました',
   'vscode.zip.reveal': 'フォルダを開く',
   'vscode.newDoc.made': '{path} を作成しました（文書番号 {number}）',
-  'vscode.number.pick': '文書番号を選んでください（リポジトリ内で重複しない番号です）',
+  'vscode.number.pick': '文書番号を選んでください（ほかのブランチを含め、リポジトリ内で重複しない番号です）',
   'vscode.number.next': '{prefix} の次の番号（この系列の文書 {count} 件）',
   'vscode.number.first': '最初の文書番号',
   'vscode.number.newSeries': '新しい系列を作成…',
@@ -260,6 +260,7 @@ export const VSCODE_MESSAGES = defineMessages({
   'vscode.number.input': '文書番号',
   'vscode.number.empty': '番号を入力してください',
   'vscode.number.taken': '{number} は既に {path} で使用されています',
+  'vscode.number.takenOnBranch': '{number} はブランチ {branch} の {path} で使用されています',
 
   // --- the editing and review modes --------------------------------------------------
   'vscode.mode.group': '表示モード',
@@ -548,7 +549,7 @@ export const VSCODE_MESSAGES = defineMessages({
   'vscode.zip.done': 'Wrote {count} files to {path}, folders as they are',
   'vscode.zip.reveal': 'Show in folder',
   'vscode.newDoc.made': 'Made {path} (document number {number})',
-  'vscode.number.pick': 'Choose the document number (no other document in the repository has it)',
+  'vscode.number.pick': 'Choose the document number (no other document in the repository has it, on any branch)',
   'vscode.number.next': p => `The next in ${p['prefix']} (${p['count']} document${p['count'] === '1' ? '' : 's'} in the series)`,
   'vscode.number.first': 'The first document number',
   'vscode.number.newSeries': 'Start a new series…',
@@ -557,6 +558,7 @@ export const VSCODE_MESSAGES = defineMessages({
   'vscode.number.input': 'Document number',
   'vscode.number.empty': 'Enter a number',
   'vscode.number.taken': '{number} is already used by {path}',
+  'vscode.number.takenOnBranch': '{number} is used by {path} on the branch {branch}',
   'vscode.mode.group': 'How the screen is used',
   'vscode.mode.edit': 'Edit',
   'vscode.mode.view': 'Read (review)',

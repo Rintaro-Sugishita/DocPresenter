@@ -18,11 +18,12 @@ import { DEFAULT_LOCALE, type Locale } from '@docpresenter/base';
 import { containerOf, members } from '../arrange.js';
 import { layOutDiagram, type Box } from '../layout.js';
 import type { Container, DiagramFile, Item, Node } from '../model.js';
+import { isAcross } from '../draw/listing.js';
 
 /** What a shape is, as a control. */
 type Kind =
   | 'panel' | 'heading' | 'text' | 'hint' | 'error' | 'link' | 'mark'
-  | 'input' | 'textarea' | 'select' | 'number' | 'slider' | 'check' | 'radio'
+  | 'input' | 'textarea' | 'select' | 'number' | 'slider' | 'check' | 'radio' | 'radios'
   | 'button' | 'datagrid' | 'list' | 'tree' | 'menu' | 'separator' | 'image' | 'box' | 'skip';
 
 interface Control {
@@ -38,6 +39,8 @@ interface Control {
   readonly container: Container | undefined;
   /** The picture a shape points at by path, as written in the drawing. */
   readonly picture: string | undefined;
+  /** A group of radio buttons laid side by side (`orientation: horizontal`). */
+  readonly across: boolean;
 }
 
 const PART_KIND: Readonly<Record<string, Kind>> = {
@@ -45,7 +48,7 @@ const PART_KIND: Readonly<Record<string, Kind>> = {
   title: 'heading', label: 'text', body: 'text', hint: 'hint', error: 'error', link: 'link',
   required: 'mark', disabled: 'mark',
   textbox: 'input', textarea: 'textarea', select: 'select', spinner: 'number', slider: 'slider',
-  checkbox: 'check', checked: 'check', radio: 'radio', selected: 'radio',
+  checkbox: 'check', checked: 'check', radio: 'radio', selected: 'radio', radios: 'radios',
   primary: 'button', secondary: 'button', danger: 'button',
   grid: 'datagrid', list: 'list', tree: 'tree', menu: 'menu',
   divider: 'separator', dividerV: 'separator', pointer: 'skip', guide: 'skip',
@@ -56,6 +59,7 @@ const ICON_KIND: Readonly<Record<string, Kind>> = {
   'ui/select': 'select', 'ui/spinner': 'number', 'ui/slider': 'slider',
   'ui/check': 'check', 'ui/check-on': 'check', 'ui/radio': 'radio', 'ui/radio-on': 'radio',
   'ui/grid': 'datagrid', 'ui/tree': 'tree', 'ui/list': 'list', 'ui/menu': 'menu', 'ui/image': 'image',
+  'ui/radios': 'radios',
 };
 
 function kindOf(file: DiagramFile, node: Node): { kind: Kind; variant: string | undefined } {
@@ -132,6 +136,7 @@ function controlsOf(file: DiagramFile, locale: Locale): { roots: Control[]; widt
     return {
       node, ...kinds.get(node.id)!, box: own, children, layout, container,
       picture: icon !== undefined && /\.(svg|png|jpe?g|gif|webp)$/i.test(icon) ? icon : undefined,
+      across: isAcross(file.style.get(node.id)),
     };
   };
   const roots = file.nodes
@@ -204,6 +209,15 @@ function htmlOf(control: Control, place: string, indent: string): string {
     case 'list': case 'menu':
       return `${indent}<ul${id} class="${kind}"${style}>${listItems(node.items, 'li')}</ul>`;
     case 'tree': return `${indent}<ul${id} class="tree" role="tree"${style}>${listItems(node.items, 'li')}</ul>`;
+    case 'radios':
+      // One name for every button of the group: that is what makes them one choice.
+      // Side by side, the labels follow one another on a line; one under
+      // another, each is a line of its own.
+      return [`${indent}<fieldset${id}${control.across ? ' class="across"' : ''}${style}>`,
+        ...(node.text === '' ? [] : [`${inner}<legend>${text}</legend>`]),
+        ...node.items.map(item => `${inner}<label><input type="radio" name="${escapeHtml(node.id)}"`
+          + `${item.picked ? ' checked' : ''}> ${escapeHtml(item.text)}</label>`),
+        `${indent}</fieldset>`].join('\n');
     case 'separator': return `${indent}<hr${id}${style}>`;
     case 'image': return `${indent}<img${id} src="${escapeHtml(control.picture ?? '')}" alt="${text}"${style}>`;
     case 'skip': return '';
@@ -269,6 +283,8 @@ export function screenToHtml(file: DiagramFile, options: { title?: string; local
   table.data { border-collapse: collapse; } table.data th, table.data td { border: 1px solid #d3d7dd; padding: 2px 6px; }
   ul.list, ul.tree, ul.menu { list-style: none; margin: 0; padding: 0; border: 1px solid #d3d7dd; overflow: auto; }
   ul.menu { display: flex; gap: 12px; }
+  fieldset > label { display: block; }
+  fieldset.across > label { display: inline-block; margin-right: 14px; }
 </style>
 </head>
 <body>
@@ -403,6 +419,12 @@ function xamlOf(control: Control, place: Place, indent: string, used: Set<string
         : [`${indent}<ListBox${name}${at}>`, ...node.items.map(item =>
           `${inner}<ListBoxItem Content="${escapeXml(item.text)}"${item.picked ? ' IsSelected="True"' : ''} />`), `${indent}</ListBox>`].join('\n');
     case 'tree': return [`${indent}<TreeView${name}${at}>`, ...treeItems(node.items, inner), `${indent}</TreeView>`].join('\n');
+    case 'radios':
+      return [`${indent}<GroupBox${name}${at} Header="${text}">`,
+        `${inner}<StackPanel${control.across ? ' Orientation="Horizontal"' : ''}>`,
+        ...node.items.map(item => `${inner}  <RadioButton GroupName="${escapeXml(node.id)}" Content="${escapeXml(item.text)}"`
+          + `${item.picked ? ' IsChecked="True"' : ''} />`),
+        `${inner}</StackPanel>`, `${indent}</GroupBox>`].join('\n');
     case 'menu':
       return [`${indent}<Menu${name}${placeText(place)}>`, ...node.items.filter(item => item.depth === 0).map(item =>
         `${inner}<MenuItem Header="${escapeXml(item.text)}" />`), `${indent}</Menu>`].join('\n');

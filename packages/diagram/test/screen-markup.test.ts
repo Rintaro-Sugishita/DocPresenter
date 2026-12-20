@@ -93,3 +93,33 @@ describe('画面を HTML にする', () => {
     expect(html).toContain('position:absolute;left:300px;top:360px');
   });
 });
+
+describe('ラジオボタンのグループ', () => {
+  const source = [
+    `use "${DEFAULT_LIBRARY}"`, '', 'free {', '  frame frame:', '  sex radios:"性別" {', '    - 男性 *', '    - 女性', '  }', '}', '',
+    'layout {', '  frame @ (0, 0) 300x200', '  stack frame (down; pad: 10) { sex }', '}', '',
+  ].join('\n');
+  const file = () => withParts(parseDiagram(source), path => (path === DEFAULT_LIBRARY ? DEFAULT_PARTS : undefined));
+
+  it('HTML では fieldset と legend、同じ name のラジオボタンになる', () => {
+    const html = screenToHtml(file(), { title: '登録' });
+    expect(html).toContain('<legend>性別</legend>');
+    expect(html).toMatch(/<input type="radio" name="sex" checked> 男性/);
+    expect(html).toMatch(/<input type="radio" name="sex"> 女性/);
+  });
+
+  it('XAML では GroupBox の中の RadioButton になる', () => {
+    const xaml = screenToXaml(file(), { title: '登録', className: 'App.Window' });
+    expect(xaml).toContain('<GroupBox x:Name="sex"');
+    expect(xaml).toContain('Header="性別"');
+    expect(xaml).toContain('<RadioButton GroupName="sex" Content="男性" IsChecked="True" />');
+    expect(xaml).toContain('<StackPanel>');
+  });
+
+  it('横並び（orientation: horizontal）は横向きの並びで書き出す', () => {
+    const across = withParts(parseDiagram(`${source}\nstyle {\n  sex { orientation: horizontal }\n}\n`),
+      path => (path === DEFAULT_LIBRARY ? DEFAULT_PARTS : undefined));
+    expect(screenToHtml(across, { title: '登録' })).toContain('<fieldset id="sex" class="across"');
+    expect(screenToXaml(across, { title: '登録', className: 'App.Window' })).toContain('<StackPanel Orientation="Horizontal">');
+  });
+});

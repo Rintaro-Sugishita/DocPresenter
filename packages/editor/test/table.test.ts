@@ -282,6 +282,35 @@ describe('セルの結合', () => {
     expect(parseTable(next).rows[1]!.cells.map(c => c.text)).toEqual(['5', '6']);
   });
 
+  it('結合セルの先頭の行を消すと、下の行が中身を引き継ぐ', () => {
+    const tall = run(GRID, t => mergeDown(t, 0, 0));
+    const next = run(tall, t => removeRow(t, 0));
+    expect(grid(next)).toHaveLength(4);
+    expect(span(next, 0, 0)).toBe('1x1');
+    expect(parseTable(next).rows[0]!.cells.map(c => c.text)).toEqual(['1', '5', '6']);
+  });
+
+  it('3 行の結合セルの先頭を消すと、2 行の結合セルが残る', () => {
+    const tall = run(run(GRID, t => mergeDown(t, 0, 0)), t => mergeDown(t, 0, 0));
+    const next = run(tall, t => removeRow(t, 0));
+    expect(span(next, 0, 0)).toBe('2x1');
+    expect(cellAt(parseTable(next), 0, 0)!.text).toBe('1');
+  });
+
+  it('縦横に結合したセルの先頭の行を消すと、右への印も引き継ぐ', () => {
+    const big = run(run(GRID, t => mergeRight(t, 0, 0)), t => mergeDown(t, 0, 0));
+    const next = run(big, t => removeRow(t, 0));
+    expect(span(next, 0, 0)).toBe('1x2');
+    expect(cellAt(parseTable(next), 0, 0)!.text).toBe('1');
+  });
+
+  it('結合セルの先頭の列を消すと、右の列が中身を引き継ぐ', () => {
+    const wide = run(GRID, t => mergeRight(t, 0, 0));
+    const next = run(wide, t => removeColumn(t, 0));
+    expect(parseTable(next).rows[0]!.cells.map(c => c.text)).toEqual(['1', '3']);
+    expect(span(next, 0, 0)).toBe('1x1');
+  });
+
   it('右のセルと結合する', () => {
     const next = run(GRID, t => mergeRight(t, 0, 0));
     expect(span(next, 0, 0)).toBe('1x2');

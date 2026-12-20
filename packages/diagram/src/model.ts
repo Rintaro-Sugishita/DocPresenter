@@ -474,6 +474,21 @@ export interface DiagramFile {
    * answer. Filled in when the parts are applied, empty before that.
    */
   readonly partSizes: ReadonlyMap<string, { readonly width: number; readonly height: number }>;
+  /**
+   * The colours (`fill`, `line`, `color`) a shape took from its part, not
+   * from the drawing, by the shape's id. A part's colours are the look of a
+   * control, which a dark screen turns round; a colour the author gave the
+   * shape itself is a thing they meant, and stays.
+   */
+  readonly partColours?: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * The style layer as the drawing writes it, before the parts are laid under
+   * it. `style` is what a shape is drawn with; this is what its line in the
+   * style section says, which is what an edit to that line starts from — so a
+   * part's `icon` and `item` are not copied into the drawing by changing a colour.
+   * Only set once the parts are applied; before that, `style` is the same.
+   */
+  readonly ownStyle?: ReadonlyMap<string, ReadonlyMap<string, string>>;
   /** How each container arranges what it holds, by the container's id. */
   readonly containers: ReadonlyMap<string, Container>;
   /** The `parts { … }` section, for adding one. */

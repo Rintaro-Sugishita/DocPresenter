@@ -32,6 +32,16 @@ export const EDITOR_STYLE = `
 /* As wide as the pane, the paper set aside (the host's switch): a little room
    at either side, and none of the paper's height. */
 .dp-editor-pane.dp-full-width > .dp-page { max-width: none; margin: 0 clamp(12px, 2vw, 32px) 2em; }
+/* Zoomed, the page keeps the width it has at 100% (holdPageWidth), so it is
+   enlarged as it is rather than laid out again in less room. */
+.dp-editor-pane[data-page-zoomed] > .dp-page:not(.dp-page-probe) {
+  width: var(--dp-page-held-width); max-width: none; box-sizing: border-box;
+}
+/* What holdPageWidth measures that width on: the page at 100%, of no height. */
+.dp-editor-pane > .dp-page.dp-page-probe {
+  zoom: 1; height: 0; min-height: 0; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0;
+  border: 0; box-shadow: none; overflow: hidden; visibility: hidden;
+}
 /* The cover, as it will be printed: from the document's # to just before its
    first ##, a page of its own, centred, its fields under the title. */
 .dp-cover-sheet { text-align: center; }

@@ -74,11 +74,12 @@ await page.click(cell(0, 1));
 await page.waitForTimeout(150);
 await page.keyboard.press('F2');
 await page.waitForTimeout(200);
-check('セルを編集すると書式バーが出る', await page.isVisible('.dp-grid .dp-format-bar'));
+check('セルを編集しても、文字を選ぶまで書式バーは出ない', !(await page.isVisible('.dp-grid .dp-format-bar')));
 await page.$eval('.dp-grid-input', el => {
   el.setSelectionRange(0, 3);
   el.dispatchEvent(new Event('select', { bubbles: true }));
 });
+check('セルの文字を選ぶと書式バーが出る', await page.isVisible('.dp-grid .dp-format-bar'));
 await page.click('.dp-grid .dp-format-italic', { force: true });
 await page.waitForTimeout(150);
 check('セルの中に markdown が入る',

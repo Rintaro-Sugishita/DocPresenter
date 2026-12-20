@@ -190,6 +190,8 @@ const page = `<!doctype html>
   .dpw-layout > .dpw-doc.dpw-tabbed, #dpw-doc.dpw-tabbed { max-width: none; margin: 0; padding: 2em 0 0;
     display: flex; flex-direction: column; min-height: calc(100vh - var(--dpw-bar, 45px)); box-sizing: border-box; }
   .dpw-doc.dpw-tabbed > :not(.dpw-tabs) { box-sizing: border-box; width: min(48em, calc(100% - 32px)); margin-left: auto; margin-right: auto; }
+  /* Full width: the sheets too, not only the pane they are in. */
+  body.dpw-full .dpw-doc.dpw-tabbed > :not(.dpw-tabs) { width: calc(100% - 48px); }
   .dpw-tabs { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: stretch; gap: 2px; overflow-x: auto;
     margin-top: auto; padding: 0 .5em; background: #e9ebef; border-top: 1px solid #c8ccd2;
     font: 13px/1.4 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; }

@@ -10,6 +10,7 @@ import {
 } from '@docpresenter/base';
 import { dgm } from './messages.js';
 import { namedPair } from './shape-names.js';
+import { isListing } from './draw/listing.js';
 import { cellChanges, groupHead, isSwimGroup, laneRemoval } from './swim-edits.js';
 import { containerOf, members, EMPTY_CELL } from './arrange.js';
 import type { Container, DiagramFile, Item, LineRoute, Node, ShapeKind } from './model.js';
@@ -943,6 +944,16 @@ export function setNodeText(
     const head = groupHead(source, node);
     return { span: head, text: `group ${node.id} "${text.replace(/"/g, '\\"')}" {`, ...described(dgm('diagram.did.text')) };
   }
+  // A part that holds rows (a group of radio buttons, whose words are its
+  // caption) is renamed on its first line: the rows under it stay as written.
+  if (part !== undefined && node.items.length > 0 && source !== undefined) {
+    const written = sliceBytes(source, node.span.start, node.span.end);
+    const open = written.indexOf('{');
+    const head = `${node.id}${gapOf(node, source)}${part}:${text === '' ? ' ' : `"${text}" `}`;
+    return {
+      span: node.span, text: head + written.slice(open), ...described(dgm('diagram.did.text')),
+    };
+  }
   const line = node.shape === 'group'
     ? groupText({ ...node, text }, node.children, indentBefore(file, source, node.span.start))
     : part !== undefined
@@ -978,7 +989,11 @@ export function setNodeStyle(
   declarations: Readonly<Record<string, string | undefined>>,
 ): Edit {
   find(file, id);
-  const merged = new Map(file.style.get(id) ?? []);
+  // What the shape is drawn with says whether anything changes; what its line
+  // says is what is written back. The two differ by what its part gives it,
+  // which stays in the library and is not copied into the drawing.
+  const drawn = file.style.get(id);
+  const merged = new Map((file.ownStyle ? file.ownStyle.get(id) : drawn) ?? []);
   let moved = false;
   for (const [property, value] of Object.entries(declarations)) {
     // Written out rather than with `||=`: that short-circuits, and the thing on
@@ -987,7 +1002,7 @@ export function setNodeStyle(
       if (merged.delete(property)) moved = true;
       continue;
     }
-    if (merged.get(property) !== value) moved = true;
+    if ((drawn?.get(property) ?? merged.get(property)) !== value) moved = true;
     merged.set(property, value);
   }
   if (!moved) throw new DiagramEditError(dgm('diagram.edit.sameLook'));
@@ -1037,14 +1052,24 @@ export function setItems(
   file: DiagramFile, source: string, id: string, items: readonly Item[],
 ): Edit {
   const node = find(file, id);
-  const text = sliceBytes(source, node.span.start, node.span.end);
+  // Rows are written under a part (`id part: {`). Under any other shape the
+  // block is not something the format reads, and the whole drawing would stop
+  // being readable. A shape that only shows the picture of one — the group of
+  // radio buttons from the pictures, say — is written as that part from its
+  // first row on, keeping its words.
+  const part = rowsPart(file, id);
+  if (part === undefined) throw new DiagramEditError(dgm('diagram.edit.rowsNeedPart', { id }));
+  const own = file.partOf.has(id);
+  const text = own
+    ? sliceBytes(source, node.span.start, node.span.end)
+    : `${id} ${part}:${node.text === '' || node.text === id ? '' : `"${node.text}"`}`;
   const open = text.indexOf('{');
   const head = open < 0 ? `${text.trimEnd()} {` : text.slice(0, open + 1);
   // A list with nothing in it is written without a block at all: an empty pair
   // of braces is a thing someone would have to read and then ignore.
   if (items.length === 0) {
     const bare = head.replace(/\s*\{$/, '');
-    if (bare === text) throw new DiagramEditError(dgm('diagram.edit.alreadyEmpty'));
+    if (bare === text && own) throw new DiagramEditError(dgm('diagram.edit.alreadyEmpty'));
     return { span: node.span, text: bare, ...described(dgm('diagram.did.items')) };
   }
 
@@ -1052,10 +1077,10 @@ export function setItems(
   const rows = lines.slice(1, -1).filter(one => one.trim() !== '');
   const indents = [...new Set(rows.map(one => one.length - one.trimStart().length))].sort(
     (a, b) => a - b);
-  const own = /[ \t]*$/.exec(sliceBytes(source, 0, node.span.start))?.[0] ?? '';
-  const base = indents[0] ?? own.length + 2;
+  const indent = /[ \t]*$/.exec(sliceBytes(source, 0, node.span.start))?.[0] ?? '';
+  const base = indents[0] ?? indent.length + 2;
   const step = (indents[1] ?? base + 2) - base;
-  const close = lines.length > 1 ? /^\s*/.exec(lines[lines.length - 1] ?? '')?.[0] ?? own : own;
+  const close = lines.length > 1 ? /^\s*/.exec(lines[lines.length - 1] ?? '')?.[0] ?? indent : indent;
 
   const written = items.map(item =>
     ' '.repeat(base + Math.max(0, item.depth) * Math.max(1, step))
@@ -1063,6 +1088,23 @@ export function setItems(
   const next = `${head}\n${written.join('\n')}\n${close}}`;
   if (next === text) throw new DiagramEditError(dgm('diagram.edit.sameItems'));
   return { span: node.span, text: next, ...described(dgm('diagram.did.items')) };
+}
+
+/**
+ * The part a shape's rows are written under: its own, or — for a shape that
+ * only shows the picture of a tree, a list, a menu or a group of radio
+ * buttons — the library's part drawn with that picture. Undefined when the
+ * shape can hold no rows.
+ */
+export function rowsPart(file: DiagramFile, id: string): string | undefined {
+  const own = file.partOf.get(id);
+  if (own !== undefined) return own;
+  const icon = file.style.get(id)?.get('icon')?.trim();
+  if (!isListing(icon)) return undefined;
+  for (const [name, part] of file.library) {
+    if (part.style.get('icon')?.trim() === icon) return name;
+  }
+  return undefined;
 }
 
 /** Rewrites which shape it is, by changing the brackets around the text. */

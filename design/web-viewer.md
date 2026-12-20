@@ -100,7 +100,7 @@ DocPresenter の組版でそのままプレビューが出るページを作る�
 | 項目 | 決定 |
 |---|---|
 | 公開先 | **このリポジトリの GitHub Pages**。`https://rintaro-sugishita.github.io/DocPresenter/view.html?src=<GitHub の URL>`（`/DocPresenter/` 直下でも同じページが開く）。配信は `.github/workflows/pages.yml` |
-| 正式版とプレビュー版（2026-12-16） | 根元が**正式版**（最新のタグ `web-v<版>` から作る）、`/preview/` が**プレビュー版**（`main` の今。左下に「プレビュー版」と出る）。正式版を出すのはタグの push。最初のタグまでは根元もプレビュー版。サインインを使うなら、OAuth アプリのリダイレクト先に `/preview/view.html` も足す |
+| 正式版とプレビュー版（2026-12-16、2026-12-19 改） | **タグの push で出す**（`main` へのマージでは出さない）。根元が**正式版**（偶数マイナーの最新のタグ）、`/preview/` が**プレビュー版**（プレリリース＝奇数マイナーを含む最新のタグ。左下に「プレビュー版」と出る）。タグは拡張機能と同じ `ext-v<版>`（`tools/tag-release.mjs` が付ける）で、Web だけ出すなら `web-v<版>`。正式版のタグがまだ無いあいだは根元もプレビュー版。Pages の環境 `github-pages` の配置規則で、これらのタグを許可しておく。サインインを使うなら、OAuth アプリのリダイレクト先に `/preview/view.html` も足す |
 | 手元で動かす | `tools/web-viewer.bat`（Windows）/ `tools/web-viewer.sh`（macOS・Linux）。ビルドして `tools/serve-web-viewer.mjs` で `out/web` を `localhost` に配り、ブラウザを開く。`file://` では開けない（モジュールの読み込みと設定の取得が止まる） |
 | ドメイン | 取得しない。`github.io` のまま |
 | `.dgm` 単体の URL | **受け付ける**。図だけを 1 枚の文書として出す（その場で `@import` 1 行の文書を組み立てる） |
@@ -130,7 +130,7 @@ DocPresenter の組版でそのままプレビューが出るページを作る�
 | `tree/` | 同 `viewableUnder` | フォルダの下の `.md` と `.dgm`（`.docpresenter/` などの道具の置き場は除く）。リンクは SHA 固定 |
 | 画面 | [packages/app-web/src/viewer.ts](../packages/app-web/src/viewer.ts) | 本文はビルドの HTML 出力の body。テーマはリポジトリのもの（`themeOf`）→ 同梱。Mermaid は `@docpresenter/editor/mermaid` |
 | PDF | [pdf.ts](../packages/app-web/src/pdf.ts) ＋ [fonts.ts](../packages/app-web/src/fonts.ts)（押したときに読み込む） | 組版は画面と同じ。フォントは**閲覧者の PC のもの**をローカルフォント API（`queryLocalFonts`、Chrome / Edge）で読む。使えないブラウザでは理由を出して作らない。レビュー指摘も注釈として載る（`.review.yml` を押したときに取る） |
-| 束ね・配信 | [tools/build-web-viewer.mjs](../tools/build-web-viewer.mjs) → `out/web/`、[.github/workflows/pages.yml](../.github/workflows/pages.yml) | `view.html`（と同じ中身の `index.html`）・`viewer.js`・`harfbuzz-subset.wasm`。既定ブランチへの push で Pages に出る |
+| 束ね・配信 | [tools/build-web-viewer.mjs](../tools/build-web-viewer.mjs) → `out/web/`、[.github/workflows/pages.yml](../.github/workflows/pages.yml) | `view.html`（と同じ中身の `index.html`）・`viewer.js`・`harfbuzz-subset.wasm`。タグ（`ext-v*`・`web-v*`）の push で Pages に出る |
 | 検証 | `packages/app-web/test/`（単体 27 件）、[tools/check-web-viewer.mjs](../tools/check-web-viewer.mjs)（ブラウザ 28 項目） | ブラウザ検証は GitHub を sample/ で差し替え、`/` 入りブランチ・図・画像・Mermaid・PDF・`.dgm`・フォルダ・404・回数制限・電話の幅を見る |
 
 **公開に要る設定**：リポジトリの Settings → Pages → Source を「GitHub Actions」にする。リポジトリが非公開のままでも、

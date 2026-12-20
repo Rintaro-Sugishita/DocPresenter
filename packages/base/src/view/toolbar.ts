@@ -1,5 +1,7 @@
-// The formatting bar. The stylesheet anchors it to the top of the block being
-// edited; a host that can find the caret (the document's Markdown box) moves
+// The formatting bar. It shows only while some text is selected: with a bare
+// caret it would cover the lines around it for nothing, and the marks it
+// applies (Ctrl+B and the like) are there from the keyboard anyway. The
+// stylesheet anchors it to the top of the block being edited; a host that can find the caret (the document's Markdown box) moves
 // it to just above the caret, so a long block need not be climbed to reach it.
 //
 // The same bar serves a paragraph and an open table cell, because a cell holds
@@ -12,7 +14,10 @@ import { BASE_MESSAGES } from '../messages.js';
 
 export interface Toolbar {
   readonly element: HTMLElement;
-  /** Re-reads the text box and lights up whatever is already applied. */
+  /**
+   * Re-reads the text box and lights up whatever is already applied; hides
+   * the bar while nothing is selected.
+   */
   sync(text: string, start: number, end: number): void;
 }
 
@@ -72,6 +77,7 @@ export function createToolbar(
   return {
     element: bar,
     sync(text, start, end) {
+      bar.hidden = start === end;
       const state: InlineState = inlineStateAt(text, start, end);
       colour = state.color;
       for (const { mark, node } of buttons) {

@@ -343,6 +343,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     const own: MenuItem[] = readOnly || !nameable(figure) ? [] : [
       { label: t('editor.figure.button'), run: () => openNames(figure) },
       { label: t('editor.delete.button'), run: () => openDelete(figure) },
+      ...printZoomItems(figure),
     ];
     if (own.length + more.length === 0) return;
     event.preventDefault();
@@ -351,6 +352,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   const tabbar = element('div', 'dp-tabbar');
   tabbar.setAttribute('role', 'tablist');
   root.append(pane, tabbar);
+  /** How large the pages are shown now (Ctrl+wheel), 1 for as written. */
+  let pageZoom = 1;
   attachPageZoom();
   // The words selected, marked elsewhere on the page; and Ctrl+F.
   const finder = createFind({
@@ -936,6 +939,40 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
 
   // --- 図の拡大・縮小 ----------------------------------------------------------
 
+  /**
+   * The zoom on screen made the drawing's size on paper (`{zoom="150%"}`), and
+   * taking that back. Zooming alone only changes the screen: the author fixes
+   * it here, on purpose. Once fixed, the screen fits the drawing again, which
+   * is now the size it prints at.
+   */
+  function printZoomItems(figure: HTMLElement): MenuItem[] {
+    const span = spanOf(figure);
+    const key = figure.dataset['path'];
+    if (!span || !key || !figure.querySelector('.dp-zoom-frame > svg.dp-diagram')) return [];
+    const line = sliceBytes(source, span.start, span.end);
+    const fixed = importAttribute(line, 'zoom');
+    const shown = zooms.get(key);
+    const write = (value: string | undefined): void => {
+      const written = setImportAttribute(line, 'zoom', value);
+      if (written === line) return;
+      zooms.delete(key);
+      commit(() => ({
+        span, text: written,
+        ...described(value === undefined ? ed('editor.did.unzoom') : ed('editor.did.zoom.set', { value })),
+      }), active);
+    };
+    const items: MenuItem[] = [];
+    if (shown !== undefined) {
+      // The zoom on screen is against the drawing's own size (its viewBox),
+      // as a fixed zoom is, so it is written as it reads.
+      const value = `${Math.round(shown * 100)}%`;
+      items.push({ label: t('editor.figure.zoomFix', { value }), run: () => write(value === '100%' ? undefined : value) });
+    }
+    if (fixed !== undefined) items.push({ label: t('editor.figure.zoomClear', { value: fixed }), run: () => write(undefined) });
+    return items;
+  }
+
+
   /** How far each drawing is zoomed, by its path, so a redraw keeps it. */
   const zooms = new Map<string, number | undefined>();
 
@@ -1427,6 +1464,10 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     const pressed = press;
     press = undefined;
     const share = pressed ? pressShare(host, before, pressed) : undefined;
+    // The words either side of the press, read off the block as drawn: the
+    // caret goes between the same words in the source, so one press both opens
+    // the block and puts the caret where it was pressed.
+    const words = pressed && !fresh ? wordsAround([host, ...merged], pressed) : undefined;
 
     // Prose is written in a box that shows what its marks do; the source of a
     // drawing or a table is not Markdown, and is written in a plain one.
@@ -1501,7 +1542,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     // The caret is placed before the box takes focus: placed after, the
     // browser scrolls the page to show it, from wherever the page was while
     // the box replaced the block — which, for a long block, is the top.
-    const caret = fresh ? area.value.length : Math.round((share ?? 0) * area.value.length);
+    const near = Math.round((share ?? 0) * area.value.length);
+    const caret = fresh ? area.value.length : (words ? placeBetween(area.value, words, near) : undefined) ?? near;
     area.setSelectionRange(caret, caret);
     keepInView(host, before, area, share ?? 0);
     area.focus({ preventScroll: true });
@@ -1517,26 +1559,61 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     area.addEventListener('input', () => { update(); suggestions?.update(); });
     // A full-width bracket (「 and the like) comes through the input method,
     // which has already put it in place of the selection by the time it is
-    // confirmed. The selection is remembered as the composition starts, and
-    // when what was confirmed is the opening half of a pair, the words go
-    // back inside it. A bracket typed without composing comes as one input.
-    let composingOver: { start: number; end: number; words: string } | undefined;
+    // confirmed. The selection is remembered before the composition starts —
+    // at the key that starts it, since an input method may take the selection
+    // away before it says it has started — and when what was confirmed is the
+    // opening half of a pair, the words go back inside it. Where the bracket
+    // ended up is read by comparing the text once the confirmation has
+    // landed with the text from before, not worked out from where the
+    // selection was or where the caret says it is: Chrome may take more than
+    // the selection (the line break before a word at the start of a line)
+    // and report the caret off by as much. What it took besides the words is
+    // put back. Nothing is done unless the bracket is all that came in.
+    // A bracket typed without composing comes as one input.
+    type Held = { start: number; end: number; words: string; text: string };
+    let composingOver: Held | undefined;
+    let keyedOver: Held | undefined;
+    const held = (): Held | undefined => path === undefined && area.selectionStart !== area.selectionEnd
+      ? {
+        start: area.selectionStart, end: area.selectionEnd,
+        words: area.value.slice(area.selectionStart, area.selectionEnd), text: area.value,
+      }
+      : undefined;
+    area.addEventListener('keydown', event => {
+      // 229 / "Process": the key went to the input method.
+      if (!event.isComposing && (event.key === 'Process' || event.keyCode === 229)) keyedOver = held();
+    }, true);
     area.addEventListener('compositionstart', () => {
-      composingOver = path === undefined && area.selectionStart !== area.selectionEnd
-        ? { start: area.selectionStart, end: area.selectionEnd, words: area.value.slice(area.selectionStart, area.selectionEnd) }
-        : undefined;
+      composingOver = held() ?? keyedOver;
+      keyedOver = undefined;
     });
     area.addEventListener('compositionend', event => {
       const over = composingOver;
       composingOver = undefined;
-      if (!over || !Object.hasOwn(WRAP_PAIRS, event.data)) return;
-      if (area.value.slice(over.start, over.start + event.data.length) !== event.data) return;
-      // Worked out on the text as it was, then written over the bracket alone.
-      const wrapped = wrapSelection(over.words, 0, over.words.length, event.data)!;
-      change({
-        start: over.start, end: over.start + event.data.length, text: wrapped.text,
-        select: { start: over.start + wrapped.select.start, end: over.start + wrapped.select.end },
-      });
+      const typed = event.data;
+      if (!over || !Object.hasOwn(WRAP_PAIRS, typed)) return;
+      owner.defaultView?.setTimeout(() => {
+        if (editing?.area !== area) return;
+        // What changed, from the two texts: the same up to some point, the
+        // same again from some point on, the bracket between. Neither end
+        // reaches into the words, which were taken out.
+        const before = over.text;
+        const now = area.value;
+        let same = 0;
+        while (same < over.start && same < now.length && now[same] === before[same]) same++;
+        let tail = 0;
+        while (tail < before.length - over.end && tail < now.length - same
+          && now[now.length - 1 - tail] === before[before.length - 1 - tail]) tail++;
+        const end = now.length - tail;
+        if (now.slice(same, end) !== typed) return;
+        const wrapped = wrapSelection(over.words, 0, over.words.length, typed)!;
+        // What the browser took besides the words (a line break before them) is put back.
+        const lead = before.slice(same, over.start);
+        change({
+          start: same, end, text: lead + wrapped.text + before.slice(over.end, before.length - tail),
+          select: { start: same + lead.length + wrapped.select.start, end: same + lead.length + wrapped.select.end },
+        });
+      }, 0);
     });
     area.addEventListener('beforeinput', event => {
       if (path !== undefined || event.isComposing || event.inputType !== 'insertText' || event.data === null) return;
@@ -1615,6 +1692,41 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   }
 
   /**
+   * While the pages are zoomed, the page keeps the width it has at 100%, so
+   * it grows as a picture of itself would: the same lines, the same figures
+   * and tables at the same share of the page, only larger — and the type
+   * drawn again at the new size, not stretched. Left to lay itself out, a
+   * page as wide as its place would be laid out again in less room: the lines
+   * broken elsewhere, the drawings shrunk to fit, the page spilling out.
+   *
+   * The width at 100% is measured on a probe that is not zoomed: a page of no
+   * height with the page's own paper, beside it in the pane.
+   *
+   * A page as wide as its place (full width) is held only when it grows.
+   * Made smaller it is as wide as its place still, as the switch promises:
+   * held, it would shrink into a strip with the rest of the pane left empty.
+   */
+  function holdPageWidth(): void {
+    const page = pane.querySelector<HTMLElement>(':scope > .dp-page:not(.dp-page-probe)');
+    if (pageZoom === 1 || !page || (fullWidth && pageZoom < 1)) {
+      delete pane.dataset['pageZoomed'];
+      pane.style.removeProperty('--dp-page-held-width');
+      return;
+    }
+    const probe = element('div', 'dp-page dp-page-probe');
+    const paper = page.dataset['paper'];
+    if (paper !== undefined) probe.dataset['paper'] = paper;
+    probe.setAttribute('style', page.getAttribute('style') ?? '');
+    probe.setAttribute('aria-hidden', 'true');
+    pane.append(probe);
+    const width = probe.getBoundingClientRect().width;
+    probe.remove();
+    if (!(width > 0)) return;
+    pane.style.setProperty('--dp-page-held-width', `${width}px`);
+    pane.dataset['pageZoomed'] = '';
+  }
+
+  /**
    * Ctrl+wheel (and a pinch, which arrives as one) makes the pages larger or
    * smaller, in the steps a browser takes. A drawing zooms itself under the
    * pointer, as it always has; the pages zoom everywhere else. While they are
@@ -1633,7 +1745,20 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     root.append(badge);
     show();
 
+    // The width at 100% follows the place the pages are shown in.
+    const view = owner.defaultView;
+    if (view && 'ResizeObserver' in view) {
+      let width = 0;
+      new view.ResizeObserver(() => {
+        if (pane.clientWidth === width) return;
+        width = pane.clientWidth;
+        if (pageZoom !== 1) holdPageWidth();
+      }).observe(pane);
+    }
+
     function show(): void {
+      pageZoom = zoom;
+      holdPageWidth();
       pane.style.setProperty('--dp-page-zoom', String(zoom));
       const percent = String(Math.round(zoom * 100));
       badge.textContent = `${percent}%`;
@@ -2234,6 +2359,100 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   }
 
   /**
+   * The text of a drawn block just before and just after a point in it, each
+   * up to the line's end: what the reader saw either side of where they pressed.
+   * A line break drawn as `<br>`, or between blocks, counts as one, so the
+   * words of the line above are never taken for the start of this one.
+   */
+  function wordsAround(
+    blocks: readonly HTMLElement[], at: { x: number; y: number },
+  ): { before: string; after: string } | undefined {
+    const doc = owner as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    };
+    let node: Node | undefined;
+    let offset = 0;
+    const position = doc.caretPositionFromPoint?.(at.x, at.y);
+    if (position) { node = position.offsetNode; offset = position.offset; } else {
+      const range = owner.caretRangeFromPoint?.(at.x, at.y);
+      if (range) { node = range.startContainer; offset = range.startOffset; }
+    }
+    // The box may hold several blocks (a heading and the prose under it);
+    // the words are read off the one pressed.
+    const host = node && blocks.find(one => one.contains(node!));
+    if (!node || !host) return undefined;
+    // The point as a text node and an offset in it: a point between elements
+    // is the start of what follows it.
+    if (node.nodeType !== Node.TEXT_NODE) {
+      const child = node.childNodes[offset];
+      node = child ?? node;
+      offset = 0;
+    }
+    let before = '';
+    let after = '';
+    let past = false;
+    const walk = (at: Node): void => {
+      if (at === node) past = true;
+      if (at.nodeType === Node.TEXT_NODE) {
+        const data = (at as Text).data;
+        if (at === node) { before += data.slice(0, offset); after += data.slice(offset); } else if (past) after += data; else before += data;
+        return;
+      }
+      if (at.nodeName === 'BR') { if (past) after += '\n'; else before += '\n'; return; }
+      const block = at !== host && at instanceof HTMLElement
+        && /^(P|DIV|LI|H[1-6]|TR|BLOCKQUOTE|PRE|UL|OL|TABLE)$/.test(at.tagName);
+      if (block) { if (past) after += '\n'; else before += '\n'; }
+      for (const child of [...at.childNodes]) walk(child);
+      if (block) { if (past) after += '\n'; else before += '\n'; }
+    };
+    walk(host);
+    before = before.split('\n').pop()!.slice(-WORDS_AROUND);
+    after = after.split('\n')[0]!.slice(0, WORDS_AROUND);
+    return before === '' && after === '' ? undefined : { before, after };
+  }
+
+  /**
+   * Where in a block's source the caret goes for the words either side of a
+   * press. Every place in the source is scored by how many of the words before
+   * end there and how many after start there, a mark the page does not show
+   * (`**`, `_`, `` ` ``) skipped over on the way; reaching the start or the end
+   * of the line as the page did counts too. The best place wins, and of places
+   * as good, the one nearest `near`.
+   */
+  function placeBetween(text: string, words: { before: string; after: string }, near: number): number | undefined {
+    const MARK = /[*_~`]/;
+    const score = (at: number): number => {
+      let got = 0;
+      let i = at - 1;
+      let j = words.before.length - 1;
+      while (i >= 0 && j >= 0) {
+        if (text[i] === words.before[j]) { got++; i--; j--; } else if (MARK.test(text[i]!)) i--; else break;
+      }
+      while (i >= 0 && MARK.test(text[i]!)) i--;
+      if (j < 0 && words.before.length < WORDS_AROUND && (i < 0 || text[i] === '\n')) got++;
+      i = at;
+      j = 0;
+      while (i < text.length && j < words.after.length) {
+        if (text[i] === words.after[j]) { got++; i++; j++; } else if (MARK.test(text[i]!)) i++; else break;
+      }
+      while (i < text.length && MARK.test(text[i]!)) i++;
+      if (j === words.after.length && words.after.length < WORDS_AROUND && (i === text.length || text[i] === '\n')) got++;
+      return got;
+    };
+    let best: number | undefined;
+    let bestScore = 0;
+    for (let at = 0; at <= text.length; at++) {
+      const got = score(at);
+      if (got > bestScore || (got === bestScore && best !== undefined && Math.abs(at - near) < Math.abs(best - near))) {
+        best = at;
+        bestScore = got;
+      }
+    }
+    // One letter alike is chance, not the place pressed.
+    return bestScore >= Math.min(2, words.before.length + words.after.length) ? best : undefined;
+  }
+
+  /**
    * Puts the block back where it was on screen once its source has replaced
    * it, then makes sure the caret's line is showing.
    */
@@ -2588,6 +2807,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       }
     }
     pane.replaceChildren(page);
+    holdPageWidth();
     // The left margin of a turned sheet, in pixels once for every block: in
     // `em` each block would work it out from its own size of type, and a
     // heading would stand out further than the paragraph under it.
@@ -3203,3 +3423,6 @@ function injectStyle(document: Document): void {
   // KaTeX's own, apart: its fonts make it large, and it paints no colours to turn round.
   injectMathStyle(document);
 }
+
+/** How many characters either side of a press are matched against a block's source. */
+const WORDS_AROUND = 12;

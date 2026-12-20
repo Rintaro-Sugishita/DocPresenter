@@ -14,7 +14,7 @@
 // a slide.
 
 import {
-  EDITOR_MESSAGES, attachReviewCards, cellAnchor, clearReviews, layoutBubbles, nodeAnchor, paintReviews, selectionAnchor,
+  EDITOR_MESSAGES, attachReviewCards, cellAnchor, clearReviews, hasBubbles, layoutBubbles, nodeAnchor, paintReviews, selectionAnchor,
   tagChips,
   type PlacedNote, type ReviewNote, type SheetView,
 } from '@docpresenter/editor';
@@ -115,7 +115,8 @@ export function createReviewUi(options: ReviewUiOptions) {
       // The list beside the page says what each comment is: on the page, a
       // tab is enough to say one is there.
       const compact = !!panel && !panel.hidden;
-      pane?.classList.toggle('dp-with-bubbles', shown.length > 0);
+      // Room beside the page only for bubbles on the sheets showing now.
+      pane?.classList.toggle('dp-with-bubbles', shown.length > 0 && hasBubbles(page, shown));
       pane?.classList.toggle('dp-bubbles-compact', compact);
       layoutBubbles(page, shown, { locale: options.locale(), onPick: key => pick(key), compact });
     });

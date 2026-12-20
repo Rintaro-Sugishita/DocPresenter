@@ -641,9 +641,13 @@ export function createGrid(options: GridOptions): Grid {
         showChoices();
       }
     });
-    input.addEventListener('select', () => {
-      if (editing) toolbar.sync(input.value, input.selectionStart ?? 0, input.selectionEnd ?? 0);
-    });
+    // The bar shows only while some text is selected, so it is read again
+    // whenever the selection may have changed or collapsed.
+    for (const name of ['select', 'keyup', 'mouseup'] as const) {
+      input.addEventListener(name, () => {
+        if (editing) toolbar.sync(input.value, input.selectionStart ?? 0, input.selectionEnd ?? 0);
+      });
+    }
     input.addEventListener('blur', () => {
       // A blur caused by the box being taken off the page is not the author
       // leaving the cell; whatever was open has already been written back.

@@ -18,7 +18,17 @@ await page.click('.dp-prose p');
 await page.waitForTimeout(200);
 const opened = await page.$eval('.dp-block-source', el => el.value);
 check('本文をクリックすると markdown が開く', opened.startsWith('本書は、会員向け'), opened.slice(0, 20));
-check('書式バーが出る', await page.isVisible('.dp-format-bar'));
+check('文字を選ぶまで書式バーは出ない', !(await page.isVisible('.dp-format-bar')));
+await page.$eval('.dp-block-source', el => {
+  el.setSelectionRange(0, 3);
+  el.dispatchEvent(new Event('select', { bubbles: true }));
+});
+check('文字を選ぶと書式バーが出る', await page.isVisible('.dp-format-bar'));
+await page.$eval('.dp-block-source', el => {
+  el.setSelectionRange(3, 3);
+  el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'ArrowRight' }));
+});
+check('選択を外すと書式バーは消える', !(await page.isVisible('.dp-format-bar')));
 
 // 「認証機能」を選んで太字にする。
 const select = async word => {

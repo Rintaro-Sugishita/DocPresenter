@@ -70,11 +70,43 @@ export function insertRow(table: TableFile, at: number): Edit {
 export function removeRow(table: TableFile, at: number): Edit {
   if (table.rows.length <= 1) throw new TableEditError(ed('editor.table.lastRow'));
   const line = lineOf(table, at);
+  // A merged cell that starts on this row and runs below it is handed down:
+  // the row below takes what this row held (its text, or `<` where the cell
+  // also spans to the right) in place of its `^`, which would otherwise point
+  // at nothing.
+  const next = table.rows[at + 1]?.line;
+  const handed = next === undefined ? undefined : handDown(line.text, next.text);
+  if (next && handed !== undefined) {
+    return {
+      span: { start: line.start, end: next.span.end },
+      text: handed,
+      ...described(ed('editor.did.removeRow')),
+    };
+  }
   // Take the newline on one side so no blank line is left behind.
   const span = at > 0
     ? { start: lineOf(table, at - 1).end, end: line.end }
     : { start: line.start, end: line.end + table.lineEnding.length };
   return { span, text: '', ...described(ed('editor.did.removeRow')) };
+}
+
+/**
+ * The row below a removed one with every `^` that pointed into the removed
+ * row replaced by what the removed row held there; undefined when there is
+ * none. A `^` under another `^` points further up and is left as it is.
+ */
+function handDown(removed: string, below: string): string | undefined {
+  const gone = splitFields(removed).map(f => f.trim());
+  let text = below;
+  let changed = false;
+  splitFields(below).forEach((field, c) => {
+    if (field.trim() !== MERGE_UP) return;
+    const held = gone[c] ?? '';
+    if (held === MERGE_UP) return;
+    text = replaceField(text, c, held);
+    changed = true;
+  });
+  return changed ? text : undefined;
 }
 
 export function insertColumn(table: TableFile, at: number, header = ''): Edit {
@@ -87,7 +119,16 @@ export function insertColumn(table: TableFile, at: number, header = ''): Edit {
 
 export function removeColumn(table: TableFile, at: number): Edit {
   if (table.columns.length <= 1) throw new TableEditError(ed('editor.table.lastColumn'));
-  return rewriteGrid(table, text => removeField(text, at), ed('editor.did.removeColumn'));
+  // As with a row: a merged cell that starts in this column and runs to the
+  // right is handed to the column beside it, in place of its `<`.
+  return rewriteGrid(table, (text, index) => {
+    if (index >= 2) {
+      const fields = splitFields(text).map(f => f.trim());
+      const held = fields[at] ?? '';
+      if (fields[at + 1] === MERGE_LEFT && held !== MERGE_LEFT) text = replaceField(text, at + 1, held);
+    }
+    return removeField(text, at);
+  }, ed('editor.did.removeColumn'));
 }
 
 /**

@@ -141,6 +141,23 @@ describe('レーンの編集は、その行だけを変える', () => {
     expect(() => removeRow(file, SOURCE, 0)).toThrow();
   });
 
+  it('グループの図形をすべて消すと、グループも消えて段が空く', () => {
+    const removed = applyEdit(SOURCE, removeNodes(file, SOURCE, ['pick', 'pack']));
+    expect(removed).not.toContain('group prep');
+    const after = parseDiagram(removed);
+    // 4 段目の倉庫レーン（店舗レーンには ship がある）。
+    expect(stepsEmpty(after, 3, 1, [2])).toBe(true);
+    expect(() => removeSteps(after, removed, 3, 1, [2])).not.toThrow();
+  });
+
+  it('中身の無いグループだけの段は空の段として消せる', () => {
+    const hollow = SOURCE.replace('      pick [ピック]\n      pack [梱包]\n', '');
+    const after = parseDiagram(hollow);
+    expect(stepsEmpty(after, 3, 1, [2])).toBe(true);
+    const back = applyEdit(hollow, removeSteps(after, hollow, 3, 1, [2]));
+    expect(back).not.toContain('group prep');
+  });
+
   it('移すと、元の行が空行に、行き先の空行がその図形になる。ほかの行は変わらない', () => {
     const moved = applyEdit(SOURCE, moveToCell(file, SOURCE, ['check'], { row: 1, column: 0 }));
     expect(steps(moved)).toMatchObject({ check: '2@cust', accept: '2@shop', ship: '4@shop', recv: '5@cust' });

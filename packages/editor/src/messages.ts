@@ -108,6 +108,8 @@ export const EDITOR_MESSAGES = defineMessages({
   'editor.did.alignCenter': '中央揃え',
   'editor.did.alignRight': '右揃え',
   'editor.did.unwidth': '幅の指定を解除',
+  'editor.did.zoom.set': '印刷倍率を {value} に変更',
+  'editor.did.unzoom': '印刷倍率の指定を解除',
   'editor.did.width.set': '幅を {value} に変更',
 
   // --- the sheet view ----------------------------------------------------------------
@@ -154,6 +156,8 @@ export const EDITOR_MESSAGES = defineMessages({
   'editor.append.menuRefer': '参照…',
   'editor.did.create': '{path} を作成',
   'editor.figure.button': '名前・キャプション・ラベル',
+  'editor.figure.zoomFix': '表示倍率（{value}）で印刷',
+  'editor.figure.zoomClear': '印刷倍率（{value}）を解除',
   'editor.figure.notes': '注釈',
   'editor.figure.notesTitle': '注釈の吹き出しの表示・非表示を切り替えます（非表示でも、図形にマウスを合わせると表示されます）',
   'editor.figure.buttonTitle': 'この図表のファイル名・キャプション・ラベルを変更します',
@@ -323,6 +327,8 @@ export const EDITOR_MESSAGES = defineMessages({
   'editor.did.alignCenter': 'Centre',
   'editor.did.alignRight': 'Align right',
   'editor.did.unwidth': 'Remove the width',
+  'editor.did.zoom.set': 'Set the print zoom to {value}',
+  'editor.did.unzoom': 'Remove the print zoom',
   'editor.did.width.set': 'Set the width to {value}',
 
   'editor.view.cannotOpen': 'Cannot open {path}',
@@ -368,6 +374,8 @@ export const EDITOR_MESSAGES = defineMessages({
   'editor.append.menuRefer': 'Reference…',
   'editor.did.create': 'Create {path}',
   'editor.figure.button': 'Name, caption, label',
+  'editor.figure.zoomFix': 'Print at the zoom shown ({value})',
+  'editor.figure.zoomClear': 'Remove the print zoom ({value})',
   'editor.figure.notes': 'Notes',
   'editor.figure.notesTitle': 'Show or hide the notes (hidden, a note still shows when the pointer rests on its shape)',
   'editor.figure.buttonTitle': "Change this figure's file name, caption and label",

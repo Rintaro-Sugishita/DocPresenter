@@ -1,4 +1,5 @@
-// The three controls whose picture is their contents: a tree, a list, a menu.
+// The controls whose picture is their contents: a tree, a list, a menu, and a
+// group of radio buttons.
 //
 // Every other picture in this package is fixed artwork — a router looks like a
 // router whatever it is called. These three do not: a tree with four branches
@@ -17,7 +18,7 @@ import type { Box } from '../layout.js';
 import type { Item } from '../model.js';
 
 /** The pictures drawn from rows, by the name a part points at them with. */
-export const LISTINGS = ['ui/tree', 'ui/list', 'ui/menu'] as const;
+export const LISTINGS = ['ui/tree', 'ui/list', 'ui/menu', 'ui/radios'] as const;
 export type Listing = (typeof LISTINGS)[number];
 
 export function isListing(icon: string | undefined): icon is Listing {
@@ -40,6 +41,22 @@ const PICKED = '#dce6f2';
 const MARK_COLOUR = '#5a6270';
 const TEXT = '#3a4048';
 
+// A group of radio buttons, as a GroupBox holds them: a frame with its caption
+// set into the top edge, and a button and its words a row. A radio button is
+// never alone — it is one choice of several, under a question — so the choices
+// are the rows of one shape, and the one picked (`*`) is the one turned on.
+/** How far down the frame's top edge the caption sits: half its line. */
+const CAPTION = 10;
+/** Room above the first row, under the caption. */
+const RADIO_TOP = 18;
+/** The circle's radius, and the room it and the gap after it take in a row. */
+const RADIO_R = 7;
+const RADIO_ROOM = 24;
+/** The room after a choice's words, before the next choice on the same line. */
+const ACROSS_GAP = 14;
+const GROUP_LINE = '#aeb4bd';
+const RADIO_MARK = '#2f6fb5';
+
 /**
  * A tree, a list or a menu bar, drawn from its rows.
  *
@@ -48,12 +65,57 @@ const TEXT = '#3a4048';
  * rows is what the screen will do, and pretending otherwise would be drawing
  * something that cannot happen.
  */
-export function listingArt(kind: Listing, box: Box, items: readonly Item[]): string {
+export function listingArt(kind: Listing, box: Box, items: readonly Item[], caption = '', across = false): string {
+  if (kind === 'ui/radios') return radioGroup(box, items, caption, across);
   const face = `<rect class="dp-listing-face" x="${n(box.x)}" y="${n(box.y)}"`
     + ` width="${n(box.width)}" height="${n(box.height)}" ${FACE}/>`;
   return kind === 'ui/menu'
     ? face + menuRows(box, items)
     : face + listRows(kind, box, items);
+}
+
+/**
+ * The group's frame, its caption in a gap of the top edge, and a radio button
+ * a row. Rows that do not fit are not drawn, as in a list; there is no bar,
+ * because a group of radio buttons does not scroll — it is drawn larger.
+ */
+function radioGroup(box: Box, items: readonly Item[], caption: string, across: boolean): string {
+  const top = box.y + CAPTION;
+  const words = caption.trim();
+  const gapFrom = box.x + 8;
+  const gapTo = words === '' ? gapFrom : Math.min(box.x + box.width - 6, gapFrom + textWidth(words, FONT) + 8);
+  const right = box.x + box.width;
+  const bottom = box.y + box.height;
+  // The frame drawn as one line round, broken where the caption is.
+  const frame = `<path class="dp-listing-face" d="M ${n(gapFrom)} ${n(top)} H ${n(box.x + 3)}`
+    + ` Q ${n(box.x)} ${n(top)} ${n(box.x)} ${n(top + 3)} V ${n(bottom - 3)}`
+    + ` Q ${n(box.x)} ${n(bottom)} ${n(box.x + 3)} ${n(bottom)} H ${n(right - 3)}`
+    + ` Q ${n(right)} ${n(bottom)} ${n(right)} ${n(bottom - 3)} V ${n(top + 3)}`
+    + ` Q ${n(right)} ${n(top)} ${n(right - 3)} ${n(top)} H ${n(gapTo)}"`
+    + ` fill="none" stroke="${GROUP_LINE}" stroke-width="1.3"/>`;
+  const marks: string[] = [frame];
+  if (words !== '') {
+    marks.push(`<text class="dp-listing-caption" x="${n(gapFrom + 4)}" y="${n(top)}" dominant-baseline="central"`
+      + ` font-size="${FONT}" fill="${TEXT}">${escapeHtml(words)}</text>`);
+  }
+  const boxes = rowBoxes('ui/radios', box, items, across);
+  items.forEach((item, i) => {
+    const row = boxes[i];
+    if (!row) return;
+    const middle = row.y + ROW / 2;
+    const cx = row.x + PAD / 2 + RADIO_R;
+    marks.push(`<circle cx="${n(cx)}" cy="${n(middle)}" r="${RADIO_R}" ${FACE}/>`);
+    if (item.picked) marks.push(`<circle cx="${n(cx)}" cy="${n(middle)}" r="3.5" fill="${RADIO_MARK}"/>`);
+    marks.push(`<text class="dp-listing-label" x="${n(row.x + textIndent('ui/radios', item))}"`
+      + ` y="${n(middle)}" dominant-baseline="central"`
+      + ` font-size="${FONT}" fill="${TEXT}">${escapeHtml(item.text)}</text>`);
+  });
+  return marks.join('');
+}
+
+/** Whether a group of radio buttons lays its choices side by side (`orientation: horizontal`). */
+export function isAcross(style: ReadonlyMap<string, string> | undefined): boolean {
+  return style?.get('orientation')?.trim() === 'horizontal';
 }
 
 /**
@@ -68,7 +130,7 @@ export function listingArt(kind: Listing, box: Box, items: readonly Item[]): str
  * the whole point of the mark.
  */
 export function rowBoxes(
-  kind: Listing, box: Box, items: readonly Item[],
+  kind: Listing, box: Box, items: readonly Item[], across = false,
 ): readonly (Box | undefined)[] {
   const found: (Box | undefined)[] = items.map(() => undefined);
   if (kind === 'ui/menu') {
@@ -81,6 +143,34 @@ export function rowBoxes(
       };
       x += width;
     }
+    return found;
+  }
+  if (kind === 'ui/radios' && across) {
+    // Side by side (`orientation: horizontal`), as a row of choices on one
+    // line is laid out: each as wide as its words, and a choice that would run
+    // past the right edge starts the next line, as a flow panel wraps.
+    const left = box.x + PAD;
+    const right = box.x + box.width - PAD;
+    let x = left;
+    let y = box.y + CAPTION + RADIO_TOP / 2;
+    for (const [i, item] of items.entries()) {
+      const width = Math.min(right - left, PAD / 2 + RADIO_ROOM + textWidth(item.text, FONT) + ACROSS_GAP);
+      if (x > left && x + width > right) { x = left; y += ROW; }
+      if (y + ROW > box.y + box.height - PAD / 2) break;
+      found[i] = { x, y, width, height: ROW, z: box.z, lines: [] };
+      x += width;
+    }
+    return found;
+  }
+  if (kind === 'ui/radios') {
+    // One under another below the caption, every one: a radio button has no branches to close.
+    const room = Math.max(0, Math.floor((box.height - CAPTION - RADIO_TOP - PAD / 2) / ROW));
+    items.slice(0, room).forEach((_, at) => {
+      found[at] = {
+        x: box.x + PAD, y: box.y + CAPTION + RADIO_TOP / 2 + at * ROW,
+        width: box.width - PAD * 2, height: ROW, z: box.z, lines: [],
+      };
+    });
     return found;
   }
   const open = openRows(items);
@@ -125,6 +215,7 @@ export function rowTextAt(
 
 /** How far into its row a row's words sit: its depth, and room for the mark. */
 function textIndent(kind: Listing, item: Item): number {
+  if (kind === 'ui/radios') return PAD / 2 + RADIO_ROOM;
   return PAD / 2 + (kind === 'ui/tree' ? item.depth * INDENT + MARK : 0);
 }
 
