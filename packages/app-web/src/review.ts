@@ -321,9 +321,7 @@ export function attachReview(options: WebReviewOptions): WebReview {
     if (options.existing.length === 0) theirs.append(note(t('web.review.noExisting')));
     for (const one of placed.filter(item => item.note.round !== 'draft')) theirs.append(entry(one));
     parts.push(theirs);
-    // The edge that widens the panel is the viewer's, not the list's: kept through each redraw.
-    const grip = panel.querySelector(':scope > .dpw-resize');
-    panel.replaceChildren(...parts, ...(grip ? [grip] : []));
+    panel.replaceChildren(...parts);
   };
 
   const note = (words: string): HTMLElement => {

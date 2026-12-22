@@ -128,6 +128,8 @@ layout {
   and screen parts such as buttons and inputs.
 - The right-click menu draws lines, groups, deletes, hands a shape back to the automatic layout, and more.
 - Pick several shapes to line up their edges or centres, or to spread them evenly.
+- **Draw a line**: press "+ Line", then click the shape it starts from and the shape it goes to. Click the background or press Esc to cancel.
+- In an automatic layout, a small slip while clicking does not move (and pin) a shape; only a clear drag does.
 - Drag the middle of a line to bend it and its end to connect it elsewhere. Arrowheads and line weight can be chosen.
 - In a flow drawing only the shapes you moved by hand are recorded; the rest stay laid out automatically.
 

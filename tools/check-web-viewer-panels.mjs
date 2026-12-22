@@ -172,6 +172,21 @@ await idle();
 // --- 指摘 ----------------------------------------------------------------------
 await page.click('.dpw-bar .dpw-review-toggle');
 await page.waitForSelector('.dpw-review .dpw-review-existing', { timeout: 30000 });
+// The edge that widens the comments stays in reach however far their list is scrolled.
+await page.addStyleTag({ content: '.dpw-review::after { content: ""; flex: none; height: 3000px; }' });
+for (const [scroll, says] of [[0, '指摘一覧の縁をドラッグして幅を変える'], [1500, '　一覧を下へスクロールしていても変えられる']]) {
+  await page.$eval('.dpw-review', (node, top) => { node.scrollTop = top; }, scroll);
+  const was = await page.locator('.dpw-review').boundingBox();
+  await page.mouse.move(was.x + 1, was.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(was.x - 59, was.y + 200, { steps: 5 });
+  await page.mouse.up();
+  const now = await page.locator('.dpw-review').boundingBox();
+  check(says, Math.abs(now.width - was.width - 60) < 4
+    && await page.$eval('.dpw-review', node => node.scrollTop) === scroll, `${was.width} → ${now.width}`);
+}
+await page.$eval('.dpw-review', node => { node.scrollTop = 0; });
+await page.dblclick('.dpw-resize-left');
 const existing = await page.$$eval('.dpw-review .dpw-review-existing .dpw-review-entry', nodes => nodes.length);
 check('「指摘」でリポジトリにある指摘を横に出す', existing === 4, `${existing} 件`);
 check('　ページにも印をつける', await page.$$eval('.dpw-doc [data-review]', nodes => nodes.length) > 0);

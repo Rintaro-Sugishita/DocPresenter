@@ -83,6 +83,19 @@ export type ToView =
   /** Somebody else changed a file — the document itself, or one it refers to. */
   | { readonly kind: 'file'; readonly path: string; readonly text: string }
   | { readonly kind: 'image'; readonly path: string; readonly url: string }
+  /** A file or a folder deleted, or moved away: what is held under that path is let go of. */
+  | { readonly kind: 'gone'; readonly path: string }
+  /**
+   * Files that came with a folder (moved in, or made by another program), as
+   * `open` hands them over. Added to what is held; a file held already is not
+   * touched, as its changes are told of one by one.
+   */
+  | {
+    readonly kind: 'arrived';
+    readonly files: Readonly<Record<string, string>>;
+    readonly images: Readonly<Record<string, string>>;
+    readonly workbooks: Readonly<Record<string, string>>;
+  }
   /** A workbook saved, or added: its bytes, base64. */
   | { readonly kind: 'workbook'; readonly path: string; readonly data: string }
   | { readonly kind: 'settings'; readonly commitKey: CommitKey; readonly colorScheme?: ColorScheme; readonly fullWidth?: boolean }

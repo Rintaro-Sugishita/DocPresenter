@@ -28,8 +28,9 @@ export const PAGE_STYLE = `
   }
   .dp-review-panel { position: relative; }
   .dp-review-panel[hidden] { display: none; }
-  /* The list's left edge, dragged to make it wider or narrower. */
-  .dp-review-resize { position: absolute; top: 0; bottom: 0; left: 0; width: 6px; cursor: col-resize; z-index: 2; }
+  /* The list's left edge, dragged to make it wider or narrower: beside the list and over its margin, so it does not scroll with it. */
+  .dp-review-resize { flex: 0 0 6px; margin-right: -6px; position: relative; cursor: col-resize; z-index: 2; touch-action: none; }
+  .dp-review-resize[hidden] { display: none; }
   .dp-review-resize:hover, body.dp-resizing .dp-review-resize { background: rgba(31, 95, 168, .25); }
   body.dp-resizing { cursor: col-resize; user-select: none; }
   /* Tags: shown on a comment, chosen on the form and in the list, and a way to narrow the list. */
@@ -107,5 +108,9 @@ export const PAGE_STYLE = `
   .dp-export .dp-width[aria-pressed="true"] { background: #e8f0fb; border-color: #1f5fa8; }
   .dp-export .dp-reload { font-size: 14px; line-height: 1; padding: 2px 7px; margin-right: 6px; }
   .dp-export button:disabled { color: #a7aeb8; cursor: default; }
-  .dp-export-status { margin-left: 8px; color: #5a6270; }
+  /* One line, cut short before any button gives up its room: the bar keeps its height. */
+  .dp-export-status {
+    margin-left: 8px; color: #5a6270; flex: 0 99999 auto; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
 `;

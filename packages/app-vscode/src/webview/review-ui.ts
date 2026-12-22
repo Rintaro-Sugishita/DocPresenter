@@ -65,6 +65,8 @@ export function createReviewUi(options: ReviewUiOptions) {
   let marks = saved.marks !== false;
   /** Whether the list beside the page is open, while reading with the comments shown. */
   let panelOpen = saved.panel !== false;
+  /** The edge the list is widened by, made once. */
+  let grip: HTMLElement | undefined;
   let panelWidth = clampWidth(saved.panelWidth ?? PANEL_WIDTH.initial);
   let notes: readonly ReviewNote[] = [];
   let placed: PlacedNote[] = [];
@@ -157,8 +159,12 @@ export function createReviewUi(options: ReviewUiOptions) {
       panelButton.setAttribute('aria-pressed', String(panelOpen));
     }
     if (!panel) return;
+    grip ??= resizer();
+    grip.title = t()('vscode.review.panelResize');
+    if (grip.nextSibling !== panel) panel.before(grip);
     const was = panel.hidden;
     panel.hidden = mode !== 'view' || !marks || !panelOpen;
+    grip.hidden = panel.hidden;
     // The page is narrower or wider now: the bubbles are placed again.
     if (was !== panel.hidden) layout();
     if (panel.hidden) return;
@@ -218,18 +224,20 @@ export function createReviewUi(options: ReviewUiOptions) {
     const empty = document.createElement('p');
     empty.textContent = t()('vscode.review.panelEmpty');
     panel.style.flexBasis = `${panelWidth}px`;
-    panel.replaceChildren(resizer(), heading, ...(used.length > 0 ? [filters] : []), ...(items.length > 0 ? items : [empty]));
+    panel.replaceChildren(heading, ...(used.length > 0 ? [filters] : []), ...(items.length > 0 ? items : [empty]));
   }
 
   /**
    * The edge of the list that is dragged to make it wider or narrower. The
    * width is remembered with the rest of the editor's state; a double press
    * puts it back.
+   *
+   * It stands beside the list, not in it: inside, it scrolled away with the
+   * comments, and a redraw while it was dragged took it out of the hand.
    */
   function resizer(): HTMLElement {
     const edge = document.createElement('div');
     edge.className = 'dp-review-resize';
-    edge.title = t()('vscode.review.panelResize');
     edge.setAttribute('role', 'separator');
     edge.setAttribute('aria-orientation', 'vertical');
     edge.addEventListener('pointerdown', event => {

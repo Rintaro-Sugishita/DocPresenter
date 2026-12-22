@@ -159,8 +159,8 @@ await page.waitForSelector('.dp-menu button');
 await page.click(item('線を引く'));
 await page.waitForTimeout(200);
 check('引き先を選ぶ状態になる',
-  (await page.textContent('.dp-sheet:not([hidden]) .dp-canvas-where')).includes('線を引く先'),
-  await page.textContent('.dp-sheet:not([hidden]) .dp-canvas-where'));
+  (await page.textContent('.dp-sheet:not([hidden]) .dp-canvas-connect-badge')).includes('つなぎ先'),
+  await page.textContent('.dp-sheet:not([hidden]) .dp-canvas-connect-badge'));
 await page.click(node('revoked'));
 await page.waitForTimeout(400);
 const linked = await source();

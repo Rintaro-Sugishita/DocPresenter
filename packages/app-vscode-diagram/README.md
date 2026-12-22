@@ -82,6 +82,8 @@ Right-click a `.dgm` → **"Open in DocPresenter Diagram"**, or press **Ctrl+K V
 - A gauge (`shape: gauge`) has a **"Gauge"** item on its right-click menu: how full (0–100%), the side it fills from
   (left, right, top, bottom) and the colour of the filled part. They are written into its style, as
   `level: 60%, level-from: bottom`.
+- **Draw a line**: press "+ Line", then click the shape it starts from and the shape it goes to. Click the background or press Esc to cancel.
+- In an automatic layout, a small slip while clicking does not move (and pin) a shape; only a clear drag does.
 - Right-click to draw a line, group, delete, or hand a shape back to the automatic layout. Pick several shapes to line
   them up or spread them evenly; drag the middle of a line to bend it.
 - Every gesture is written back as **one byte range** of the file, handed to VS Code as a `WorkspaceEdit`: undo, the

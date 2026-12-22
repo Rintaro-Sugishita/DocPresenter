@@ -6,7 +6,7 @@
 // the layout section. Automatic layout keeps the rest, which is the whole point
 // of the three-layer model: the mouse is for the exceptions.
 
-import { layOutDiagram, type Box } from '../layout.js';
+import { edgeLabelBox, layOutDiagram, type Box } from '../layout.js';
 import { containerOf, dropInto, rowRoles } from '../arrange.js';
 import type { DiagramFile, Item, Node as DiagramNode, ShapeKind } from '../model.js';
 import { drawnRoutes, renderDiagram } from '../draw/render.js';
@@ -109,6 +109,13 @@ const SNAP = 5;
 const GRID = 4;
 /** A press this short of a move is a selection, not a drag. */
 const THRESHOLD = 3;
+/**
+ * The same where the layout engine places the shape: a drag there writes a
+ * pin, and the shape is no longer placed for the author. A hand that shook on
+ * a click must not decide that, so it takes a move nobody makes by accident —
+ * and one let go this near to where it began has not moved either.
+ */
+const UNPINNED_THRESHOLD = 14;
 const MIN_SIZE = 16;
 /** An empty cell of a grid. */
 const EMPTY = '.';
@@ -385,6 +392,9 @@ export function createCanvas(options: CanvasOptions): Canvas {
   const bandBadge = element('div', 'dp-canvas-band-badge');
   bandBadge.textContent = t('diagram.canvas.bandModeOn');
   view.append(bandBadge);
+  const connectBadge = element('div', 'dp-canvas-band-badge dp-canvas-connect-badge');
+  connectBadge.hidden = true;
+  view.append(connectBadge);
   root.append(bar, view);
   showBandMode();
 
@@ -596,6 +606,27 @@ export function createCanvas(options: CanvasOptions): Canvas {
       }
     }
 
+    // Drawing a line: the shape it starts from, the one it would go to, and
+    // the line as it would run to the pointer.
+    if (connectOn) {
+      const from = boxOf(connecting);
+      const to = connectAt ? connectable(connectAt.target, connectAt) : undefined;
+      for (const [box, name] of [[from, 'dp-canvas-connect-from'], [boxOf(to), 'dp-canvas-connect-to']] as const) {
+        if (!box || (name === 'dp-canvas-connect-to' && to === connecting)) continue;
+        const mark = shape('rect', name);
+        place(mark, thick(box));
+        overlay.append(mark);
+      }
+      if (from && connectAt && to !== connecting) {
+        const rubber = shape('line', 'dp-canvas-rubber');
+        rubber.setAttribute('x1', String(from.x + from.width / 2));
+        rubber.setAttribute('y1', String(from.y + from.height / 2));
+        rubber.setAttribute('x2', String(connectAt.x));
+        rubber.setAttribute('y2', String(connectAt.y));
+        overlay.append(rubber);
+      }
+    }
+
     // In a swim, the cell a dragged shape would land in.
     if (file.grid && drag?.kind === 'move' && drag.moved && drag.id !== '' && !band) {
       const box = laid.boxes.get(drag.id);
@@ -731,10 +762,19 @@ export function createCanvas(options: CanvasOptions): Canvas {
    * distance rather than by a wide invisible shape over them: an invisible
    * shape would have to sit above the drawing, and would then take the presses
    * meant for whatever it crosses.
+   *
+   * A connection's label is the connection too. It is moved off the line to
+   * keep clear of the shapes, so being near the line does not cover it.
    */
   function edgeAt(at: { x: number; y: number }): { name: string; distance: number } | undefined {
     const near = 6 / scale();
     let best: { name: string; distance: number } | undefined;
+    for (const route of routes) {
+      const plate = edgeLabelBox(route);
+      if (plate && at.x >= plate.x && at.x <= plate.x + plate.width && at.y >= plate.y && at.y <= plate.y + plate.height) {
+        return { name: nameOf(route.edge), distance: 0 };
+      }
+    }
     for (const route of routes) {
       for (let i = 0; i + 1 < route.points.length; i++) {
         const distance = toSegment(at, route.points[i]!, route.points[i + 1]!);
@@ -1037,6 +1077,14 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const target = event.target as Element | null;
     // The text box and its bar sit over the drawing but are not part of it.
     if (target?.closest('.dp-canvas-text, .dp-format-bar')) return;
+    // Drawing a line, a press is one of its two ends and nothing else: no
+    // drag, no handle and no line under the pointer comes before it.
+    if (connectOn) {
+      event.stopPropagation();
+      stage.focus({ preventScroll: true });
+      connectPress(connectable(target, pointOn(event)), event.timeStamp);
+      return;
+    }
     // A note's balloon is dragged on its own, to put it a little elsewhere.
     const balloon = target?.closest<SVGGElement>('.dp-annotation');
     const noted = balloon?.getAttribute('data-annotation');
@@ -1131,7 +1179,6 @@ export function createCanvas(options: CanvasOptions): Canvas {
     if (bandMode() && !onHandle && !event.shiftKey) {
       event.stopPropagation();
       stage.focus({ preventScroll: true });
-      if (connecting !== undefined) { connecting = undefined; describe(); }
       band = { from: pointOn(event), to: pointOn(event) };
       bandStart = id ?? undefined;
       drag = {
@@ -1166,7 +1213,6 @@ export function createCanvas(options: CanvasOptions): Canvas {
     stage.focus({ preventScroll: true });
 
     if (id === undefined || id === null) {
-      if (connecting !== undefined) { connecting = undefined; describe(); }
       if (!event.shiftKey) pick([]);
       // An empty press starts a rubber band. Nothing is selected until it is
       // let go, so a stray click still just clears the selection.
@@ -1176,14 +1222,6 @@ export function createCanvas(options: CanvasOptions): Canvas {
         pointerId: event.pointerId, id: '', box: bandBox(), moved: false,
         by: { x: 0, y: 0 }, size: undefined,
       };
-      return;
-    }
-    // A connection is drawn by picking its two ends, so the second press is
-    // the line rather than a selection — the same shape again is a loop.
-    if (connecting !== undefined) {
-      const from = connecting;
-      connecting = undefined;
-      options.apply(() => connectNodes(file, source, from, id), [id]);
       return;
     }
     if (event.shiftKey) { toggle(id); return; }
@@ -1349,6 +1387,11 @@ export function createCanvas(options: CanvasOptions): Canvas {
     });
   }
 
+  /** Whether letting the drag go would pin a shape the layout engine places now. */
+  function wouldPin(): boolean {
+    return file.mode !== 'free' && pinnedSet().some(id => !file.layout.has(id));
+  }
+
   /**
    * Whether the drag leaves a copy, as Ctrl says now. A copy being made shows
    * the shapes where they are and a drawn copy of them following the pointer;
@@ -1397,6 +1440,11 @@ export function createCanvas(options: CanvasOptions): Canvas {
   }
 
   stage.addEventListener('pointermove', event => {
+    if (connectOn) {
+      connectAt = { ...pointOn(event), target: event.target as Element | null };
+      paint();
+      return;
+    }
     if (stepping && stepPick) {
       const row = rowAtY(pointOn(event).y);
       const end = stepPick.anchor === stepPick.from ? stepPick.to : stepPick.from;
@@ -1422,7 +1470,10 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const factor = scale();
     const dx = (event.clientX - current.from.x) / factor;
     const dy = (event.clientY - current.from.y) / factor;
-    if (!current.moved && Math.hypot(dx, dy) * factor < THRESHOLD) return;
+    if (!current.moved) {
+      const far = current.id !== '' && wouldPin() ? UNPINNED_THRESHOLD : THRESHOLD;
+      if (Math.hypot(dx, dy) * factor < far) return;
+    }
     if (!current.moved) {
       // Captured only once the press has become a drag. Capturing on the press
       // itself would retarget the click the browser makes from it, and a double
@@ -1665,6 +1716,15 @@ export function createCanvas(options: CanvasOptions): Canvas {
       }), [id]);
       return;
     }
+    // Brought back to where it was picked up: the author thought better of it,
+    // and the layout engine goes on placing it.
+    if (!current.copy && wouldPin() && Math.hypot(current.by.x, current.by.y) * scale() < UNPINNED_THRESHOLD) {
+      preview = undefined;
+      drawing.querySelectorAll('[data-node][transform]').forEach(node => node.removeAttribute('transform'));
+      describe();
+      paint();
+      return;
+    }
     // Dropped inside its own container: the arrangement changes and nothing
     // gets a coordinate. One block of the file is rewritten.
     if (landed) {
@@ -1750,6 +1810,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
   });
 
   stage.addEventListener('dblclick', event => {
+    if (connectOn) { event.preventDefault(); return; }
     const target = event.target as Element | null;
     // The label column's edge, double-clicked: as wide as the longest label.
     const column = target?.closest('.dp-canvas-column') != null ? labelColumn() : undefined;
@@ -1885,12 +1946,85 @@ export function createCanvas(options: CanvasOptions): Canvas {
   // bar would push out what is used constantly.
 
   const menu = createMenu(owner);
-  /** While drawing a connection: the shape it starts from. */
+  /**
+   * Drawing a line, by the steps ErCreator draws a relation with: the button,
+   * the shape the line leaves, the shape it goes to. A press on the
+   * background, Esc or the button again leaves without drawing one.
+   */
+  let connectOn = false;
+  /** The shape the line starts from, once it is pressed. */
   let connecting: string | undefined;
+  /** When it was pressed: the second half of a double click is not the other end. */
+  let connectSince = 0;
+  /** Where the pointer is while a line is drawn, in the drawing's coordinates. */
+  let connectAt: { x: number; y: number; target: Element | null } | undefined;
+
+  function setConnect(on: boolean, from?: string): void {
+    connectOn = on;
+    connecting = on ? from : undefined;
+    connectSince = 0;
+    connectAt = undefined;
+    hovered = undefined;
+    if (on) {
+      bandModes.set(owner, false);
+      showBandMode();
+      pick([]);
+      stage.focus({ preventScroll: true });
+    }
+    root.classList.toggle('dp-canvas-connecting', on);
+    connectBadge.hidden = !on;
+    connectBadge.textContent = connecting === undefined
+      ? t('diagram.canvas.connectStart') : t('diagram.canvas.connectFrom', { id: connecting });
+    const button = root.querySelector('.dp-canvas-connect-button');
+    button?.classList.toggle('dp-canvas-on', on);
+    button?.setAttribute('aria-pressed', String(on));
+    describe();
+    paint();
+  }
+
+  /** A press while a line is drawn: its start, its end, or — on nothing — the end of drawing it. */
+  function connectPress(id: string | undefined, at: number): void {
+    if (id === undefined) { setConnect(false); return; }
+    if (connecting === undefined) {
+      setConnect(true, id);
+      connectSince = at;
+      return;
+    }
+    // The same shape again is a line back to itself, but not by a double click.
+    if (id === connecting && at - connectSince < 500) return;
+    const from = connecting;
+    setConnect(false);
+    options.apply(() => connectNodes(file, source, from, id), [id]);
+  }
+
+  /**
+   * The shape a line could start from or go to at a point: the one pressed,
+   * or the smallest one within a few pixels. A lane is the background here,
+   * and a line that joins nothing is no end for one.
+   */
+  function connectable(target: Element | null, at: { x: number; y: number }): string | undefined {
+    const ends = file.nodes.filter(node => node.lane !== true && node.shape !== 'line');
+    const pressed = target?.closest('[data-node]')?.getAttribute('data-node');
+    const direct = ends.find(node => node.id === pressed);
+    if (direct && direct.shape !== 'group') return direct.id;
+    const near = 8 / scale();
+    let best: { id: string; size: number } | undefined;
+    for (const node of ends) {
+      const box = laid.boxes.get(node.id);
+      if (!box || drawing.querySelector(`[data-node="${cssEscape(node.id)}"]`)?.closest('.dp-unseen')) continue;
+      const room = node.shape === 'group' ? 0 : near;
+      if (at.x < box.x - room || at.x > box.x + box.width + room
+        || at.y < box.y - room || at.y > box.y + box.height + room) continue;
+      const size = box.width * box.height;
+      if (!best || size < best.size) best = { id: node.id, size };
+    }
+    return best?.id;
+  }
 
   stage.addEventListener('contextmenu', event => {
     event.preventDefault();
     event.stopPropagation();
+    if (connectOn) setConnect(false);
     menuPoint = pointOn(event);
     const target = event.target as Element | null;
     // A step's number: what is done to the steps picked, this one among them.
@@ -3013,9 +3147,9 @@ export function createCanvas(options: CanvasOptions): Canvas {
         }] : []),
       ] : []),
       {
-        label: connecting === undefined ? t('diagram.canvas.connect') : t('diagram.canvas.connectPick'),
+        label: t('diagram.canvas.connect'),
         // A group can be either end: the line runs from its frame.
-        run: () => { connecting = id; describe(); },
+        run: () => setConnect(true, id),
         disabled: picked.length > 1,
       },
     );
@@ -3912,7 +4046,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const at = primary();
     if (event.key === 'Escape') {
       event.preventDefault();
-      if (connecting !== undefined) { connecting = undefined; describe(); return; }
+      if (connectOn) { setConnect(false); return; }
       if (stepPick !== undefined) { stepPick = undefined; paint(); return; }
       // Area selection is left first, as the badge says.
       if (bandMode()) { bandModes.set(owner, false); showBandMode(); return; }
@@ -4261,8 +4395,9 @@ export function createCanvas(options: CanvasOptions): Canvas {
     }
     if (!where) return;
     if (naming) naming.hidden = true;
-    if (connecting !== undefined) {
-      where.textContent = t('diagram.canvas.connectFrom', { id: connecting });
+    if (connectOn) {
+      // What to press is said on the drawing: words that long here would push the button away.
+      where.textContent = t('diagram.canvas.connect');
       return;
     }
     const chosen = lineOf(line);
@@ -4484,9 +4619,13 @@ export function createCanvas(options: CanvasOptions): Canvas {
       const at = bar.getBoundingClientRect();
       menu.open(at.left + 8, at.bottom + 4, everythingItems());
     });
+    // A line: this, then its two ends. Pressed again, it is called off.
+    add(t('diagram.canvas.addLine'), t('diagram.canvas.addLineTitle'), () => setConnect(!connectOn))
+      .classList.add('dp-canvas-connect-button');
     // Area selection, on until it is pressed again.
     // Read from the map, not through bandMode(): the bar is built before that is declared.
     const banding = add(t('diagram.canvas.bandMode'), t('diagram.canvas.bandModeTitle'), () => {
+      if (connectOn) setConnect(false);
       bandModes.set(owner, bandModes.get(owner) !== true);
       showBandMode();
     });

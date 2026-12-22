@@ -197,7 +197,7 @@ const replied = await page.evaluate(() => window.__sent.filter(m => m.kind === '
 check('回答の欄で Ctrl+Enter を押すと保存される', replied?.reply === '直します', JSON.stringify(replied));
 
 const before = (await panel.boundingBox()).width;
-const edge = await panel.locator('.dp-review-resize').boundingBox();
+const edge = await page.locator('.dp-review-resize').boundingBox();
 await page.mouse.move(edge.x + 2, edge.y + 200);
 await page.mouse.down();
 await page.mouse.move(edge.x - 200, edge.y + 200, { steps: 5 });
@@ -208,6 +208,16 @@ check('一覧の左の縁をドラッグすると幅が変わる', after > befor
 check('　幅は覚えておく', await page.evaluate(() => window.__state?.panelWidth) === Math.round(after), JSON.stringify(await page.evaluate(() => window.__state)));
 await send([{ key: 'r#3', round: 'r', id: 3, file: TABLE, ...onCell.anchor, body: '型を見直す', status: 'open', replies: [] }]);
 check('　描き直しても幅はそのまま', Math.abs((await panel.boundingBox()).width - after) < 2);
+await send(Array.from({ length: 30 }, (_, i) => ({ key: `r#${i + 1}`, round: 'r', id: i + 1, file: TABLE, ...onCell.anchor, body: '長い一覧', status: 'open', replies: [] })));
+await panel.evaluate(node => { node.scrollTop = 1500; });
+const scrolled = await panel.boundingBox();
+await page.mouse.move(scrolled.x + 2, scrolled.y + 200);
+await page.mouse.down();
+await page.mouse.move(scrolled.x + 102, scrolled.y + 200, { steps: 5 });
+await page.mouse.up();
+await page.waitForTimeout(200);
+check('　一覧を下へスクロールしていても、縁をドラッグできる', Math.abs((await panel.boundingBox()).width - scrolled.width + 100) < 3
+  && await panel.evaluate(node => node.scrollTop > 0), `${scrolled.width} → ${(await panel.boundingBox()).width}`);
 await page.screenshot({ path: 'out/review-cells.png' });
 
 await browser.close();

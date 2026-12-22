@@ -72,6 +72,12 @@ export const DIAGRAM_STYLE = `
   background: #1f5fa8; color: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 .dp-canvas-band-badge[hidden] { display: none; }
+/* Drawing a line: amber, as the shape it starts from is marked. */
+.dp-canvas-connecting .dp-canvas-stage, .dp-canvas-connecting .dp-canvas-stage [data-node] { cursor: crosshair; }
+.dp-canvas-connect-button.dp-canvas-on { background: #f59e0b; border-color: #d97706; color: #1c1f24; }
+.dp-canvas-connect-badge { background: #f59e0b; color: #1c1f24; }
+.dp-canvas-connect-from { fill: rgba(245, 158, 11, 0.12); stroke: #f59e0b; stroke-width: 2.5; pointer-events: none; }
+.dp-canvas-connect-to { fill: rgba(31, 95, 168, 0.08); stroke: #1f5fa8; stroke-width: 2; pointer-events: none; }
 .dp-canvas-step { cursor: pointer; }
 .dp-canvas-step-plate { fill: #f0f2f5; stroke: #b6bcc5; stroke-width: 1; }
 .dp-canvas-step:hover .dp-canvas-step-plate { fill: #dce6f2; stroke: #9cb4d0; }

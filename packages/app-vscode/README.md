@@ -90,6 +90,8 @@ layout {
 
 - Drag shapes to move them and the bottom-right handle to resize; they snap to guides lined up with other shapes.
 - Double-click to change text. "+ Shape" adds shapes; "+ Part" adds icons such as routers and servers, and screen parts such as buttons and inputs.
+- **Draw a line**: press "+ Line", then click the shape it starts from and the shape it goes to. Click the background or press Esc to cancel.
+- In an automatic layout, a small slip while clicking does not move (and pin) a shape; only a clear drag does.
 - Right-click to draw a line, group, delete, or hand a shape back to the automatic layout.
 - Pick several shapes to line up their edges or centres, or spread them evenly.
 - Drag the middle of a line to bend it and its end to reconnect it; choose the arrowheads and the weight.
@@ -414,7 +416,6 @@ jumps to its last line).
 |---|---|
 | **Up / Down** | Choose the block above or below (a heading with the prose under it, a table, a figure). When the screen takes the focus, the block last edited is chosen |
 | **Enter / F2** | Open the chosen block. A table opens its cells, a drawing its canvas |
-| **Up** on the first row of the box, **Down** on the last | Write the box and open the block above or below |
 | **Esc** | In the box, throw the edit away and leave. In a table, leave it when one cell is selected. The block stays chosen either way |
 | **Ctrl+Alt+E** in the text editor | Open the block at the cursor on the screen (command "Edit Here in the Editor") |
 

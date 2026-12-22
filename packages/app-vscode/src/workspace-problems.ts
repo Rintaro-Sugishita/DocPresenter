@@ -73,6 +73,27 @@ export function registerWorkspaceProblems(output: vscode.OutputChannel): vscode.
     later();
   };
   let scanned = scan();
+  /** What is held of a path let go of: the file, or everything under the folder. */
+  const forget = (path: string): void => {
+    for (const one of [...files]) {
+      if (one !== path && !one.startsWith(`${path}/`)) continue;
+      files.delete(one);
+      texts.delete(one);
+    }
+  };
+  // A folder moved or renamed is reported as the folder alone, not file by
+  // file: what is in it is read when it comes. Without this its files stayed
+  // missing here, and their imports in the panel, until VS Code was restarted.
+  const came = async (uri: vscode.Uri): Promise<void> => {
+    let folderCame = false;
+    try {
+      folderCame = ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0;
+    } catch { return; }
+    if (!folderCame) { await readFromDisk(uri); return; }
+    for (const one of await vscode.workspace.findFiles(new vscode.RelativePattern(uri, '**/*'))) {
+      if (!ignored(one)) await readFromDisk(one);
+    }
+  };
 
   const watcher = vscode.workspace.createFileSystemWatcher('**/*');
   const ignored = (uri: vscode.Uri): boolean =>
@@ -86,12 +107,10 @@ export function registerWorkspaceProblems(output: vscode.OutputChannel): vscode.
       report(output, result, path => workspace.read(path));
       void vscode.commands.executeCommand('workbench.actions.view.problems');
     }),
-    watcher.onDidCreate(uri => { if (!ignored(uri)) void readFromDisk(uri).then(later); }),
+    watcher.onDidCreate(uri => { if (!ignored(uri)) void came(uri).then(later); }),
     watcher.onDidChange(uri => { if (!ignored(uri) && READ.test(uri.path)) void readFromDisk(uri).then(later); }),
     watcher.onDidDelete(uri => {
-      const path = pathOf(uri);
-      files.delete(path);
-      texts.delete(path);
+      forget(pathOf(uri));
       later();
     }),
     // A place added to, or taken off, the left-out list: what is held is read again.

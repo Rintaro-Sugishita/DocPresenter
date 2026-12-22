@@ -786,6 +786,8 @@ export function startViewer(env: ViewerEnvironment): void {
     });
     return grip;
   };
+  // Beside the comments, not in them: inside, it would scroll away with the list.
+  reviewPanel.before(resizer(reviewPanel, 'reviewWidth', 'left'));
 
   /**
    * The button that spreads the document to the window's width and back.
@@ -1138,7 +1140,6 @@ export function startViewer(env: ViewerEnvironment): void {
           reviewPanel.hidden = false;
         },
       });
-      reviewPanel.append(resizer(reviewPanel, 'reviewWidth', 'left'));
     };
     void showReview();
     // A screenshot with callouts shrinks to the page, its numbers with it.

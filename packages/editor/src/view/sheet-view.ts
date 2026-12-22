@@ -177,6 +177,12 @@ export interface SheetViewOptions {
    * history outlives the view. Without it the view keeps its own.
    */
   readonly history?: History;
+  /**
+   * How far each sheet was scrolled, by its name, so that coming back to a
+   * sheet shows the part it was left at. Passed again on each mount, as the
+   * history is. Without it the view keeps its own.
+   */
+  readonly sheetScrolls?: Map<string, number>;
 }
 
 /** What can be added to a sheet, besides prose. */
@@ -256,6 +262,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   const notesHidden = new Set<string>();
   let active = 1;
   let continuous = false;
+  const sheetScrolls = options.sheetScrolls ?? new Map<string, number>();
   let dragging: number | undefined;
   /** Reading only: see `SheetView.setReadOnly`. */
   let readOnly = false;
@@ -307,6 +314,12 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   // it does not. Routing is on mousedown so that the open editor is closed
   // before the click is resolved — closing one can redraw the page, and a
   // click resolved beforehand would land on a node that no longer exists.
+  // Noted as it is scrolled rather than on leaving a sheet: a view mounted
+  // again starts at the top of the first sheet, where nobody has been.
+  pane.addEventListener('scroll', () => {
+    if (continuous || !pane.isConnected || sections[active - 1] === undefined) return;
+    sheetScrolls.set(scrollKey(active), pane.scrollTop);
+  });
   pane.addEventListener('mousedown', onPointerDown);
   pane.addEventListener('click', onLinkClick);
   // A picture arrives either way people bring things into a document: from the
@@ -1632,21 +1645,6 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       event.stopPropagation();
       // An open list of suggestions has the arrows, Enter, Tab and Escape first.
       if (!event.isComposing && suggestions?.key(event)) { event.preventDefault(); return; }
-      // ↑ on the first row, ↓ on the last: the box is written, and the block
-      // beside it opens — the page is typed through as one text.
-      if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && path === undefined && !fresh
-        && !event.defaultPrevented && !event.isComposing
-        && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
-        && area.selectionStart === area.selectionEnd) {
-        const up = event.key === 'ArrowUp';
-        const list = units();
-        const here = list.indexOf(host);
-        if (here >= 0 && list[here + (up ? -1 : 1)] && atEdge(area, up)) {
-          event.preventDefault();
-          stepOut(up);
-          return;
-        }
-      }
       if (event.key === 'Escape') { event.preventDefault(); endEdit(false); }
       // Ctrl+/ comments the lines out or back in.
       if (path === undefined && !event.isComposing && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
@@ -2879,8 +2877,8 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     tabs.forEach((tab, i) => {
       tab.setAttribute('aria-selected', String(i + 1 === active));
     });
-    // Choosing a sheet is a change of subject and starts at its top. A redraw
-    // after an edit is not: the caller puts the reader back where they were.
+    // Another sheet starts at its top, unless `select` knows where it was left.
+    // A redraw after an edit does not: the caller puts the reader back.
     if (place === 'keep') return;
     if (continuous) sections[active - 1]?.scrollIntoView({ block: 'start' });
     else pane.scrollTop = 0;
@@ -3103,9 +3101,30 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     });
   }
 
+  /**
+   * Shows a sheet, at the place it was left at; one not seen yet, or the one
+   * already showing chosen again, from its top.
+   */
   function select(index: number): void {
+    const before = active;
     active = Math.max(1, Math.min(index, sections.length || 1));
+    const left = continuous || active === before ? 0 : sheetScrolls.get(scrollKey(active)) ?? 0;
     refresh();
+    if (left > 0) pane.scrollTop = left;
+  }
+
+  /**
+   * What a sheet's scroll is kept under: its name without the number, which
+   * changes when a sheet is put before it, and which of that name it is.
+   */
+  function scrollKey(index: number): string {
+    const nameOf = (section: HTMLElement): string => {
+      const { title = '', number } = section.dataset;
+      return number !== undefined && title.startsWith(`${number} `) ? title.slice(number.length + 1) : title;
+    };
+    const name = nameOf(sections[index - 1]!);
+    const same = sections.slice(0, index).filter(section => nameOf(section) === name).length;
+    return `${same}:${name}`;
   }
 
   // --- the block chosen with the keyboard -------------------------------------
@@ -3193,45 +3212,6 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     bringSheet(node);
     rememberPressed(node);
     openPressed(node);
-  }
-
-  /** Moves to the block above or below the open box, and opens it with the caret at the near end. */
-  function stepOut(up: boolean): void {
-    endEdit(true);
-    const list = units();
-    const here = chosen ? unitOf(chosen, list) : undefined;
-    const next = here ? list[list.indexOf(here) + (up ? -1 : 1)] : undefined;
-    if (!next) return;
-    if (next.classList.contains('dp-figure')) { choose(next); return; }
-    openUnit(next);
-    const open = editing;
-    if (!open) return;
-    const caret = up ? open.area.value.length : 0;
-    open.area.setSelectionRange(caret, caret);
-    open.area.dispatchEvent(new Event('select'));
-  }
-
-  /**
-   * Whether the caret of a box is on its first row (or its last): where ↑
-   * (or ↓) has nowhere left to go inside it. A line that wraps is more than
-   * one row, so the rows are measured; the text answers when they cannot be.
-   */
-  function atEdge(area: TextBox, up: boolean): boolean {
-    const value = area.value;
-    const at = up ? area.selectionStart : area.selectionEnd;
-    if (up ? value.lastIndexOf('\n', at - 1) >= 0 : value.indexOf('\n', at) >= 0) return false;
-    const selection = owner.getSelection();
-    if (!selection || selection.rangeCount === 0 || !area.contains(selection.focusNode)) return true;
-    const range = selection.getRangeAt(0);
-    const caret = range.getClientRects()[0] ?? range.getBoundingClientRect();
-    if (caret.height === 0) return true;
-    const whole = owner.createRange();
-    whole.selectNodeContents(area);
-    const rows = [...whole.getClientRects()].filter(rect => rect.height > 0);
-    if (rows.length === 0) return true;
-    return up
-      ? caret.top - Math.min(...rows.map(rect => rect.top)) < caret.height * 0.8
-      : Math.max(...rows.map(rect => rect.bottom)) - caret.bottom < caret.height * 0.8;
   }
 
   /** The keys that choose and open blocks. True when the key was taken. */

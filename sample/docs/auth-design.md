@@ -3,6 +3,7 @@ document: SD-AUTH-001
 title: 認証機能 設計書
 version: 1.2
 status: draft
+paper: A4
 author: 設計チーム
 updated: 2026-09-21
 theme: default

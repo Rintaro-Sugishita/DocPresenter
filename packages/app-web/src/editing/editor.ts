@@ -16,7 +16,7 @@ import {
 } from '@docpresenter/editor';
 import { drawMermaid } from '@docpresenter/editor/mermaid';
 import {
-  coverFieldsFrom, coverRows, isMinutes, joinPath, parseDocument, renderDocument, resolveDocument,
+  coverFieldsFrom, coverRows, isMinutes, joinPath, parseDocument, renderDocument, resolveInPlace,
 } from '@docpresenter/markdown';
 import { viewingRoot } from '../view.js';
 import type { EditSession } from './session.js';
@@ -90,6 +90,7 @@ export function mountWebEditor(options: WebEditorOptions): WebEditor {
   const settings = { ...DEFAULT_SETTINGS, locale: options.locale };
   // The history outlives a redraw, as in VS Code: undo reaches across files.
   const history = createHistory();
+  const sheetScrolls = new Map<string, number>();
   let view: SheetView | undefined;
   /** Pictures being read, so each is asked for once. */
   const asked = new Set<string>();
@@ -120,7 +121,7 @@ export function mountWebEditor(options: WebEditorOptions): WebEditor {
     const doc = parseDocument(text);
     const coverPage = isMinutes(doc.frontmatter.raw)
       ? undefined : coverRows(doc.frontmatter.raw, coverFieldsFrom(options.repository), settings.locale);
-    return renderDocument(doc, resolveDocument(doc, settings.locale), {
+    return renderDocument(doc, resolveInPlace(doc, loader.read, settings.locale), {
       loader, path: documentPath, ...(coverPage === undefined ? {} : { coverPage }),
     });
   };
@@ -139,6 +140,7 @@ export function mountWebEditor(options: WebEditorOptions): WebEditor {
       render,
       settings,
       history,
+      sheetScrolls,
       fullWidth,
       readResource: written => read(here(written)),
       listResources: () => [...taken()]

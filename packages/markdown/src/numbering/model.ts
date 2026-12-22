@@ -47,6 +47,11 @@ export interface ResolvedDocument {
   readonly diagnostics: readonly Diagnostic[];
   /** The language the reference text and the diagnostics were written in. */
   readonly locale: Locale;
+  /**
+   * For a document shown with its imports left in place (`resolveInPlace`):
+   * the first heading each imported document brings in, by its `@import`.
+   */
+  readonly importedHeadings?: ReadonlyMap<Block, NumberedElement>;
 }
 
 export function hasError(resolved: ResolvedDocument): boolean {

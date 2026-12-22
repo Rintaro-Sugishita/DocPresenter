@@ -147,6 +147,21 @@ check('　選んだ複数行をまとめて包む', (await box.evaluate(node => 
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 
+// --- 編集中の ↑↓ は、開いているブロックの中だけ ------------------------------------
+await page.locator('.dp-sheet:not([hidden]) p:has-text("25 行目")').click();
+await page.waitForTimeout(200);
+const whole = await box.evaluate(node => node.value);
+for (const [key, caret, says] of [['ArrowDown', whole.length, '最終行で ↓'], ['ArrowUp', 0, '最初の行で ↑']]) {
+  await select(caret, caret);
+  await page.keyboard.press(key);
+  await page.keyboard.press(key);
+  await page.waitForTimeout(150);
+  check(`${says} を押しても、同じブロックの編集が続く`, await box.count() === 1
+    && await box.evaluate(node => node.value) === whole && await box.evaluate(node => node.contains(document.activeElement)));
+}
+await page.keyboard.press('Escape');
+await page.waitForTimeout(200);
+
 // --- 図の倍率を入れる ------------------------------------------------------------
 const figure = page.locator('.dp-sheet:not([hidden]) .dp-figure').first();
 await figure.hover();

@@ -22,6 +22,7 @@ export * from './document/kind.js';
 export * from './review.js';
 export * from './numbering/model.js';
 export * from './numbering/resolve.js';
+export * from './numbering/in-place.js';
 export * from './html/diff.js';
 export * from './html/render.js';
 export * from './html/table.js';

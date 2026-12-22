@@ -10,7 +10,7 @@ import { DARK_CLASS, followColourScheme, isLocale, toLf, useDarkStyle } from '@d
 import { PAGE_STYLE } from '../page-style.js';
 import { VSCODE_MESSAGES } from '../messages.js';
 import { isWorkbookPath, splitWorkbookPath, withWorkbooks } from '@docpresenter/xlsx';
-import { coverFieldsFrom, coverRows, isMinutes, joinPath, parseDocument, renderDocument, resolveDocument, reviewTagsFrom } from '@docpresenter/markdown';
+import { coverFieldsFrom, coverRows, isMinutes, joinPath, parseDocument, renderDocument, resolveInPlace, reviewTagsFrom } from '@docpresenter/markdown';
 import {
   createHistory, DEFAULT_SETTINGS, mountSheetView, starterResource,
   type BlockKey, type EditorSettings, type Picture, type ResourceKind, type SheetView,
@@ -106,6 +106,8 @@ const keepState = (change: object): void => {
  * those back. A step whose file changed since is refused, not forced.
  */
 let history = createHistory();
+/** Where each sheet was left, kept out here for the same reason. */
+const sheetScrolls = new Map<string, number>();
 /** Puts the shipped theme back, while the workspace's own is on screen. */
 let restoreTheme: (() => void) | undefined;
 
@@ -182,7 +184,7 @@ const render = (text: string): string => {
   // Minutes have none, and their first sheet is shown as written.
   const coverPage = isMinutes(doc.frontmatter.raw)
     ? undefined : coverRows(doc.frontmatter.raw, coverFieldsFrom(repository), settings.locale);
-  return renderDocument(doc, resolveDocument(doc, settings.locale), {
+  return renderDocument(doc, resolveInPlace(doc, loader.read, settings.locale), {
     loader, path: documentPath, ...(coverPage === undefined ? {} : { coverPage }),
   });
 };
@@ -238,6 +240,7 @@ function mount(keep = true): void {
     render,
     settings,
     history,
+    sheetScrolls,
     fullWidth,
     readResource: path => readFile(here(path)),
     openLink: href => send({ kind: 'open-link', href }),
@@ -397,6 +400,7 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
   if (message.kind === 'open') {
     documentPath = message.path;
     history = createHistory();
+    sheetScrolls.clear();
     useItemSettings(message.settings);
     repository = message.settings;
     // The files come as they are on disk; the screen measures every range on
@@ -443,6 +447,33 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
     mount();
     return;
   }
+  if (message.kind === 'gone') {
+    const under = (path: string): boolean => path === message.path || path.startsWith(`${message.path}/`);
+    let any = false;
+    for (const held of [files, images, workbooks]) {
+      for (const path of Object.keys(held)) if (under(path)) { delete held[path]; any = true; }
+    }
+    // Asked for again should it come back.
+    for (const path of [...wanted]) if (under(path)) wanted.delete(path);
+    if (!any) return;
+    readFile = reader();
+    mount();
+    return;
+  }
+  if (message.kind === 'arrived') {
+    let any = false;
+    const take = <T, U>(held: Record<string, T>, given: Readonly<Record<string, U>>, read: (value: U) => T): void => {
+      for (const [path, value] of Object.entries(given)) if (!(path in held)) { held[path] = read(value); any = true; }
+    };
+    take(files, message.files, toLf);
+    take(images, message.images, url => url);
+    take(workbooks, message.workbooks, bytesOf);
+    // What was asked for and not there may be there now.
+    wanted = new Set();
+    readFile = reader();
+    if (any) mount();
+    return;
+  }
   if (message.kind === 'settings') {
     settings = { ...settings, commitKey: message.commitKey };
     if (message.colorScheme !== undefined && message.colorScheme !== scheme) useScheme(message.colorScheme);
@@ -469,7 +500,7 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
   }
   if (message.kind === 'export-state') {
     for (const button of exportButtons) button.disabled = message.busy;
-    if (exportStatus) exportStatus.textContent = message.message ?? '';
+    showExportStatus(message.message ?? '', message.busy);
     return;
   }
   answerRenderRequest(message, send);
@@ -483,6 +514,23 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
 
 const exportButtons = [...document.querySelectorAll<HTMLButtonElement>('.dp-export button[data-format], .dp-export-changes')];
 const exportStatus = document.querySelector<HTMLElement>('.dp-export-status');
+let exportSaid: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Where an export stands, beside its buttons. How it ended goes away after a
+ * while: VS Code's own notification says it as well, and stays to be opened.
+ */
+function showExportStatus(message: string, busy: boolean): void {
+  if (!exportStatus) return;
+  clearTimeout(exportSaid);
+  exportStatus.textContent = message;
+  // The whole of it, when the bar has no room and it is cut short.
+  exportStatus.title = message;
+  if (busy || message === '') return;
+  exportSaid = setTimeout(() => {
+    if (exportStatus.textContent === message) exportStatus.textContent = '';
+    exportStatus.title = '';
+  }, 6000);
+}
 for (const button of exportButtons) {
   button.addEventListener('click', () => {
     const format = button.dataset['format'] as ExportFormat | undefined;

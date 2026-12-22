@@ -98,7 +98,7 @@ const entry = `
 const ASSETS = ${JSON.stringify(resolve(base))};
 const FONTS = ${JSON.stringify(fonts)};
 
-import { joinPath, parseDocument, resolveDocument } from '@docpresenter/markdown';
+import { joinPath, parseDocument, resolveInPlace } from '@docpresenter/markdown';
 import { BUILD_MESSAGES, prepare, takeIn } from '@docpresenter/build';
 import { renderDocument } from '@docpresenter/markdown';
 import { renderPage } from '@docpresenter/build';
@@ -138,7 +138,7 @@ const loader = {
 
 const render = source => {
   const doc = parseDocument(source);
-  return renderDocument(doc, resolveDocument(doc, settings.locale), { loader });
+  return renderDocument(doc, resolveInPlace(doc, loader.read, settings.locale), { loader });
 };
 
 const status = document.getElementById('status');

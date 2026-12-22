@@ -154,7 +154,7 @@ ${MATH_RULES}</style>`] : []),
     // The paper the document names, over the theme's: the PDF is cut to it.
     ...(paper === undefined ? [] : [`<style>:root { ${paperStyle(paper)} }</style>`]),
     ...(options.screenControls
-      ? screenStyles(style, options.fullWidth === true, body.includes('class="dp-annotation"'))
+      ? screenStyles(style, options.fullWidth === true, body.includes('class="dp-annotation"'), hasCode(rendered))
       : options.fullWidth ? [`<style>${FULL_WIDTH_STYLE}</style>`] : []),
     '</head><body>',
     front(options, titled?.title),
@@ -168,6 +168,7 @@ ${MATH_RULES}</style>`] : []),
     // A drawing with notes gets a switch for them, as in the editor. Printed,
     // the switch is not there and the notes are as the page shows them.
     ...(body.includes('class="dp-annotation"') ? [notesSwitch(resolved.locale)] : []),
+    ...(options.screenControls && hasCode(rendered) ? [codeCopy(resolved.locale)] : []),
     ...(options.screenControls ? [screenBar(resolved.locale)] : []),
     '</body></html>',
   ].join('\n');
@@ -182,14 +183,15 @@ ${MATH_RULES}</style>`] : []),
  * The page opens wide or not as the export said, and light or dark as the
  * reader last left a page in that browser, else light.
  */
-function screenStyles(theme: string, wide: boolean, notes: boolean): string[] {
-  const light = [SCREEN_GROUND, BASE_PAGE_STYLE, theme, ...(notes ? [NOTES_SWITCH_STYLE] : []), SCREEN_BAR_STYLE].join('\n');
+function screenStyles(theme: string, wide: boolean, notes: boolean, code: boolean): string[] {
+  const copy = code ? [CODE_COPY_STYLE] : [];
+  const light = [SCREEN_GROUND, BASE_PAGE_STYLE, theme, ...(notes ? [NOTES_SWITCH_STYLE] : []), ...copy, SCREEN_BAR_STYLE].join('\n');
   return [
     // Before anything is drawn, so the page does not flash light first.
     `<script>(function () { var root = document.documentElement;${wide ? ` root.classList.add('${FULL_WIDTH_CLASS}');` : ''}`
       + ` try { var said = localStorage.getItem('${SCHEME_KEY}'); } catch (e) {}`
       + ` if (said === 'dark') root.classList.add('${DARK_CLASS}'); })();</script>`,
-    `<style>${SCREEN_GROUND}\n${FULL_WIDTH_SWITCHED}\n${SCREEN_BAR_STYLE}</style>`,
+    `<style>${[SCREEN_GROUND, FULL_WIDTH_SWITCHED, ...copy, SCREEN_BAR_STYLE].join('\n')}</style>`,
     `<style>@media screen {\n${DARK_EXTRA_STYLE}\n${darkStyle(light)}\n}</style>`,
   ];
 }
@@ -248,6 +250,49 @@ function notesSwitch(locale: string): string {
     + ` button.addEventListener('click', function () { var off = figure.classList.toggle('dp-annotations-off');`
     + ` button.setAttribute('aria-pressed', String(!off)); });`
     + ` figure.insertBefore(button, figure.firstChild); });</script>`;
+}
+
+/** Whether a rendered page has a code block. */
+function hasCode(body: string): boolean {
+  return /class="dp-code[ "]/.test(body);
+}
+
+/**
+ * The button that copies a code block, in its header as in the editor. Put
+ * there by script, so a page read without one has no button that does
+ * nothing; printed, neither it nor a header made for it is there.
+ */
+const CODE_COPY_STYLE = `.dp-code-copy { margin-left: auto; font: 11px system-ui, sans-serif; cursor: pointer;`
+  + ` background: #ffffff; color: #3a4048; border: 1px solid #c9ced6; border-radius: 3px; padding: 1px 8px; }`
+  + ` .dp-code-copy:hover, .dp-code-copy:focus-visible { border-color: #1f5fa8; color: #1f5fa8; }`
+  + ` @media print { .dp-code-copy, .dp-code-head-made { display: none; } }`;
+
+function codeCopy(locale: string): string {
+  const ja = locale === 'ja';
+  const say = {
+    copy: ja ? 'コピー' : 'Copy',
+    title: ja ? 'コード全体をコピーします' : 'Copy all of this code',
+    done: ja ? 'コピーしました' : 'Copied',
+    failed: ja ? 'コピーできませんでした' : 'Could not copy',
+  };
+  return `<script>(function () { var say = ${JSON.stringify(say)};`
+    // The older way, for a browser that does not give a page the clipboard.
+    + ` var older = function (text) { var area = document.createElement('textarea'); area.value = text;`
+    + ` area.style.cssText = 'position:fixed;left:-9999px;top:0'; document.body.appendChild(area); area.select();`
+    + ` var done = false; try { done = document.execCommand('copy'); } catch (e) {} area.remove(); return done; };`
+    + ` document.querySelectorAll('.dp-code').forEach(function (block) {`
+    + ` var code = block.querySelector('pre'); if (!code) return;`
+    + ` var head = block.querySelector(':scope > .dp-code-head');`
+    + ` if (!head) { head = document.createElement('div'); head.className = 'dp-code-head dp-code-head-made'; block.insertBefore(head, block.firstChild); }`
+    + ` var button = document.createElement('button'); button.type = 'button'; button.className = 'dp-code-copy';`
+    + ` button.textContent = say.copy; button.title = say.title; var timer;`
+    + ` var tell = function (done) { button.textContent = done ? say.done : say.failed; clearTimeout(timer);`
+    + ` timer = setTimeout(function () { button.textContent = say.copy; }, 1500); };`
+    // The line break that closes the last line is the block's, not the code's.
+    + ` button.addEventListener('click', function () { var text = code.textContent.replace(/\\n$/, '');`
+    + ` if (!navigator.clipboard) { tell(older(text)); return; }`
+    + ` navigator.clipboard.writeText(text).then(function () { tell(true); }, function () { tell(older(text)); }); });`
+    + ` head.appendChild(button); }); })();</script>`;
 }
 
 /** Whether a rendered page has a Mermaid block to draw. */

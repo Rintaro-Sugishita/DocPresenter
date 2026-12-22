@@ -41,6 +41,11 @@ export interface ExpansionDiagnostic {
 
 const DOCUMENT = /\.md$/i;
 
+/** Whether a block takes in another document, which expansion puts in its place. */
+export function importsDocument(block: Block): boolean {
+  return block.kind === 'import' && !isAddress(block.path) && DOCUMENT.test(block.path);
+}
+
 export function expandDocument(
   root: DocumentFile, rootPath: string, read: DocumentReader, locale: Locale = DEFAULT_LOCALE,
 ): Expansion {

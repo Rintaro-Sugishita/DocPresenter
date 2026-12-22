@@ -142,7 +142,12 @@ export class TextEdit {
   static replace(range: Range, newText: string): TextEdit { return new TextEdit(range, newText); }
 }
 
+export class RelativePattern {
+  constructor(readonly base: Uri, readonly pattern: string) {}
+}
+
 export class WorkspaceEdit {
+  get size(): number { return this.changes.length + this.renames.length + this.creates.length; }
   readonly changes: { uri: Uri; range: Range; text: string }[] = [];
   readonly renames: { from: Uri; to: Uri; overwrite: boolean }[] = [];
   readonly creates: { uri: Uri; text: string; ignoreIfExists: boolean }[] = [];
@@ -171,7 +176,8 @@ export const written = new Map<string, Uint8Array>();
 export const saved: string[] = [];
 /** Files deleted through `fs.delete`, and whether to the bin. */
 export const trashed: { path: string; useTrash: boolean }[] = [];
-const watchers: { matches(path: string): boolean; fire(): void }[] = [];
+const watchers: { matches(path: string): boolean; fire(uri: Uri, kind?: 'write' | 'create' | 'delete'): void }[] = [];
+const renamed: ((event: { files: { oldUri: Uri; newUri: Uri }[] }) => void)[] = [];
 /** How the dialogs answer, for a test that drives a command. */
 export const picks: {
   dialog?: Uri[] | undefined;
@@ -223,7 +229,7 @@ export class TextDocument {
   }
   async save(): Promise<boolean> {
     saved.push(relative(this.uri));
-    for (const watch of watchers) if (watch.matches(relative(this.uri))) watch.fire();
+    for (const watch of watchers) if (watch.matches(relative(this.uri))) watch.fire(this.uri);
     return true;
   }
 }
@@ -243,12 +249,14 @@ export const workspace = {
   asRelativePath: (uri: Uri) => relative(uri),
   /** The documents opened so far, as VS Code lists the open ones. */
   get textDocuments(): TextDocument[] { return [...open.values()]; },
-  findFiles: async (pattern: string) => {
+  findFiles: async (given: string | RelativePattern) => {
+    const under = typeof given === 'string' ? '' : `${relative(given.base)}/`;
+    const pattern = typeof given === 'string' ? given : given.pattern;
     // Only the part of glob this extension uses: `**/*` for everything,
     // `**/*.{a,b}` for a set of kinds, and `**/*.a` (or `*.a.b`) for one.
     const kinds = /\{([^}]*)\}/.exec(pattern)?.[1]?.split(',') ?? /\*\.([\w.]+)$/.exec(pattern)?.slice(1);
     return [...held.keys(), ...written.keys()]
-      .filter((path, at, all) => all.indexOf(path) === at)
+      .filter((path, at, all) => all.indexOf(path) === at && path.startsWith(under))
       .filter(path => kinds === undefined
         || kinds.some(kind => path.toLowerCase().endsWith(`.${kind}`)))
       .map(path => Uri.joinPath(ROOT, path));
@@ -292,18 +300,30 @@ export const workspace = {
     writeFile: async (uri: Uri, bytes: Uint8Array) => {
       written.set(relative(uri), bytes);
       held.set(relative(uri), new TextDecoder().decode(bytes));
-      for (const watch of watchers) if (watch.matches(relative(uri))) watch.fire();
+      for (const watch of watchers) if (watch.matches(relative(uri))) watch.fire(uri);
     },
   },
   /** Fires for a file written through `fs.writeFile` or saved, whose path ends as the glob's does. */
   createFileSystemWatcher: (pattern: string) => {
     const tail = /\*([^*]*)$/.exec(pattern)?.[1] ?? '';
-    const listeners: (() => void)[] = [];
-    const watch = { matches: (path: string) => path.endsWith(tail), fire: () => { for (const one of listeners) one(); } };
+    // `**/*` is everything, folders too; `**/*.{a,b}` is not worked out, and hears nothing.
+    const heard: { on: 'create' | 'change' | 'delete'; listen: (uri: Uri) => void }[] = [];
+    const watch = {
+      matches: (path: string) => path.endsWith(tail),
+      fire: (uri: Uri, kind: 'write' | 'create' | 'delete' = 'write') => {
+        for (const one of [...heard]) {
+          // A write is both to a listener that asks for one kind: which it was is not kept.
+          if (kind === 'write' ? one.on !== 'delete' : one.on === kind) one.listen(uri);
+        }
+      },
+    };
     watchers.push(watch);
-    const on = (listen: () => void) => { listeners.push(listen); return { dispose: () => undefined }; };
+    const on = (kind: 'create' | 'change' | 'delete') => (listen: (uri: Uri) => void) => {
+      heard.push({ on: kind, listen });
+      return { dispose: () => undefined };
+    };
     return {
-      onDidChange: on, onDidCreate: on, onDidDelete: on,
+      onDidChange: on('change'), onDidCreate: on('create'), onDidDelete: on('delete'),
       dispose: () => { watchers.splice(watchers.indexOf(watch), 1); },
     };
   },
@@ -341,6 +361,10 @@ export const workspace = {
   onDidChangeTextDocument: (listen: (event: { document: TextDocument }) => void) => {
     changed.push(listen);
     return { dispose: () => changed.splice(changed.indexOf(listen), 1) };
+  },
+  onDidRenameFiles: (listen: (event: { files: { oldUri: Uri; newUri: Uri }[] }) => void) => {
+    renamed.push(listen);
+    return { dispose: () => renamed.splice(renamed.indexOf(listen), 1) };
   },
   onDidChangeConfiguration: (listen: (event: { affectsConfiguration(key: string): boolean }) => void) => {
     configured.push(listen);
@@ -407,9 +431,29 @@ export const env = { language: 'ja', openExternal: async () => true };
 export function give(files: Readonly<Record<string, string>>, config: Record<string, unknown> = {}): void {
   held.clear(); written.clear(); open.clear(); saved.length = 0; shown.length = 0; trashed.length = 0;
   picks.dialog = undefined; picks.save = undefined; picks.quick = undefined; picks.inputs = undefined; picks.refused.length = 0;
-  changed.length = 0; configured.length = 0;
+  changed.length = 0; configured.length = 0; renamed.length = 0;
   configuration = config;
   for (const [path, text] of Object.entries(files)) held.set(path, text);
+}
+
+/**
+ * Moves a file or a folder as the Explorer does: the disk first, then one
+ * report of the move and one from the watchers — for a folder, of the folder
+ * alone, as VS Code gives it.
+ */
+export function moveInExplorer(from: string, to: string): void {
+  for (const path of [...held.keys()]) {
+    if (path !== from && !path.startsWith(`${from}/`)) continue;
+    held.set(to + path.slice(from.length), held.get(path)!);
+    held.delete(path);
+    open.delete(path);
+  }
+  const [oldUri, newUri] = [Uri.joinPath(ROOT, from), Uri.joinPath(ROOT, to)];
+  for (const watch of watchers) {
+    if (watch.matches(from)) watch.fire(oldUri, 'delete');
+    if (watch.matches(to)) watch.fire(newUri, 'create');
+  }
+  for (const listen of [...renamed]) listen({ files: [{ oldUri, newUri }] });
 }
 
 /** The document the editor is opened on, as VS Code would hand it over. */

@@ -29,6 +29,7 @@ import { onTablesMade, splitTables } from './md-table-command.js';
 import { tableToExcel } from './excel-command.js';
 import { onWeb } from './platform.js';
 import { importedDocuments, importedWorkbooks, inParallel } from './document-imports.js';
+import { forgetOwnMove, noteOwnMove } from './rename-follow.js';
 
 /**
  * Text the document could refer to, and pictures it could show. Other
@@ -197,7 +198,8 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       return bytes === undefined ? undefined : base64Of(bytes);
     };
 
-    const open = async (): Promise<void> => {
+    /** Every file the document could refer to, read: what the screen is opened with. */
+    const collect = async (): Promise<Pick<Extract<ToView, { kind: 'arrived' }>, 'files' | 'images' | 'workbooks'>> => {
       const files: Record<string, string> = {};
       // Read side by side: one at a time, each read waits a round trip.
       await inParallel(await vscode.workspace.findFiles(TEXT_FILES, excludeGlob()), READ_WIDTH, async uri => {
@@ -220,6 +222,11 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         const data = await readWorkspaceBytes(path);
         if (data !== undefined) workbooks[path] = data;
       });
+      return { files, images, workbooks };
+    };
+
+    const open = async (): Promise<void> => {
+      const { files, images, workbooks } = await collect();
       // The repository's settings: the headings its item tables are written with.
       const root = vscode.workspace.getWorkspaceFolder(document.uri)?.uri;
       let settings: unknown;
@@ -361,6 +368,8 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       const at = (path: string): vscode.Uri => vscode.Uri.joinPath(root, ...path.split('/'));
       const edit = new vscode.WorkspaceEdit();
       edit.renameFile(at(from), at(to), { overwrite: false });
+      // Reported like any rename; the document on screen is not to be rewritten twice.
+      noteOwnMove(from, to, documentPath);
       const others: vscode.TextDocument[] = [];
       for (const uri of await vscode.workspace.findFiles('**/*.md', IGNORED)) {
         if (uri.toString() === document.uri.toString()) continue;
@@ -378,6 +387,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         if (replacements.length > 0 && !other.isDirty) others.push(other);
       }
       if (!await vscode.workspace.applyEdit(edit)) {
+        forgetOwnMove(from, to);
         void vscode.window.showErrorMessage(`DocPresenter: ${t('vscode.move.failed', { from, to })}`);
         await open();
         return;
@@ -639,6 +649,37 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       } catch { /* 書いている途中。書き終わればまた来る */ }
     });
 
+    // A folder moved, renamed or copied in is reported as the folder alone, not
+    // file by file, so the watches above never hear of what is in it. What it
+    // brought is read; what went is let go of, by the folder's path.
+    let bringing: ReturnType<typeof setTimeout> | undefined;
+    const folderArrived = (): void => {
+      clearTimeout(bringing);
+      bringing = setTimeout(() => {
+        void collect().then(found => post({ kind: 'arrived', ...found })).catch(() => { /* 次の知らせで読む */ });
+      }, 200);
+    };
+    const leftOut = (path: string): boolean =>
+      /(^|\/)(node_modules|\.git|out|dist)(\/|$)/.test(path) || isExcluded(path);
+    const everything = vscode.workspace.createFileSystemWatcher('**/*', false, true, false);
+    const folderCame = everything.onDidCreate(async uri => {
+      const path = pathOf(uri);
+      if (leftOut(path) || /\.(dgm|table|mmd|ermlx|md|xlsx|png|jpe?g|gif|svg|webp)$/i.test(path)) return;
+      try {
+        if (((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0) folderArrived();
+      } catch { /* もう無い */ }
+    });
+    const gone = (uri: vscode.Uri): void => {
+      const path = pathOf(uri);
+      if (leftOut(path)) return;
+      applied.delete(path);
+      post({ kind: 'gone', path });
+    };
+    const wentAway = everything.onDidDelete(async uri => {
+      // A program that saves by deleting and writing again: it is there.
+      try { await vscode.workspace.fs.stat(uri); } catch { gone(uri); }
+    });
+
     // Tables split out of a document, here or from the text editor: handed
     // over before the document that imports them is rewritten.
     const tablesMade = onTablesMade(tables => {
@@ -650,6 +691,10 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       arrived.dispose();
       rewritten.dispose();
       arrivals.dispose();
+      clearTimeout(bringing);
+      folderCame.dispose();
+      wentAway.dispose();
+      everything.dispose();
       reviews.dispose();
       for (const one of themeChanged) one.dispose();
       themeWatcher.dispose();

@@ -91,7 +91,10 @@ export function renderDocument(
       .map(block => gone(block, piece => renderBlock(piece, elementByBlock, resolved, options, headingIds, pages.get(block))));
     // A sheet with no heading of its own is named by the document it takes in.
     const borrowed = importedHeadingOf(sheet.blocks, path => options.loader.read(path));
-    const title = borrowed ? borrowed.heading.text : sheet.title;
+    const borrowedNumber = borrowed && sheet.blocks.map(block => resolved.importedHeadings?.get(block))
+      .find(element => element?.block.span.start === borrowed.heading.span.start && element.caption === borrowed.heading.text)?.number;
+    const title = !borrowed ? sheet.title
+      : borrowedNumber ? `${borrowedNumber} ${borrowed.heading.text}` : borrowed.heading.text;
     const section = (classes: string, name: string, span: { start: number; end: number }, body: string, more = ''): string =>
       `<section class="${classes}" data-sheet="${sheet.index}"${more}`
       + ` data-title="${escapeAttr(name)}"`
@@ -103,7 +106,8 @@ export function renderDocument(
     const titled = options.coverPage !== undefined && sheet.index === 1
       && first?.kind === 'heading' && first.level === 1;
     // The number apart, so that the tab's name box offers only the words.
-    const number = !borrowed && sheet.number ? ` data-number="${escapeAttr(sheet.number)}"` : '';
+    const shownNumber = borrowed ? borrowedNumber : sheet.number;
+    const number = shownNumber ? ` data-number="${escapeAttr(shownNumber)}"` : '';
     if (!titled) return section('dp-sheet', title, sheet.span, rendered.join('\n'), number);
     const at = sheet.blocks.findIndex(block => block.kind === 'heading' && block.level === 2);
     const cut = at < 0 ? sheet.blocks.length : at;

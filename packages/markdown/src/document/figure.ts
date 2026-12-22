@@ -11,6 +11,7 @@ import { LocalizedError, sliceBytes } from '@docpresenter/base';
 import { setImportAttribute } from './attributes.js';
 import { parseDocument } from './parse.js';
 import { joinPath } from '../html/path.js';
+import { isAddress } from '../html/render.js';
 import type { ByteSpan } from './model.js';
 import { md } from '../messages.js';
 
@@ -167,6 +168,45 @@ export function retargetImports(
     if (block.kind !== 'import' || joinPath(documentPath, block.path.replace(/^\.\//, '')) !== from) continue;
     const text = sliceBytes(source, block.span.start, block.span.end);
     replacements.push({ span: block.span, text: setImportPath(text, relativeTo(documentPath, to)) });
+  }
+  return replacements;
+}
+
+/** A file or a folder that was moved, as workspace paths. */
+export interface Moved { readonly from: string; readonly to: string }
+
+/** Where a file is after the moves: its own, or that of a folder it is under. */
+export function movedPath(path: string, moves: readonly Moved[]): string {
+  let best: Moved | undefined;
+  for (const one of moves) {
+    if (path !== one.from && !path.startsWith(`${one.from}/`)) continue;
+    if (best === undefined || one.from.length > best.from.length) best = one;
+  }
+  return best === undefined ? path : best.to + path.slice(best.from.length);
+}
+
+/**
+ * What a path written in a file has to become after files were moved, or
+ * undefined when it still leads to the same file. The file that writes it may
+ * itself have moved, from `was` to `now`.
+ */
+export function followedPath(written: string, was: string, now: string, moves: readonly Moved[]): string | undefined {
+  if (isAddress(written) || written.startsWith('/')) return undefined;
+  // `見積.xlsx#内訳`: the file moves, the sheet named after it stays.
+  const [, file = written, sheet = ''] = /^(.*\.xlsx)(#.*)$/i.exec(written) ?? [];
+  const bare = file.replace(/^\.\//, '');
+  const target = movedPath(joinPath(was, bare), moves);
+  return joinPath(now, bare) === target ? undefined : relativeTo(now, target) + sheet;
+}
+
+/** Every `@import` of a document that the moves left leading elsewhere, pointed at its file again. */
+export function followImports(source: string, was: string, now: string, moves: readonly Moved[]): Replacement[] {
+  const replacements: Replacement[] = [];
+  for (const block of parseDocument(source).blocks) {
+    if (block.kind !== 'import') continue;
+    const path = followedPath(block.path, was, now, moves);
+    if (path === undefined) continue;
+    replacements.push({ span: block.span, text: setImportPath(sliceBytes(source, block.span.start, block.span.end), path) });
   }
   return replacements;
 }
