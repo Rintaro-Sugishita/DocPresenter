@@ -143,12 +143,21 @@ export interface DrawnShape {
   readonly align: 'left' | 'center' | 'right';
   /** Behind everything else: a group's container. */
   readonly behind: boolean;
-  /** A part's picture, when the shape carries one. */
-  readonly picture?: string;
+  /** A part's picture, when the shape carries one: the shape is filled with it, its words under it. */
+  readonly picture?: DrawnPicture;
   /** The preset's adjustments by guide name (`adj1` …), where the default will not do: a callout's tail. */
   readonly adjust?: readonly (readonly [string, number])[];
   /** Turned upside down: a loop's end is its start the other way up. */
   readonly flipV?: boolean;
+}
+
+/** A picture inside a shape, each side's inset a share of the shape's own size. */
+export interface DrawnPicture {
+  readonly data: string;                        // a data: URL
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
 }
 
 export interface DrawnConnector {

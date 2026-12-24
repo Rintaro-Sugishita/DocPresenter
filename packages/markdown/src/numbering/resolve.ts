@@ -13,6 +13,8 @@ import { MARKDOWN_MESSAGES } from '../messages.js';
 /** Attributes an import may carry. Anything else is a mistake worth reporting. */
 const KNOWN_ATTRIBUTES = new Set([
   '#', 'alt', 'caption', 'page', 'rows', 'keep-together', 'slide', 'width', 'height', 'align',
+  // How large a drawing is printed, against its own size (`{zoom="150%"}`).
+  'zoom',
   // A Mermaid file: its drawing, its code, or both.
   'view',
 ]);
@@ -58,12 +60,15 @@ export function resolveDocument(document: DocumentFile, locale: Locale = DEFAULT
     byLabel.set(element.label, element);
   }
 
+  const number = numberOfDocument(document);
   const referenceText = new Map<number, string>();
   for (const block of document.blocks) {
     const references: readonly Reference[] =
       block.kind === 'prose' || block.kind === 'heading' ? block.references : [];
     for (const reference of references) {
-      if (reference.document !== undefined) continue;   // resolved across documents later
+      // Into another document: the build's index resolves it, with the whole
+      // workspace read. The document's own number names this document.
+      if (reference.document !== undefined && reference.document !== number) continue;
       const target = byLabel.get(reference.label);
       if (!target) {
         diagnostics.push({
@@ -77,7 +82,7 @@ export function resolveDocument(document: DocumentFile, locale: Locale = DEFAULT
     }
   }
 
-  return { elements, byLabel, referenceText, diagnostics, locale };
+  return { elements, byLabel, referenceText, diagnostics, locale, ...(number === undefined ? {} : { number }) };
 
   function numberBlock(block: Block): NumberedElement | undefined {
     if (block.kind === 'heading') {
@@ -120,6 +125,27 @@ export function resolveDocument(document: DocumentFile, locale: Locale = DEFAULT
   }
 }
 
+/** The document's number, from its frontmatter `document:`. */
+export function numberOfDocument(document: DocumentFile): string | undefined {
+  const value = document.frontmatter.raw['document'];
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+}
+
+/**
+ * What `@label` or `@<number>:label` reads as in running text, or undefined
+ * when it reads as nothing yet: a label of this document that has no number,
+ * or one of another document that no index has resolved. Every writer asks
+ * this, so that a reference into another document is never taken for a label
+ * of this one that happens to have the same name.
+ */
+export function referenceWords(
+  resolved: ResolvedDocument, document: string | undefined, label: string,
+): string | undefined {
+  if (document !== undefined && document !== resolved.number) return resolved.across?.get(`${document}:${label}`);
+  const target = resolved.byLabel.get(label);
+  return target?.number === undefined ? undefined : describe(target, resolved.locale);
+}
+
 /** The file a block came from, when a build pulled it in from another. */
 function from(block: Block): { doc?: string } {
   return block.doc === undefined ? {} : { doc: block.doc };
@@ -160,6 +186,8 @@ export function describe(element: NumberedElement, locale: Locale = DEFAULT_LOCA
   const t = MARKDOWN_MESSAGES.in(locale);
   if (element.kind === 'figure') return t('markdown.noun.figure', { number });
   if (element.kind === 'table') return t('markdown.noun.table', { number });
-  if (element.kind === 'section') return t('markdown.noun.section', { number });
+  // A requirement, a design or a test written as a heading is numbered as a
+  // section, and reads as one: `3.2 節`, not a bare `3.2`.
+  if (element.kind === 'section' || element.block.kind === 'heading') return t('markdown.noun.section', { number });
   return number;
 }

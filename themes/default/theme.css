@@ -71,6 +71,12 @@ h1, h2, h3, h4 { font-family: var(--font-heading); line-height: 1.5; margin: 2em
 h1 { font-size: 1.7em; }
 h2 { font-size: 1.35em; border-bottom: var(--rule-thin); padding-bottom: 0.3em; }
 h3 { font-size: 1.1em; }
+/* 箇条書きは短い行の集まりなので、本文の行間（1.9）のままでは項目が離れて見える。
+   項目の間に空行を挟んだ一覧も、段落ほどは空けない。 */
+.dp-prose :is(ul, ol) { margin: 0.7em 0; line-height: 1.6; }
+.dp-prose li > :is(ul, ol) { margin: 0; }
+.dp-prose li > p { margin: 0.4em 0; }
+
 code { font-family: var(--font-mono); font-size: 0.9em; background: var(--fill-tint-1); padding: 0 0.25em; }
 
 /* Code blocks. Wrapped rather than scrolled: a line that runs off the paper is

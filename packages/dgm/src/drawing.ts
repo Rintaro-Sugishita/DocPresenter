@@ -29,10 +29,11 @@ function picturesOf(file: string, drawing: DiagramFile): (path: string) => strin
   const found = new Map<string, string>();
   // The repository's own icons are pictures by path too, once the drawing is read with its parts.
   for (const icon of [...[...drawing.style.values()].map(rule => rule.get('icon')), ...drawing.icons?.values() ?? []]) {
-    if (icon === undefined || !/\.(svg|png)$/i.test(icon) || found.has(icon)) continue;
+    if (icon === undefined || found.has(icon)) continue;
+    const type = MEDIA[/\.([a-z]+)$/i.exec(icon)?.[1]?.toLowerCase() ?? ''];
+    if (type === undefined) continue;
     try {
       const bytes = readFileSync(resolve(dirname(file), icon));
-      const type = /\.svg$/i.test(icon) ? 'image/svg+xml' : 'image/png';
       found.set(icon, `data:${type};base64,${bytes.toString('base64')}`);
     } catch { /* 読めない絵は名前で描かれる */ }
   }

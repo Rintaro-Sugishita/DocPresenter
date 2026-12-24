@@ -10,7 +10,7 @@
 import { isWorkbookPath } from '@docpresenter/xlsx';
 import { parseDiagram, parseRuns, withParts, type Run, withoutNotes } from '@docpresenter/diagram';
 import {
-  cellAt, columnWidths, describe, displayMath, shownText, fencesOf, MATH_PICTURE, joinPath, parseTable, selectRows, sheetsOf, viewOf,
+  cellAt, columnWidths, describe, displayMath, referenceWords, shownText, fencesOf, MATH_PICTURE, joinPath, parseTable, selectRows, sheetsOf, viewOf,
   type Block as DocBlock, type Cell, type DiffMarks, type DocumentFile,
   type MermaidView, type NumberedElement, type ResolvedDocument, type TableFile,
 } from '@docpresenter/markdown';
@@ -102,7 +102,10 @@ function blockOf(
       const drawing = withParts(parseDiagram(source),
         used => asLf(options.workspace).read(joinPath(block.path, used)));
       return drawingOf(options.diagramNotes === false ? withoutNotes(drawing) : drawing, {
-        diagnostics, locale, source: block.path, ...(marks ? { marks } : {}),
+        diagnostics, locale, source: block.path,
+        // A picture a shape points at is written from the drawing.
+        picture: path => options.workspace.dataUrl?.(joinPath(block.path, path)),
+        ...(marks ? { marks } : {}),
       });
     } catch (error) {
       diagnostics.push(t('build.unreadableFile', { path: block.path, message: describeError(error, locale) }));
@@ -345,11 +348,8 @@ function mermaidBlocks(source: string, view: MermaidView, options: DeckOptions):
 
 /** `@fig-x` reads as its number on a slide, the same as it does in the document. */
 export function substitute(text: string, resolved: ResolvedDocument): string {
-  return text.replace(/@(?:[A-Za-z0-9][\w.-]*:)?((?:fig|tbl|sec|req|des|tst)-[A-Za-z0-9_-]+)/g,
-    (whole, label: string) => {
-      const target = resolved.byLabel.get(label);
-      return target && target.number !== undefined ? describe(target, resolved.locale) : whole;
-    });
+  return text.replace(/@(?:([A-Za-z0-9][\w.-]*):)?((?:fig|tbl|sec|req|des|tst)-[A-Za-z0-9_-]+)/g,
+    (whole, document: string | undefined, label: string) => referenceWords(resolved, document, label) ?? whole);
 }
 
 function tableOf(table: TableFile, source: string): Block {

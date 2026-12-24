@@ -91,6 +91,8 @@ export interface PictureItem extends Marked {
   readonly height: number;
   /** A `data:` URL. The writer decodes it; nothing here reads a file. */
   readonly data: string;
+  /** Fitted inside the box in its own proportions, centred, rather than stretched to it. */
+  readonly contain?: boolean;
 }
 
 /**

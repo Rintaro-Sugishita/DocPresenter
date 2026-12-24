@@ -166,6 +166,12 @@ describe('未知の属性', () => {
     const r = resolveDocument(doc);
     expect(r.diagnostics.map(d => d.message)).toContain("不明な属性 'typo-attr' は無視されます");
   });
+
+  it('図の zoom は知っている属性として扱い、警告しない', () => {
+    const doc = parseDocument('# T\n\n@import "a.dgm" {#fig-a zoom=80%}');
+    const r = resolveDocument(doc);
+    expect(r.diagnostics.map(d => d.message).filter(one => one.includes('zoom'))).toEqual([]);
+  });
 });
 
 describe('意味トークンの span', () => {

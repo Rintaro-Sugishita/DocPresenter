@@ -43,3 +43,8 @@ export * from './stack-up.js';
 export * from './node-anchor.js';
 export * from './convert/screen-markup.js';
 export * from './source-pick.js';
+export * from './spacing.js';
+export * from './fixed.js';
+export * from './colours.js';
+export * from './view/copy-picture.js';
+export * from './view/colour-picker.js';

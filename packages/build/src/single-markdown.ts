@@ -12,10 +12,11 @@
 import { DEFAULT_LOCALE, utf8Bytes, type Locale } from '@docpresenter/base';
 import { parseDiagram, renderDiagram, standaloneSvg, withParts } from '@docpresenter/diagram';
 import {
-  describe, documentVariables, expandVariables, formatGrid, isAddress, isWorkspacePath, joinPath, parseTable,
+  describe, documentVariables, referenceWords, expandVariables, formatGrid, isAddress, isWorkspacePath, joinPath, parseTable,
   relativeTo, selectRows, type NumberedElement,
 } from '@docpresenter/markdown';
 import { prepare, type PreparedDocument } from './build.js';
+import { linkAcross, readIndex } from './doc-index.js';
 import type { Root } from './graph.js';
 import { asLf, type Workspace } from './workspace.js';
 
@@ -47,7 +48,7 @@ const PICTURE = /\.(png|jpe?g|gif|svg|webp|avif)$/i;
 export function singleMarkdown(given: Workspace, root: Root, options: SingleMarkdownOptions): SingleMarkdown {
   const workspace = asLf(given);
   const locale = options.locale ?? DEFAULT_LOCALE;
-  const prepared = prepare(workspace, root, locale);
+  const prepared = linkAcross(prepare(workspace, root, locale), readIndex(workspace, locale));
   const { document, resolved } = prepared;
   const names = documentVariables(document.frontmatter, { path: root.path });
   const elementOf = new Map<unknown, NumberedElement>(resolved.elements.map(one => [one.block, one]));
@@ -55,10 +56,8 @@ export function singleMarkdown(given: Workspace, root: Root, options: SingleMark
   const folder = options.out.replace(/\.md$/i, '-figures');
 
   /** `@fig-x` as the words it stands for, and `{{name}}` filled in; code kept as written. */
-  const words = (text: string): string => expandVariables(outsideCode(text, REFERENCE, (whole, label) => {
-    const target = resolved.byLabel.get(label);
-    return target?.number === undefined ? whole : describe(target, locale);
-  }), names);
+  const words = (text: string): string => expandVariables(outsideCode(text, REFERENCE, (whole, document, label) =>
+    referenceWords(resolved, document, label) ?? whole), names);
   const caption = (element: NumberedElement | undefined, written: string | undefined): string => {
     const head = element?.number === undefined ? '' : describe(element, locale);
     const text = [head, written === undefined ? '' : words(written)].filter(one => one !== '').join('　');
@@ -71,7 +70,7 @@ export function singleMarkdown(given: Workspace, root: Root, options: SingleMark
     (embed && !isAddress(path) ? workspace.dataUrl?.(path) : undefined);
   /** `![…](local)` written in the text, with the picture carried in. */
   const pictures = (text: string, from: string): string => (!embed ? text
-    : outsideCode(text, PROSE_PICTURE, (whole, written) => {
+    : outsideCode(text, PROSE_PICTURE, (whole, _first, written) => {
       const bare = written.startsWith('<') ? written.slice(1, -1) : written;
       if (!isWorkspacePath(bare) || !PICTURE.test(bare)) return whole;
       let path = bare;
@@ -162,7 +161,9 @@ function plain(text: string): string {
 }
 
 /** Replaces what `pattern` finds, except in fenced code and code spans. */
-function outsideCode(text: string, pattern: RegExp, replace: (whole: string, label: string) => string): string {
+function outsideCode(
+  text: string, pattern: RegExp, replace: (whole: string, document: string | undefined, label: string) => string,
+): string {
   const code: [number, number][] = [];
   let at = 0;
   let open: { fence: string; from: number } | undefined;
@@ -180,6 +181,6 @@ function outsideCode(text: string, pattern: RegExp, replace: (whole: string, lab
   const span = /(`+)[\s\S]*?[^`]\1(?!`)/g;
   for (let match = span.exec(text); match; match = span.exec(text)) code.push([match.index, match.index + match[0].length]);
   pattern.lastIndex = 0;
-  return text.replace(pattern, (whole: string, _document: string | undefined, label: string, index: number) =>
-    (code.some(([from, to]) => index >= from && index < to) ? whole : replace(whole, label)));
+  return text.replace(pattern, (whole: string, document: string | undefined, label: string, index: number) =>
+    (code.some(([from, to]) => index >= from && index < to) ? whole : replace(whole, document, label)));
 }

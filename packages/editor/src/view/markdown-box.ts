@@ -53,7 +53,13 @@ export interface BoxLayout {
    * `indent` for the first level, and `nested` more for each level under it.
    * Without it, list lines are not indented.
    */
-  readonly list?: { readonly indent: number; readonly nested: number };
+  readonly list?: {
+    readonly indent: number; readonly nested: number;
+    /** The line height a list is set in, when it is not the paragraph's. */
+    readonly lineHeight?: string;
+    /** The space between two items parted by a blank line. */
+    readonly loose?: number;
+  };
 }
 
 /** A list item's opening: indentation, marker, the space after it, and a task box. */
@@ -181,6 +187,7 @@ export function createMarkdownBox(owner: Document, layout?: BoxLayout): TextBox 
     /** A heading's type, and the space the page leaves before the line. */
     function space(holder: HTMLElement, index: number): void {
       const kind = block(index);
+      if (kind === 'list' && !blank[index] && layout!.list?.lineHeight) holder.style.lineHeight = layout!.list.lineHeight;
       if (kind !== 'p') Object.assign(holder.style, layout!.headings[Number(kind[1]) - 1] ?? {});
       const before = index - 1;
       if (before < 0) return;
@@ -193,7 +200,7 @@ export function createMarkdownBox(owner: Document, layout?: BoxLayout): TextBox 
         const above = block(before);
         const below = block(next);
         const loose = above === 'list' && below === 'list';
-        const gap = Math.max(4, loose ? layout!.gap('p', 'p') : layout!.gap(above, below));
+        const gap = Math.max(4, loose ? layout!.list?.loose ?? layout!.gap('p', 'p') : layout!.gap(above, below));
         holder.style.height = holder.style.lineHeight = `${gap}px`;
         holder.style.minHeight = '0';
         return;

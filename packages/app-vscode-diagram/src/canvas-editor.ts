@@ -14,13 +14,15 @@ import type { ColorScheme, FromCanvas, ToCanvas } from './protocol.js';
 import { parseDiagram, withParts } from '@docpresenter/diagram';
 import { readSettings, SETTINGS_FILE } from '@docpresenter/markdown';
 import { pictureData } from './export-svg.js';
-import { choosePicture } from './pick-picture.js';
+import { choosePicture, keepPicture } from './pick-picture.js';
 import { registerIcon, registerIconFolder } from './register-icon.js';
 
 export const CANVAS_VIEW = 'docpresenterDiagram.canvas';
 
 /** Where light or dark is kept when DocPresenter itself is not there to keep it. */
 const SCHEME_KEY = 'colorScheme';
+/** Where the colours chosen last are kept. */
+const RECENT_COLOURS = 'recentColours';
 
 /** Every canvas open, told when the author switches light or dark on any of them. */
 const schemeListeners = new Set<(scheme: ColorScheme) => void>();
@@ -83,6 +85,7 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
         // paragraph is, and the same Enter is done with it.
         commitKey: readCommitKey(vscode.workspace.getConfiguration('docpresenter').get('commitKey')),
         colorScheme: this.colorScheme(),
+        ...(kind === 'open' ? { recentColours: this.state.get<string[]>(RECENT_COLOURS) ?? [] } : {}),
         ...(theme === undefined ? {} : { theme }), ...(settings === undefined ? {} : { settings }),
       });
     };
@@ -126,6 +129,14 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
           post({ kind: 'picked', id: message.id, ...(chosen === undefined ? {} : chosen) });
           return;
         }
+        case 'create-picture': {
+          let made: { path: string; url: string } | undefined;
+          try {
+            made = await keepPicture(document.uri, message.name, message.type, Uint8Array.from(message.bytes));
+          } catch { /* 書けなかったことはキャンバスが伝える */ }
+          post({ kind: 'picked', id: message.id, ...(made === undefined ? {} : made) });
+          return;
+        }
         case 'register-icon': {
           if (message.folder) {
             // Many at once: they are offered in the menu, none put on the drawing.
@@ -149,6 +160,9 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
           return;
         case 'color-scheme':
           await this.keepScheme(message.scheme);
+          return;
+        case 'recent-colours':
+          await this.state.update(RECENT_COLOURS, message.colours);
           return;
         case 'error':
           void vscode.window.showErrorMessage(`DocPresenter Diagram: ${message.message}`);

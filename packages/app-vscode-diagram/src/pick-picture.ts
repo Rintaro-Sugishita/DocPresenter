@@ -56,10 +56,38 @@ export async function choosePicture(drawing: vscode.Uri): Promise<{ path: string
       vscode.workspace.asRelativePath(file, false).split('\\').join('/'));
     return { path, url };
   }
-  const images = vscode.Uri.joinPath(folder, 'images');
+  return { path: await writePicture(drawing, file.path.slice(file.path.lastIndexOf('/') + 1), bytes), url };
+}
+
+/**
+ * A picture pasted or dropped on the canvas, written beside the drawing.
+ * Undefined for a kind the drawing cannot show, or a drawing not saved yet,
+ * which has no folder to be beside.
+ */
+export async function keepPicture(
+  drawing: vscode.Uri, name: string, type: string, bytes: Uint8Array,
+): Promise<{ path: string; url: string } | undefined> {
+  const extension = Object.keys(TYPES).find(one => TYPES[one] === type);
+  if (extension === undefined || drawing.scheme === 'untitled') return undefined;
+  const last = name.split(/[\\/]/).pop() ?? '';
+  const known = TYPES[/\.([a-z]+)$/i.exec(last)?.[1]?.toLowerCase() ?? ''] === type;
+  const path = await writePicture(drawing, known ? last : `${last.replace(/\.[^.]*$/, '') || 'picture'}.${extension}`, bytes);
+  return { path, url: `data:${type};base64,${base64Of(bytes)}` };
+}
+
+/** Writes a picture into `images` beside the drawing; the same picture already there under that name is used as it is. */
+async function writePicture(drawing: vscode.Uri, wanted: string, bytes: Uint8Array): Promise<string> {
+  const images = vscode.Uri.joinPath(drawing, '..', 'images');
   let taken = new Set<string>();
   try { taken = new Set((await vscode.workspace.fs.readDirectory(images)).map(([name]) => name.toLowerCase())); } catch { /* まだ無い */ }
-  const name = freePicture(file.path.slice(file.path.lastIndexOf('/') + 1), taken);
+  const plain = freePicture(wanted, new Set());
+  if (taken.has(plain.toLowerCase())) {
+    try {
+      const there = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(images, plain));
+      if (there.length === bytes.length && there.every((byte, i) => byte === bytes[i])) return `images/${plain}`;
+    } catch { /* 読めなければ別の名前で書く */ }
+  }
+  const name = freePicture(wanted, taken);
   await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(images, name), bytes);
-  return { path: `images/${name}`, url };
+  return `images/${name}`;
 }

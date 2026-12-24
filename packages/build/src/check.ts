@@ -10,6 +10,7 @@ import { DEFAULT_LOCALE, type Locale } from '@docpresenter/base';
 import { drawingProblems, unreadableProblem } from '@docpresenter/diagram';
 import { joinPath, parseTable } from '@docpresenter/markdown';
 import { prepare } from './build.js';
+import { indexOf, linkAcross } from './doc-index.js';
 import { readGraph } from './graph.js';
 import { asLf, type BuildDiagnostic, type Workspace } from './workspace.js';
 
@@ -42,8 +43,9 @@ export function checkWorkspace(given: Workspace, options: CheckOptions = {}): Ch
   };
   for (const one of graph.diagnostics) add(one);
 
+  const { index, prepared } = indexOf(workspace, locale, graph);
   for (const root of graph.roots) {
-    for (const one of prepare(workspace, root, locale).diagnostics) add(one);
+    for (const one of linkAcross(prepared.get(root.path) ?? prepare(workspace, root, locale), index).diagnostics) add(one);
   }
 
   const paths = workspace.list();

@@ -317,8 +317,11 @@ async function draw(
     case 'picture': {
       const image = await embed(pdf, item.data);
       if (!image) return;
+      const by = item.contain ? Math.min(item.width / image.width, item.height / image.height) : undefined;
+      const wide = by === undefined ? item.width : image.width * by;
+      const tall = by === undefined ? item.height : image.height * by;
       page.drawImage(image, {
-        x: item.x, y: height - item.y - item.height, width: item.width, height: item.height,
+        x: item.x + (item.width - wide) / 2, y: height - item.y - (item.height + tall) / 2, width: wide, height: tall,
       });
       return;
     }

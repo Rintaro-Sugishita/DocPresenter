@@ -6,7 +6,7 @@
 // `WorkspaceEdit`. Nothing here knows what a `vscode` is — the import list
 // says so — which is the same contract the web shell is built against.
 
-import { DARK_CLASS, followColourScheme, isLocale, toLf, useDarkStyle } from '@docpresenter/base';
+import { base64Of, DARK_CLASS, followColourScheme, isLocale, toLf, useDarkStyle } from '@docpresenter/base';
 import { PAGE_STYLE } from '../page-style.js';
 import { VSCODE_MESSAGES } from '../messages.js';
 import { isWorkbookPath, splitWorkbookPath, withWorkbooks } from '@docpresenter/xlsx';
@@ -16,7 +16,7 @@ import {
   type BlockKey, type EditorSettings, type Picture, type ResourceKind, type SheetView,
 } from '@docpresenter/editor';
 import { drawMermaid } from '@docpresenter/editor/mermaid';
-import { useItemSettings } from '@docpresenter/diagram';
+import { useItemSettings, useRecentColours } from '@docpresenter/diagram';
 import { answerRenderRequest, useTheme } from './render-requests.js';
 import { createReviewUi } from './review-ui.js';
 import { createMinutesUi } from './minutes-ui.js';
@@ -106,6 +106,20 @@ const keepState = (change: object): void => {
  * those back. A step whose file changed since is refused, not forced.
  */
 let history = createHistory();
+/**
+ * The caret of a text editor in one of the drawings, kept across a mount: a
+ * file changing draws the page again. A press on the page is done with it.
+ */
+let drawingCaret: { readonly path: string; readonly offset: number } | undefined;
+const showDrawingCaret = (reveal: boolean): void => {
+  const at = drawingCaret;
+  view?.pickInDrawing(path => at !== undefined && here(path) === at.path, at?.offset ?? 0, reveal);
+};
+document.addEventListener('pointerdown', () => {
+  if (drawingCaret === undefined) return;
+  drawingCaret = undefined;
+  showDrawingCaret(false);
+}, true);
 /** Where each sheet was left, kept out here for the same reason. */
 const sheetScrolls = new Map<string, number>();
 /** Puts the shipped theme back, while the workspace's own is on screen. */
@@ -293,21 +307,25 @@ function mount(keep = true): void {
       send({ kind: 'move', from, to });
       return undefined;
     },
-    createImage: (picture: Picture) => {
+    pictureUrl: loader.url,
+    createImage: (picture: Picture, onDrawing?: string) => {
       const name = picture.name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
-      const extension = /\.(png|jpe?g|gif|webp)$/i.exec(name)?.[1]?.toLowerCase()
-        ?? (picture.type.split('/')[1] ?? 'png');
-      const folder = `${resourceFolder(documentPath)}/assets`;
+      const extension = /\.(png|jpe?g|gif|webp|svg)$/i.exec(name)?.[1]?.toLowerCase()
+        ?? (picture.type.split('/')[1]?.replace('+xml', '') ?? 'png');
+      // Brought onto a drawing, it goes beside the drawing, which names it from there.
+      const from = onDrawing === undefined ? documentPath : here(onDrawing);
+      const folder = onDrawing === undefined ? `${resourceFolder(documentPath)}/assets` : [...from.split('/').slice(0, -1), 'images'].join('/');
       const already = Object.entries(images).find(([, url]) => url === name);
-      if (already) return { path: inDocument(documentPath, already[0]) };
+      if (already) return { path: inDocument(from, already[0]) };
       const path = freeName(folder, name.replace(/\.[^.]+$/, '') || 'picture',
         extension, new Set(Object.keys(images)));
       send({ kind: 'create', path, bytes: [...picture.bytes] });
       // Shown from the bytes at once, and the name taken: a second paste
       // before the host answers must not be given the same name. The host's
       // address replaces this one when the file is written.
-      images[path] = URL.createObjectURL(new Blob([picture.bytes as Uint8Array<ArrayBuffer>], { type: picture.type }));
-      return { path: inDocument(documentPath, path) };
+      // A data URL: the page's policy shows no `blob:` ones.
+      images[path] = `data:${picture.type};base64,${base64Of(picture.bytes)}`;
+      return { path: inDocument(from, path) };
     },
     onChange: (edit, text) => {
       if (edit.path === undefined) {
@@ -371,6 +389,7 @@ function mount(keep = true): void {
     },
   });
   if (at > 0) view.select(at);
+  if (drawingCaret !== undefined) showDrawingCaret(false);
   reviews.apply();
   minutes.update(source);
   if (scroll > 0) {
@@ -402,6 +421,7 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
     history = createHistory();
     sheetScrolls.clear();
     useItemSettings(message.settings);
+    useRecentColours(message.recentColours, colours => send({ kind: 'recent-colours', colours }));
     repository = message.settings;
     // The files come as they are on disk; the screen measures every range on
     // their LF text, so a range means the same on every machine (protocol.ts).
@@ -488,6 +508,11 @@ window.addEventListener('message', (event: MessageEvent<ToView>) => {
     // The dark screen's colours, made from whichever theme is on screen.
     const shown = message.css ?? message.shipped;
     if (shown !== undefined) useDarkStyle(document, 'theme', shown);
+    return;
+  }
+  if (message.kind === 'drawing-cursor') {
+    drawingCaret = { path: message.path, offset: message.offset };
+    showDrawingCaret(true);
     return;
   }
   if (message.kind === 'edit-at') {

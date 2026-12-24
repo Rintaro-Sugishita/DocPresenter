@@ -372,6 +372,15 @@ export const workspace = {
   },
 };
 
+const carets: ((event: unknown) => void)[] = [];
+
+/** Puts the caret of a text editor on a file at a character of its text. */
+export async function moveCaret(path: string, at: number): Promise<void> {
+  const document = await documentAt(path);
+  const active = document.positionAt(at);
+  for (const listen of [...carets]) listen({ textEditor: { document }, selections: [{ active }] });
+}
+
 export const window = {
   showErrorMessage: (message: string) => { shown.push(message); },
   showWarningMessage: (message: string) => { shown.push(message); },
@@ -379,8 +388,11 @@ export const window = {
   /** A line in the status bar: recorded with the messages, as a test reads what was said. */
   setStatusBarMessage: (message: string) => { shown.push(message); return { dispose: () => undefined }; },
   showTextDocument: async () => undefined,
-  /** A cursor moved in a text editor: nobody moves one in a test. */
-  onDidChangeTextEditorSelection: () => ({ dispose: () => undefined }),
+  /** A cursor moved in a text editor, by `moveCaret`. */
+  onDidChangeTextEditorSelection: (listen: (event: unknown) => void) => {
+    carets.push(listen);
+    return { dispose: () => carets.splice(carets.indexOf(listen), 1) };
+  },
   /** What the next file dialog answers. */
   showOpenDialog: async () => picks.dialog,
   /** Where the next save dialog saves: what the test said, or the place it offered. */

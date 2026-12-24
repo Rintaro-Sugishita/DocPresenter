@@ -52,6 +52,18 @@ export interface ResolvedDocument {
    * the first heading each imported document brings in, by its `@import`.
    */
   readonly importedHeadings?: ReadonlyMap<Block, NumberedElement>;
+  /**
+   * The document's own number (its frontmatter `document:`), so that
+   * `@<its own number>:label` reads as one of its own labels.
+   */
+  readonly number?: string;
+  /**
+   * What a reference into another document reads as — `認証機能 設計書 3.2 節` —
+   * keyed `<number>:<label>`. Only a build that has read the whole workspace
+   * can fill it (the build's index); without one, such a reference is left as
+   * it was written.
+   */
+  readonly across?: ReadonlyMap<string, string>;
 }
 
 export function hasError(resolved: ResolvedDocument): boolean {

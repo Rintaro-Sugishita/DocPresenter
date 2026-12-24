@@ -868,6 +868,16 @@ vocabulary unusable. So parts are named or pointed at, and **no vendor icon set
 is bundled** — a drawing that wants AWS icons points at the set the author
 already has, whose licence is between the author and its owner.
 
+**How large it is drawn.** A picture given by name is an icon: a small square
+over the shape's label. A path is a picture in its own right:
+
+- with an empty label (`shot1 [ ]`) it fills the shape's box;
+- with a label, on a shape whose size the drawing gives (`@ (0, 0) 320x200`, or
+  `320x200` alone), it has the box less the label's lines;
+- with a label and no size given, it is drawn as an icon.
+
+It keeps its proportions in every case, centred in the room it has.
+
 An `icon` a renderer cannot resolve MUST be shown as a visible mark and reported
 as a diagnostic — never drawn as nothing.
 

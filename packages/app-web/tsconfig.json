@@ -16,6 +16,7 @@
     { "path": "../base" },
     { "path": "../markdown" },
     { "path": "../build" },
+    { "path": "../diagram" },
     { "path": "../editor" },
     { "path": "../pdf" },
     { "path": "../xlsx" }

@@ -10,6 +10,7 @@ export * from './writeback.js';
 export * from './diff.js';
 export * from './build.js';
 export * from './check.js';
+export * from './doc-index.js';
 export * from './scaffold.js';
 export * from './table-export.js';
 export * from './single-markdown.js';

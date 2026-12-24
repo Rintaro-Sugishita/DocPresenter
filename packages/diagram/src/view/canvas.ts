@@ -12,6 +12,10 @@ import type { DiagramFile, Item, Node as DiagramNode, ShapeKind } from '../model
 import { drawnRoutes, renderDiagram } from '../draw/render.js';
 import { roundedPath } from '../draw/geometry.js';
 import { isIconPath, stencilArt, stencilParts } from '../draw/stencil.js';
+import {
+  askForPicture, canvasNow, carriesPicture, expectPaste, fitPicture, listenOn, pictureIn, readPicture, sizeOfPicture,
+  type BroughtPicture, type PicturePlace,
+} from './bring-picture.js';
 import { DEFAULT_GROUPS, DEFAULT_LIBRARY } from '../default-parts.js';
 import { parseDiagram } from '../parse.js';
 import { withParts } from '../parts.js';
@@ -29,8 +33,8 @@ import {
   addNode, bendEdge, canUnpin, editBetween, withLibrary, connectNodes, disconnectNodes, groupMembers, groupNodes, groupsToJoin, joinGroup, leaveGroup, parentGroup,
   nextShapeId, pinNode, pinNodes, restack, setDrawingRoute, setLineRoute, setLocked, sizeNode, addZone, nextZoneId, reconnect, removeNodes, setContainerCells, setItems, rowsPart, setStackFlow,
   putIntoContainer, setNodePart, setNodeShape, setNodeStyle, setNodeText, unpinNode,
-  setEdgeLabel, renameNode, moveToOrigin,
-  DiagramEditError,
+  connectorOf, CONNECTORS, setConnector, setEdgeLabel, renameNode, moveToOrigin,
+  DiagramEditError, type Connector,
 } from '../edits.js';
 import {
   followLabel, isLeftOut, itemOfShape, itemShapes, linkItemTable, newItemTable, renameItemId, setItemCell, syncItemTable,
@@ -43,6 +47,11 @@ import { stackNodes } from '../stack-up.js';
 import { LEVEL_SIDES, levelOf, levelSideOf } from '../gauge.js';
 import { straightenLines } from '../straighten.js';
 import { duplicateInSwim, duplicateNodes, type Copied } from '../copy.js';
+import { equalSpacing, type Gap } from '../spacing.js';
+import { fixedOf } from '../fixed.js';
+import { coloursIn, recentColours, rememberColour } from '../colours.js';
+import { openColourPicker } from './colour-picker.js';
+import { copyDrawing } from './copy-picture.js';
 import { checkState, isDisabled, isHidden, setEnabled, setVisible, toggleCheck } from '../states.js';
 import {
   addField, addLabel, fieldOf, fieldShapes, formOf, isLabelForm, setLabelColumn, setLabelSide, type AddedField,
@@ -70,6 +79,8 @@ const rowPicks = new WeakMap<Document, { id: string; index: number }>();
 const textPicks = new WeakMap<Document, string>();
 /** Whether the notes are hidden, kept per document: every edit builds the canvas again. */
 const notesHidden = new WeakMap<Document, boolean>();
+/** Whether what is fixed by hand is marked, per document: an aid while editing, never part of the drawing. */
+const fixedShown = new WeakMap<Document, boolean>();
 /**
  * How far the drawing is zoomed, kept per document for the same reason: every
  * edit builds the canvas again, and an edit is no reason to zoom back out.
@@ -94,6 +105,10 @@ type Repeat =
   | { readonly kind: 'tableColumn' }
   | { readonly kind: 'row' };
 const repeats = new WeakMap<Document, Repeat>();
+/** How a picture is put on the canvas a stage belongs to. */
+const pictureTargets = new WeakMap<
+  HTMLElement, (path: string, own: { width: number; height: number } | undefined, place: PicturePlace) => void
+>();
 /** The kinds of item that are inputs, and so come with a label. */
 const INPUTS = new Set(['入力', 'input']);
 /** A shape that draws itself from rows, and the rows it draws. */
@@ -117,6 +132,11 @@ const THRESHOLD = 3;
  */
 const UNPINNED_THRESHOLD = 14;
 const MIN_SIZE = 16;
+/** The connectors by what they look like: the name of each one's words and picture. */
+const CONNECTOR_NAMES = {
+  '-->': 'arrow-end', '--': 'arrow-none', '<-->': 'arrow-both', '-.->': 'dashed-end', '<-.->': 'dashed-both',
+} as const satisfies Record<Connector, string>;
+
 /** An empty cell of a grid. */
 const EMPTY = '.';
 
@@ -234,6 +254,12 @@ export interface CanvasOptions {
    * Without it the canvas does not offer to choose one.
    */
   readonly pickPicture?: (() => Promise<string | undefined>) | undefined;
+  /**
+   * Writes a picture pasted or dropped on the canvas to a file, and answers
+   * with its path as the drawing writes it — `picture` knowing it by then — or
+   * undefined when it could not. Without it the canvas takes no pictures.
+   */
+  readonly createPicture?: ((picture: BroughtPicture) => Promise<string | undefined>) | undefined;
   /**
    * Names a picture of the repository as one of its icons (`.docpresenter/icons.yml`),
    * asking the author which picture and what name; answers with the name.
@@ -395,8 +421,36 @@ export function createCanvas(options: CanvasOptions): Canvas {
   const connectBadge = element('div', 'dp-canvas-band-badge dp-canvas-connect-badge');
   connectBadge.hidden = true;
   view.append(connectBadge);
+  const fixedBadge = element('div', 'dp-canvas-fixed-badge');
+  fixedBadge.hidden = true;
+  view.append(fixedBadge);
   root.append(bar, view);
   showBandMode();
+  showFixed();
+
+  /** Shows whether the fixed shapes are marked: the button pressed, and what the marks mean with how many there are. */
+  function showFixed(): void {
+    const on = fixedShown.get(owner) === true;
+    const button = root.querySelector('.dp-canvas-fixed-button');
+    button?.classList.toggle('dp-canvas-on', on);
+    button?.setAttribute('aria-pressed', String(on));
+    fixedBadge.hidden = !on;
+    if (!on) return;
+    const all = [...laid.boxes.keys()].map(id => fixedOf(file, id)).filter(one => one !== undefined);
+    const kinds = (['place', 'size', 'locked'] as const).filter(kind => all.some(one => one[kind]));
+    fixedBadge.replaceChildren(...kinds.map(kind => {
+      const one = element('span', `dp-canvas-fixed-${kind}`);
+      one.textContent = t(`diagram.canvas.fixed.${kind}Count`, { count: all.filter(fixed => fixed[kind]).length });
+      return one;
+    }));
+    if (kinds.length === 0) fixedBadge.textContent = t('diagram.canvas.fixed.none');
+  }
+
+  function toggleFixed(): void {
+    fixedShown.set(owner, fixedShown.get(owner) !== true);
+    showFixed();
+    paint();
+  }
 
   /** Shows whether area selection is on: the button pressed, a badge, a crosshair. */
   function showBandMode(): void {
@@ -526,6 +580,8 @@ export function createCanvas(options: CanvasOptions): Canvas {
   interface Preview {
     readonly box: Box;
     readonly guides: readonly { readonly axis: 'x' | 'y'; readonly at: number }[];
+    /** Gaps between shapes that are now the same, each drawn at `at` across its axis. */
+    readonly gaps?: readonly (Gap & { readonly axis: 'x' | 'y'; readonly at: number })[];
   }
   /** Where the last right click landed, on screen: the cell a swim's menu acts on. */
   let menuPoint: { x: number; y: number } | undefined;
@@ -534,6 +590,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
   function paint(): void {
     overlay.replaceChildren();
     paintSteps();
+    if (fixedShown.get(owner) === true) paintFixed();
 
     if (band) {
       const rect = shape('rect', 'dp-canvas-band');
@@ -711,6 +768,53 @@ export function createCanvas(options: CanvasOptions): Canvas {
       line.setAttribute('y1', String(guide.axis === 'y' ? guide.at : 0));
       line.setAttribute('y2', String(guide.axis === 'y' ? guide.at : laid.height));
       overlay.append(line);
+    }
+
+    // The gaps that are equal: a bar from shape to shape with a tick at each end.
+    const tick = 5 / scale();
+    for (const { axis, from, to, at } of preview?.gaps ?? []) {
+      const mark = shape('path', 'dp-canvas-gap');
+      const spot = (along: number, across: number): string => (axis === 'x' ? `${along} ${across}` : `${across} ${along}`);
+      mark.setAttribute('d', `M${spot(from, at)} L${spot(to, at)}`
+        + ` M${spot(from, at - tick)} L${spot(from, at + tick)} M${spot(to, at - tick)} L${spot(to, at + tick)}`);
+      overlay.append(mark);
+    }
+  }
+
+  /**
+   * Marks the shapes an author fixed by hand: an outline, and a tag that says
+   * which — place, size, locked — in words, so the colour is not the only sign.
+   */
+  function paintFixed(): void {
+    const unit = 1 / scale();
+    for (const [id] of laid.boxes) {
+      const fixed = fixedOf(file, id);
+      const box = shifted(id);
+      if (!fixed || !box) continue;
+      const kinds = (['place', 'size', 'locked'] as const).filter(kind => fixed[kind]);
+      const mark = shape('rect', `dp-canvas-fixed dp-canvas-fixed-${kinds[0]}`);
+      place(mark, thick(box));
+      overlay.append(mark);
+      let x = box.x;
+      for (const kind of kinds) {
+        const word = t(`diagram.canvas.fixed.${kind}`);
+        // Wide letters are as wide as they are tall; the others about half.
+        const width = ([...word].reduce((sum, char) => sum + (char > '\u2e7f' ? 10 : 6), 0) + 8) * unit;
+        const tag = shape('g', `dp-canvas-fixed-tag dp-canvas-fixed-${kind}`);
+        const plate = shape('rect', 'dp-canvas-fixed-plate');
+        place(plate, { x, y: box.y - 15 * unit, width, height: 14 * unit, z: 0, lines: [] });
+        plate.setAttribute('rx', String(2 * unit));
+        const text = shape('text', 'dp-canvas-fixed-word');
+        text.setAttribute('x', String(x + width / 2));
+        text.setAttribute('y', String(box.y - 8 * unit));
+        text.setAttribute('font-size', String(10 * unit));
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('dominant-baseline', 'central');
+        text.textContent = word;
+        tag.append(plate, text);
+        overlay.append(tag);
+        x += width + 2 * unit;
+      }
     }
   }
 
@@ -1524,7 +1628,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
       // from it, so a selection that was aligned stays aligned.
       const snapped = snap(box.x + dx, box.y + dy, box.width, box.height, moving);
       current.by = { x: snapped.x - box.x, y: snapped.y - box.y };
-      preview = { box: { ...box, x: snapped.x, y: snapped.y }, guides: snapped.guides };
+      preview = { box: { ...box, x: snapped.x, y: snapped.y }, guides: snapped.guides, gaps: snapped.gaps };
       for (const id of moving) {
         const node = current.ghosts?.get(id) ?? drawing.querySelector(`[data-node="${cssEscape(id)}"]`);
         // The shapes follow the pointer; their connections are re-routed when
@@ -1877,10 +1981,13 @@ export function createCanvas(options: CanvasOptions): Canvas {
    * by hand is balanced by that — a button at the left kept as far from its
    * edge as the one at the right is from the other. Both lines are shown, the
    * one lined up to and the margin it mirrors.
+   *
+   * And a place where the gaps between shapes come out equal pulls too, when
+   * it is nearer than anything to line up with (spacing.ts).
    */
   function snap(
     x: number, y: number, width: number, height: number, ignore: ReadonlySet<string>,
-  ): { x: number; y: number; guides: { axis: 'x' | 'y'; at: number }[] } {
+  ): { x: number; y: number; guides: { axis: 'x' | 'y'; at: number }[]; gaps: NonNullable<Preview['gaps']> } {
     // Shapes moving with the pointer are not something to line up against.
     const others = [...laid.boxes].filter(([id]) => !ignore.has(id)).map(([, box]) => box);
     const guides: { axis: 'x' | 'y'; at: number }[] = [];
@@ -1924,6 +2031,8 @@ export function createCanvas(options: CanvasOptions): Canvas {
           consider(mine[2], to - (near - from), near);
         }
       }
+      const even = equalSpacing({ x, y, width, height }, others, which, SNAP);
+      if (even && (!best || Math.abs(even.start - start) < Math.abs((best as { delta: number }).delta))) return round(even.start);
       if (!best) return round(start);
       const found: { at: number; delta: number; also?: number } = best;
       guides.push({ axis: which, at: found.at });
@@ -1931,11 +2040,16 @@ export function createCanvas(options: CanvasOptions): Canvas {
       return start + found.delta;
     };
 
-    return {
+    const at = {
       x: axis(x, width, box => [box.x, box.x + box.width / 2, box.x + box.width], 'x'),
       y: axis(y, height, box => [box.y, box.y + box.height / 2, box.y + box.height], 'y'),
-      guides,
     };
+    // Asked again where it landed: lined up with something, its gaps may be equal as well.
+    const gaps = (['x', 'y'] as const).flatMap(which =>
+      (equalSpacing({ ...at, width, height }, others, which, 1)?.gaps ?? []).map(gap => ({
+        ...gap, axis: which, at: which === 'x' ? at.y + height / 2 : at.x + width / 2,
+      })));
+    return { ...at, guides, gaps };
   }
 
   // --- 図形の追加・削除・書き換え ----------------------------------------
@@ -2049,7 +2163,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     if (onLine !== undefined) {
       pickLine(onLine);
       const items = lineItems(onLine);
-      if (items.length > 0) menu.open(event.clientX, event.clientY, items);
+      if (items.length > 0) menu.open(event.clientX, event.clientY, [...items, { ...copyItem(), separated: true }]);
       return;
     }
     if (overShape === undefined || overShape === null) {
@@ -2060,7 +2174,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     // Right clicking a row is about that row, the same as pressing it.
     const onRow = rowAt(overShape, pointOn(event));
     if (onRow !== undefined) { pickRow({ id: overShape, index: onRow }); paint(); describe(); }
-    menu.open(event.clientX, event.clientY, shapeItems(overShape));
+    menu.open(event.clientX, event.clientY, [...shapeItems(overShape), { ...copyItem(), separated: true }]);
   });
 
   /**
@@ -2275,6 +2389,15 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const now = own?.points.length === 0 ? own.route : undefined;
     return [
       { label: t('diagram.canvas.editLineText'), run: () => beginLineText(name) },
+      {
+        label: t('diagram.canvas.connector'),
+        items: CONNECTORS.map((connector): MenuItem => ({
+          label: t(`diagram.canvas.connector.${CONNECTOR_NAMES[connector]}`),
+          icon: lineIcon(CONNECTOR_NAMES[connector]),
+          disabled: connectorOf(edge) === connector,
+          run: () => options.apply(() => setConnector(file, source, edge.from, edge.to, connector), [], name),
+        })),
+      },
       ...(bent ? [{
         label: t('diagram.canvas.straighten'),
         run: () => dropCorner('all'),
@@ -2344,12 +2467,17 @@ export function createCanvas(options: CanvasOptions): Canvas {
   function everythingItems(event?: MouseEvent): MenuItem[] {
     if (file.mode === 'free' && file.library.size > 0) {
       const parts = partItems(event);
-      return [...parts, { label: t('diagram.canvas.shapes'), icon: shapeIcon('rect'), separated: true, items: paletteItems(event) }];
+      return [...parts, { label: t('diagram.canvas.shapes'), icon: shapeIcon('rect'), separated: true, items: paletteItems(event) },
+        ...addPictureItems(event)];
     }
     const screen: MenuItem[] = file.mode === 'free'
       ? [{ label: t('diagram.canvas.screenParts'), items: partItems(event, false) }]
       : [];
-    return [...paletteItems(event), ...[...screen, ...stencilItems(event)].map((item, index) => ({ ...item, separated: index === 0 }))];
+    // After the plain shapes rather than at the foot of a list longer than the screen.
+    const shapes = paletteItems(event);
+    const second = shapes.findIndex((item, index) => index > 0 && item.separated);
+    shapes.splice(second < 0 ? shapes.length : second, 0, ...addPictureItems(event));
+    return [...shapes, ...[...screen, ...stencilItems(event)].map((item, index) => ({ ...item, separated: index === 0 }))];
   }
 
   /**
@@ -2804,6 +2932,41 @@ export function createCanvas(options: CanvasOptions): Canvas {
     options.apply(() => made.edit, made.ids);
   }
 
+  /** The mark beside a colour in a menu: a square of it, or a struck one for none. */
+  function swatchIcon(colour: string): string {
+    return colour === 'none'
+      ? '<svg viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="2.5" width="11" height="11" fill="none" stroke="#888"/><line x1="3" y1="13" x2="13" y2="3" stroke="#b3261e"/></svg>'
+      : `<svg viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="2.5" width="11" height="11" fill="${colour}" stroke="#888"/></svg>`;
+  }
+
+  /**
+   * The colours past the ready ones: those chosen last, those this drawing
+   * uses, and a window to mix any other in.
+   */
+  function moreColours(title: string, now: string | undefined, choose: (colour: string) => void): MenuItem[] {
+    const used = coloursIn(file, source);
+    const list = (colours: readonly string[]): MenuItem[] => colours.map(colour => ({
+      label: colour, icon: swatchIcon(colour), disabled: now?.toLowerCase() === colour, run: () => choose(colour),
+    }));
+    return [
+      ...(recentColours().length > 0 ? [{ label: t('diagram.canvas.recentColours'), separated: true, items: list(recentColours()) }] : []),
+      ...(used.length > 0 ? [{ label: t('diagram.canvas.usedColours'), separated: recentColours().length === 0, items: list(used) }] : []),
+      {
+        label: t('diagram.canvas.otherColour'),
+        run: () => openColourPicker({
+          owner, title, locale, initial: now, recent: recentColours(), used,
+          onPick: colour => {
+            // The file changed while the window was open: this canvas holds
+            // the text of before, and an edit of that would land anywhere.
+            if (!root.isConnected) { options.onError?.(t('diagram.canvas.colourStale')); return; }
+            choose(colour);
+          },
+          onClose: () => stage.focus({ preventScroll: true }),
+        }),
+      },
+    ];
+  }
+
   /**
    * The colours of a shape: its fill, its outline and its words, each a short
    * row of ready colours, "none", and the way back to what the theme or the
@@ -2823,25 +2986,24 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const TEXTS: readonly Swatch[] = [
       ['#1c1f24', 'black'], ['#ffffff', 'white'], ['#1f5fa8', 'blue'], ['#2e7d32', 'green'], ['#b3261e', 'red'],
     ];
-    const swatch = (colour: string): string => colour === 'none'
-      ? '<svg viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="2.5" width="11" height="11" fill="none" stroke="#888"/><line x1="3" y1="13" x2="13" y2="3" stroke="#b3261e"/></svg>'
-      : `<svg viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="2.5" width="11" height="11" fill="${colour}" stroke="#888"/></svg>`;
     const node = file.nodes.find(one => one.id === id);
     const set = (property: string, value: string | undefined): void => {
+      if (value !== undefined && value !== 'none') rememberColour(value);
       if (lookOf(property, id) === value) return;
       options.apply(() => setNodeStyle(file, source, id, { [property]: value }), [id]);
     };
-    const row = (property: string, swatches: readonly Swatch[], none: boolean): MenuItem[] => [
+    const row = (title: string, property: string, swatches: readonly Swatch[], none: boolean): MenuItem[] => [
       ...swatches.map(([colour, name]): MenuItem => ({
-        label: t(`diagram.canvas.colour.${name}` as never), icon: swatch(colour),
+        label: t(`diagram.canvas.colour.${name}` as never), icon: swatchIcon(colour),
         disabled: lookOf(property, id) === colour,
         run: () => set(property, colour),
       })),
       ...(none ? [{
-        label: t('diagram.canvas.noColour'), icon: swatch('none'),
+        label: t('diagram.canvas.noColour'), icon: swatchIcon('none'),
         disabled: lookOf(property, id) === 'none',
         run: () => set(property, 'none'),
       }] : []),
+      ...moreColours(title, lookOf(property, id), colour => set(property, colour)),
       {
         label: t('diagram.canvas.defaultColour'), separated: true,
         disabled: lookOf(property, id) === undefined,
@@ -2852,9 +3014,9 @@ export function createCanvas(options: CanvasOptions): Canvas {
       label: t('diagram.canvas.colours'), separated: true,
       disabled: node?.shape === 'line',
       items: [
-        { label: t('diagram.canvas.fillColour'), items: row('fill', FILLS, true) },
-        { label: t('diagram.canvas.lineColour'), items: row('line', LINES, true) },
-        { label: t('diagram.canvas.textColour'), items: row('color', TEXTS, false) },
+        { label: t('diagram.canvas.fillColour'), items: row(t('diagram.canvas.fillColour'), 'fill', FILLS, true) },
+        { label: t('diagram.canvas.lineColour'), items: row(t('diagram.canvas.lineColour'), 'line', LINES, true) },
+        { label: t('diagram.canvas.textColour'), items: row(t('diagram.canvas.textColour'), 'color', TEXTS, false) },
       ],
     };
   }
@@ -2878,8 +3040,7 @@ export function createCanvas(options: CanvasOptions): Canvas {
     const FILLS: readonly (readonly [string, string])[] = [
       ['#9cc3ea', 'blue'], ['#a5d6a7', 'green'], ['#ffe082', 'yellow'], ['#ef9a9a', 'red'], ['#d3d7dd', 'grey'],
     ];
-    const swatch = (colour: string): string =>
-      `<svg viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="2.5" width="11" height="11" fill="${colour}" stroke="#888"/></svg>`;
+    const paintFill = (colour: string): void => { rememberColour(colour); set('level-fill', colour); };
     return [{
       label: t('diagram.canvas.gauge'),
       items: [
@@ -2904,10 +3065,11 @@ export function createCanvas(options: CanvasOptions): Canvas {
           label: t('diagram.canvas.gaugeFill'),
           items: [
             ...FILLS.map(([colour, name]): MenuItem => ({
-              label: t(`diagram.canvas.colour.${name}` as never), icon: swatch(colour),
+              label: t(`diagram.canvas.colour.${name}` as never), icon: swatchIcon(colour),
               disabled: fill === colour,
-              run: () => set('level-fill', colour),
+              run: () => paintFill(colour),
             })),
+            ...moreColours(t('diagram.canvas.gaugeFill'), fill, paintFill),
             { label: t('diagram.canvas.defaultColour'), separated: true, disabled: fill === undefined, run: () => set('level-fill', undefined) },
           ],
         },
@@ -2920,7 +3082,11 @@ export function createCanvas(options: CanvasOptions): Canvas {
    * the shape's `icon`, the path as the drawing writes it.
    */
   function pictureItems(id: string): MenuItem[] {
-    const pick = options.pickPicture;
+    const pick = options.pickPicture ?? (options.createPicture && (async () => {
+      const chosen = await askForPicture(owner);
+      const read = chosen && await readPicture(chosen);
+      return read && options.createPicture!(read);
+    }));
     const node = file.nodes.find(one => one.id === id);
     if (!pick || node === undefined || node.shape === 'line' || node.shape === 'group') return [];
     const own = file.style.get(id)?.get('icon');
@@ -4040,6 +4206,100 @@ export function createCanvas(options: CanvasOptions): Canvas {
   // shape. The canvas keeps it.
   const keepAlt = (event: KeyboardEvent): void => { if (event.key === 'Alt') event.preventDefault(); };
   stage.addEventListener('keyup', keepAlt);
+
+  function copyPicked(): string | undefined {
+    if (picked.length === 0) return undefined;
+    clipboard = snapshot(wholes(picked));
+    pastes = 0;
+    const words = clipboard.ids.map(id => file.nodes.find(one => one.id === id)?.text.trim() || id);
+    return words.join('\n');
+  }
+
+  listenOn(owner, {
+    stage,
+    takes: options.createPicture !== undefined,
+    bring: (brought, place) => { void bring(brought, place); },
+    copy: copyPicked,
+    paste: () => {
+      if (!clipboard) return false;
+      pastes += 1;
+      paste(clipboard, { x: PASTE_STEP * pastes, y: PASTE_STEP * pastes });
+      return true;
+    },
+  });
+  pictureTargets.set(stage, putPicture);
+
+  /** A picture from outside: made a file by the host, then put on the drawing. */
+  async function bring(brought: File, place: PicturePlace): Promise<void> {
+    try {
+      const read = await readPicture(brought);
+      if (!read) { options.onError?.(t('diagram.canvas.pictureKind')); return; }
+      const path = await options.createPicture?.(read);
+      if (path === undefined) { options.onError?.(t('diagram.canvas.pictureFailed')); return; }
+      await show(path, place);
+    } catch {
+      options.onError?.(t('diagram.canvas.pictureFailed'));
+    }
+  }
+
+  /** Puts a picture the host knows on the canvas there is now: this one may have been drawn again since. */
+  async function show(path: string, place: PicturePlace): Promise<void> {
+    const size = await sizeOfPicture(owner, pictureOf?.(path));
+    const now = canvasNow(owner);
+    if (now) pictureTargets.get(now.stage)?.(path, size, place);
+  }
+
+  function putPicture(path: string, own: { width: number; height: number } | undefined, place: PicturePlace): void {
+    // The frame of a picture not chosen yet, picked: the picture goes in it.
+    const one = place.middle === undefined ? primary() : undefined;
+    if (one !== undefined && picked.length === 1 && file.style.get(one)?.get('icon') === 'ui/image') {
+      options.apply(() => setNodeStyle(file, source, one, { icon: path }), [one]);
+      return;
+    }
+    const size = fitPicture(own, file.grid ? { width: 160, height: 120 }
+      : file.mode === 'flow' ? { width: 240, height: 180 } : { width: 480, height: 360 });
+    const into = place.middle === undefined ? beside() : undefined;
+    const at = file.mode !== 'free' || into ? undefined
+      : place.middle ? { x: round(place.middle.x - size.width / 2), y: round(place.middle.y - size.height / 2) }
+      : besidePicked() ?? emptySpot();
+    options.apply(
+      () => addNode(file, source, {
+        shape: 'rect', text: '', icon: path, size, at, into, cell: file.grid ? newCell() : undefined,
+      }),
+      [nextShapeId(file, 'part', path)],
+    );
+  }
+
+  /** Adding a picture, from the menus: chosen in the host's window, or the browser's. */
+  function addPictureItems(event?: MouseEvent): MenuItem[] {
+    const { pickPicture } = options;
+    if (!pickPicture && !options.createPicture) return [];
+    const place: PicturePlace = { middle: event && file.mode === 'free' ? pointIn(event) : undefined };
+    return [{
+      label: t('diagram.canvas.addPicture'),
+      run: () => {
+        if (pickPicture) {
+          void pickPicture().then(path => (path === undefined ? undefined : show(path, place)))
+            .catch((error: unknown) => options.onError?.(String(error)));
+          return;
+        }
+        void askForPicture(owner).then(chosen => (chosen ? bring(chosen, place) : undefined));
+      },
+    }];
+  }
+
+  root.addEventListener('dragover', event => {
+    if (!options.createPicture || !carriesPicture(event.dataTransfer)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  root.addEventListener('drop', event => {
+    const dropped = options.createPicture ? pictureIn(event.dataTransfer) : undefined;
+    if (!dropped) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void bring(dropped, { middle: pointIn(event) });
+  });
   stage.addEventListener('keydown', event => {
     if (event.key === 'Alt') { event.preventDefault(); return; }
     const ids = [...laid.boxes.keys()];
@@ -4101,15 +4361,14 @@ export function createCanvas(options: CanvasOptions): Canvas {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
       const key = event.key.toLowerCase();
       if (key === 'c' && picked.length > 0) {
-        event.preventDefault();
-        clipboard = snapshot(wholes(picked));
-        pastes = 0;
+        // Left to the browser as well: its copy puts our words on the
+        // clipboard in place of a picture copied before.
+        copyPicked();
         return;
       }
-      if (key === 'v' && clipboard) {
-        event.preventDefault();
-        pastes += 1;
-        paste(clipboard, { x: PASTE_STEP * pastes, y: PASTE_STEP * pastes });
+      // The browser's paste follows, and says whether it brings a picture.
+      if (key === 'v') {
+        if (clipboard) expectPaste(owner);
         return;
       }
       if (key === 'd' && picked.length > 0) {
@@ -4224,6 +4483,26 @@ export function createCanvas(options: CanvasOptions): Canvas {
     options.apply(() => moveToOrigin(file, source), [...picked]);
   }
 
+  /** The whole drawing on the clipboard as a picture, for a slide or a chat. */
+  function copyItem(): MenuItem {
+    return {
+      label: t('diagram.canvas.copyPicture'),
+      run: () => {
+        // Drawn again, off the page: the one on screen has the editor's marks
+        // on it, and the room it leaves for the steps' numbers.
+        const aside = element('div', 'dp-canvas-aside');
+        aside.innerHTML = renderDiagram(file, pictureOf ? path => pictureOf(path) ?? path : undefined, undefined, locale);
+        stage.append(aside);
+        const fresh = aside.querySelector('svg');
+        const done = fresh ? copyDrawing(fresh) : Promise.resolve();
+        // Its looks were read by the call above; the page needs it no longer.
+        aside.remove();
+        done.then(() => { if (hint) hint.textContent = t('diagram.canvas.copiedPicture'); },
+          () => options.onError?.(t('diagram.canvas.copyPictureFailed')));
+      },
+    };
+  }
+
   /**
    * The menu that is not about any one shape: the item table, picking
    * everything, the last addition again, the drawing to (0, 0).
@@ -4239,6 +4518,11 @@ export function createCanvas(options: CanvasOptions): Canvas {
         },
       }] : []),
       { label: t('diagram.canvas.selectAll'), run: selectAll },
+      copyItem(),
+      {
+        label: t(fixedShown.get(owner) === true ? 'diagram.canvas.fixedHide' : 'diagram.canvas.fixedShow'),
+        run: toggleFixed,
+      },
       { label: t('diagram.canvas.repeat'), disabled: !repeats.has(owner), run: repeat },
       ...(file.layout.size > 0 ? [{ label: t('diagram.canvas.toOrigin'), run: toOrigin }] : []),
       ...(file.mode === 'free' && file.edges.length > 0 ? [
@@ -4646,6 +4930,8 @@ export function createCanvas(options: CanvasOptions): Canvas {
       };
       showNotes();
     }
+    // What is fixed by hand, marked for as long as it is asked for.
+    add(t('diagram.canvas.fixed'), t('diagram.canvas.fixedTitle'), toggleFixed).classList.add('dp-canvas-fixed-button');
     add(t('diagram.canvas.source'), t('diagram.canvas.sourceTitle'), () => {
       const open = options.openSourceFile;
       if (!open) { options.showSource(); return; }

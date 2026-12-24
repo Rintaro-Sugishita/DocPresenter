@@ -81,6 +81,8 @@ export interface Placement {
 
 export function drawing(
   block: DrawingBlock, frame: Frame, placed?: (placement: Placement) => void,
+  /** Puts a picture in the package and answers with its relationship's number. */
+  embed?: (data: string) => number | undefined,
 ): string {
   const scale = Math.min(
     frame.width / (block.width * EMU_PER_PX),
@@ -106,9 +108,9 @@ export function drawing(
   const behind = block.shapes.filter(shape => shape.behind);
   const front = block.shapes.filter(shape => !shape.behind);
   return [
-    ...behind.map(shape => shapeXml(shape, ids.get(shape.id)!, at, size, scale)),
+    ...behind.map(shape => shapeXml(shape, ids.get(shape.id)!, at, size, scale, embed)),
     ...block.connectors.map(connector => connectorXml(connector, block.shapes, ids, at, scale)),
-    ...front.map(shape => shapeXml(shape, ids.get(shape.id)!, at, size, scale)),
+    ...front.map(shape => shapeXml(shape, ids.get(shape.id)!, at, size, scale, embed)),
     // On top, as on screen: a label's plate covers the line it names, and no
     // shape is laid over a label.
     ...block.connectors.map(connector => edgeLabelXml(connector, at, size, scale)),
@@ -168,12 +170,19 @@ function shapeXml(
   at: (x: number, y: number) => { x: number; y: number },
   size: (value: number) => number,
   scale: number,
+  embed?: (data: string) => number | undefined,
 ): string {
   const origin = at(shape.x, shape.y);
   const frame: Frame = {
     x: origin.x, y: origin.y, width: size(shape.width), height: size(shape.height),
   };
-  const fill = shape.fill
+  const picture = shape.picture;
+  const relationship = picture === undefined ? undefined : embed?.(picture.data);
+  const inset = (share: number): number => Math.round(share * 100000);
+  const fill = picture && relationship !== undefined
+    ? `<a:blipFill><a:blip r:embed="rId${relationship}"/><a:stretch><a:fillRect l="${inset(picture.left)}"`
+      + ` t="${inset(picture.top)}" r="${inset(picture.right)}" b="${inset(picture.bottom)}"/></a:stretch></a:blipFill>`
+    : shape.fill
     ? `<a:solidFill><a:srgbClr val="${hex(shape.fill, 'FFFFFF')}"/></a:solidFill>`
     : '<a:noFill/>';
   const line = shape.line
@@ -191,7 +200,7 @@ function shapeXml(
     + `<p:cNvSpPr/><p:nvPr/></p:nvSpPr>`
     + `<p:spPr>${xfrm(frame, shape.flipV)}<a:prstGeom prst="${shape.preset}">${guides(shape.adjust)}</a:prstGeom>`
     + `${fill}${line}</p:spPr>`
-    + `<p:txBody><a:bodyPr anchor="ctr" wrap="square"><a:normAutofit/></a:bodyPr>`
+    + `<p:txBody><a:bodyPr anchor="${picture ? 'b' : 'ctr'}" wrap="square"${picture ? ' bIns="0"' : ''}><a:normAutofit/></a:bodyPr>`
     + `<a:lstStyle/>${body}</p:txBody></p:sp>`;
 }
 

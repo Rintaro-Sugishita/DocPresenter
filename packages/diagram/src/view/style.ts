@@ -134,6 +134,71 @@ export const DIAGRAM_STYLE = `
 }
 /* Pink and dashed, so a guide never reads as part of the drawing. */
 .dp-canvas-guide { stroke: #e0439b; stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.dp-canvas-gap { fill: none; stroke: #e0439b; stroke-width: 1.4; pointer-events: none; }
+/* What is fixed by hand, while it is asked for: teal for a place, purple for
+   a size, grey for a lock, each with its word. */
+.dp-canvas-fixed { fill: none; stroke-width: 2; pointer-events: none; }
+.dp-canvas-fixed-tag { pointer-events: none; }
+.dp-canvas-fixed-word { fill: #fff; stroke: none; font-family: system-ui, sans-serif; }
+.dp-canvas-fixed.dp-canvas-fixed-place { stroke: #0f766e; }
+.dp-canvas-fixed.dp-canvas-fixed-size { stroke: #7c3aed; }
+.dp-canvas-fixed.dp-canvas-fixed-locked { stroke: #4b5563; }
+.dp-canvas-fixed-place .dp-canvas-fixed-plate { fill: #0f766e; }
+.dp-canvas-fixed-size .dp-canvas-fixed-plate { fill: #7c3aed; }
+.dp-canvas-fixed-locked .dp-canvas-fixed-plate { fill: #4b5563; }
+.dp-canvas-fixed-badge {
+  position: absolute; bottom: 14px; left: 8px; z-index: 5; pointer-events: none;
+  display: flex; gap: 4px; padding: 3px 6px; border-radius: 4px; font-size: 12px;
+  background: #fff; color: #3a4048; border: 1px solid #d3d7dd; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+.dp-canvas-fixed-badge[hidden] { display: none; }
+.dp-canvas-fixed-badge > span { padding: 1px 6px; border-radius: 3px; color: #fff; }
+.dp-canvas-fixed-badge > .dp-canvas-fixed-place { background: #0f766e; }
+.dp-canvas-fixed-badge > .dp-canvas-fixed-size { background: #7c3aed; }
+.dp-canvas-fixed-badge > .dp-canvas-fixed-locked { background: #4b5563; }
+/* A drawing made only to be copied: laid out, so its looks can be read, and never seen. */
+.dp-canvas-aside { position: absolute; left: -99999px; top: 0; pointer-events: none; }
+/* The window a colour is mixed in. The colours themselves are set on the
+   elements, so the dark screen leaves them as they are. */
+.dp-colour-back { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(0, 0, 0, 0.18); }
+.dp-colour {
+  box-sizing: border-box; width: 300px; max-width: 96vw; max-height: 96vh; overflow: auto; padding: 14px;
+  background: #fff; color: #1c1f24; border: 1px solid #d3d7dd; border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); font-family: system-ui, sans-serif; font-size: 12px;
+}
+.dp-colour-title { font-weight: 600; margin-bottom: 8px; }
+.dp-colour-field { position: relative; height: 150px; border-radius: 3px; cursor: crosshair; touch-action: none; }
+.dp-colour-field:focus-visible, .dp-colour button:focus-visible, .dp-colour input:focus-visible { outline: 2px solid #1f5fa8; outline-offset: 1px; }
+.dp-colour-dot {
+  position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; box-sizing: border-box; pointer-events: none;
+  border: 2px solid rgba(255, 255, 255, 0.99); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+}
+.dp-colour-hue { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 12px; margin: 10px 0; border-radius: 6px; }
+.dp-colour-hue::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: transparent;
+  border: 3px solid rgba(255, 255, 255, 0.99); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); cursor: ew-resize;
+}
+.dp-colour-numbers { display: flex; align-items: flex-end; gap: 6px; }
+.dp-colour-sample { width: 32px; height: 26px; border: 1px solid #b6bcc5; border-radius: 3px; box-sizing: border-box; flex: none; }
+.dp-colour-number { display: grid; gap: 2px; color: #5b636e; font-size: 11px; }
+.dp-colour input:not(.dp-colour-hue) {
+  font: inherit; font-size: 12px; box-sizing: border-box; height: 26px; padding: 0 4px;
+  border: 1px solid #d3d7dd; border-radius: 3px; background: #fff; color: #1c1f24;
+}
+.dp-colour-hex { width: 68px; font-family: ui-monospace, Consolas, monospace !important; }
+.dp-colour-hex[aria-invalid="true"] { border-color: #b3261e !important; }
+.dp-colour-channel { width: 46px; }
+.dp-colour-head { margin: 12px 0 4px; color: #5b636e; font-size: 11px; }
+.dp-colour-swatches { display: flex; flex-wrap: wrap; gap: 4px; }
+.dp-colour-swatch { width: 18px; height: 18px; padding: 0; border: 1px solid #b6bcc5; border-radius: 3px; cursor: pointer; }
+.dp-colour-buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
+.dp-colour-buttons button {
+  font: inherit; padding: 0.35em 1em; border: 1px solid #d3d7dd; border-radius: 3px; background: #f7f8fa; color: #3a4048; cursor: pointer;
+}
+.dp-colour-buttons .dp-colour-done { background: #1f5fa8; border-color: #1f5fa8; color: #fff; }
+/* The shape or line the caret is in, in the drawing's own file open beside. */
+.dp-source-picked { fill: rgba(31, 95, 168, 0.12); stroke: #1f5fa8; stroke-width: 2; pointer-events: none; }
+polyline.dp-source-picked { fill: none; stroke-width: 5; stroke-opacity: 0.45; }
 .dp-canvas-edge-hover { fill: none; stroke: #1f5fa8; stroke-width: 4; opacity: 0.2; pointer-events: none; }
 .dp-canvas-on-line, .dp-canvas-on-line [data-node] { cursor: pointer; }
 .dp-canvas-on-picked { cursor: move; }

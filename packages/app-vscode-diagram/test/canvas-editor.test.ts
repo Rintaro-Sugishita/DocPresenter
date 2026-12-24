@@ -50,8 +50,17 @@ describe('キャンバス', () => {
     expect(view.html()).toContain('canvas.js');
     await view.say({ kind: 'ready' });
     expect(view.sent).toEqual([{
-      kind: 'open', source: DGM, libraries: { '../shared/parts.dgm': PARTS }, itemTable: 'login-items.table', locale: 'ja', pictures: {}, commitKey: 'ctrl-enter', colorScheme: 'auto',
+      kind: 'open', source: DGM, libraries: { '../shared/parts.dgm': PARTS }, itemTable: 'login-items.table', locale: 'ja', pictures: {}, commitKey: 'ctrl-enter', colorScheme: 'auto', recentColours: [],
     }]);
+  });
+
+  it('最近使った色を覚えておき、次に開いたキャンバスに渡す', async () => {
+    const state = memento();
+    const one = await open(state);
+    await one.say({ kind: 'recent-colours', colours: ['#112233'] });
+    const later = await open(state);
+    await later.say({ kind: 'ready' });
+    expect(later.sent.at(-1)).toMatchObject({ kind: 'open', recentColours: ['#112233'] });
   });
 
   it('ライト／ダークを切り替えると覚えておき、開いているほかのキャンバスにも伝わる', async () => {

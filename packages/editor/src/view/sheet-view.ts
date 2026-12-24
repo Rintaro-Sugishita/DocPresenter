@@ -15,7 +15,8 @@ import {
 import { createSuggestions } from './suggest.js';
 import { createMarkdownBox, typeInto, type BoxLayout, type HeadingType, type TextBox } from './markdown-box.js';
 import {
-  itemCellChoices, itemColumns, itemTableName, itemTypes, parseDiagram, withParts, type DiagramFile,
+  copyDrawing, drawnRoutes, itemCellChoices, itemColumns, itemTableName, itemTypes, layOutDiagram, parseDiagram, pickAt,
+  rememberSource, withParts, type DiagramFile, type SourcePick,
 } from '@docpresenter/diagram';
 import {
   applyEdit, byteLength, describeError, described, enableLongPress, localizeEdit, sliceBytes, toggleInline,
@@ -83,7 +84,17 @@ export interface SheetViewOptions {
    * already at rather than as a second copy; that comparison needs the folder,
    * which is the platform's business and not the editor's.
    */
-  readonly createImage?: (picture: Picture) => { path: string } | undefined;
+  readonly createImage?: (
+    picture: Picture,
+    /**
+     * The drawing it was brought onto, as this document writes its path. The
+     * picture then goes beside the drawing, and the path answered is written
+     * from the drawing.
+     */
+    drawing?: string,
+  ) => { path: string } | undefined;
+  /** Where a picture is to be had for the screen, by its path from this document. */
+  readonly pictureUrl?: ((path: string) => string | undefined) | undefined;
   /**
    * The figures and tables that already exist, for referring to one rather
    * than making another. Which files exist is the platform's business too.
@@ -243,6 +254,15 @@ export interface SheetView {
    * the caret there; on a figure, chooses it.
    */
   editAt(offset: number): void;
+  /**
+   * Shows which shape or line of a drawing the caret is on, in the drawing's
+   * own file open in a text editor: picked on its canvas when that is open,
+   * outlined on the page otherwise. `is` says which figures are of that file,
+   * by the path the document writes; `offset` is a byte offset of its LF
+   * text. A caret on nothing in particular takes the outline away. `reveal`
+   * brings it into view on the sheet shown.
+   */
+  pickInDrawing(is: (path: string) => boolean, offset: number, reveal?: boolean): void;
   destroy(): void;
 }
 
@@ -358,9 +378,15 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       { label: t('editor.delete.button'), run: () => openDelete(figure) },
       ...printZoomItems(figure),
     ];
-    if (own.length + more.length === 0) return;
+    // Reading as well as writing: a copy changes nothing.
+    const drawing = figure.querySelector<SVGSVGElement>('svg.dp-diagram');
+    const copy: MenuItem[] = drawing === null ? [] : [{
+      label: t('editor.figure.copyPicture'), separated: own.length + more.length > 0,
+      run: () => { copyDrawing(drawing).catch(() => options.onError?.(t('editor.figure.copyPictureFailed'))); },
+    }];
+    if (own.length + more.length + copy.length === 0) return;
     event.preventDefault();
-    menu.open(event.clientX, event.clientY, [...own, ...more]);
+    menu.open(event.clientX, event.clientY, [...own, ...more, ...copy]);
   });
   const tabbar = element('div', 'dp-tabbar');
   tabbar.setAttribute('role', 'tablist');
@@ -1360,7 +1386,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
   }
 
   /** Builds the canvas from the file as it stands; it keeps no copy either. */
-  function mountCanvas(body: HTMLElement): void {
+  function mountCanvas(body: HTMLElement, focus = true): void {
     const current = canvas;
     if (!current) return;
     const text = options.readResource?.(current.path);
@@ -1425,6 +1451,10 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         if (canvas) canvas = { ...canvas, selected, edge };
       },
       close: (): void => { canvas = undefined; draw(); },
+      picture: (path: string) => (isAddress(path) ? path : options.pictureUrl?.(joinPath(current.path, path))),
+      ...(options.createImage === undefined ? {} : {
+        createPicture: async (picture: Picture) => options.createImage!(picture, current.path)?.path,
+      }),
       ...(options.openFile === undefined ? {} : { openSourceFile: () => options.openFile!(current.path) }),
       showSource: (): void => {
         canvas = undefined;
@@ -1447,7 +1477,71 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     const mountedCanvas = createCanvas(shared);
     body.replaceChildren(mountedCanvas.element);
     // Only now is it on the page, so only now can it take the keyboard.
-    mountedCanvas.focus();
+    if (focus) mountedCanvas.focus();
+  }
+
+  /** The shape or line the caret of a text editor is on, in the drawing's own file. */
+  let sourcePick: { readonly path: string; readonly pick: SourcePick } | undefined;
+
+  function pickInDrawing(is: (path: string) => boolean, offset: number, reveal: boolean): void {
+    const figures = [...pane.querySelectorAll<HTMLElement>('.dp-figure[data-path]')].filter(one => is(one.dataset['path']!));
+    const path = figures[0]?.dataset['path'];
+    const text = path === undefined ? undefined : options.readResource?.(path);
+    let pick: SourcePick | undefined;
+    if (text !== undefined) {
+      // A drawing being typed is often unreadable for a moment: nothing is picked then.
+      try { pick = pickAt(rememberSource(parseDiagram(text), text), offset); } catch { /* 書きかけ */ }
+    }
+    sourcePick = path === undefined || pick === undefined ? undefined : { path, pick };
+    if (sourcePick && canvas?.path === path) {
+      const body = figures[0]!.querySelector<HTMLElement>('.dp-figure-body');
+      // Typing on the canvas is not followed back: only a caret moved in the text.
+      if (!body || (owner.hasFocus() && body.contains(owner.activeElement))) return;
+      const { pick: found } = sourcePick;
+      const selected = found.kind === 'shape' ? [found.id] : [];
+      const edge = found.kind === 'edge' ? found.name : undefined;
+      if (canvas!.edge === edge && canvas!.selected.length === selected.length && canvas!.selected[0] === selected[0]) return;
+      canvas = { path: path!, selected, edge };
+      const frame = body.querySelector('.dp-canvas-scroll');
+      const [top, left] = [frame?.scrollTop ?? 0, frame?.scrollLeft ?? 0];
+      // The keyboard stays with the text editor the caret is in.
+      mountCanvas(body, false);
+      body.querySelector('.dp-canvas-scroll')?.scrollTo(left, top);
+      return;
+    }
+    paintSourcePick(reveal);
+  }
+
+  /** Outlines what the caret is on, over the drawing as the page shows it. */
+  function paintSourcePick(reveal = false): void {
+    for (const old of pane.querySelectorAll('.dp-source-picked')) old.remove();
+    if (!sourcePick) return;
+    const { path, pick } = sourcePick;
+    const text = options.readResource?.(path);
+    if (text === undefined) return;
+    const made: SVGElement[] = [];
+    try {
+      const file = withParts(parseDiagram(text), used => options.readResource?.(joinPath(path, used)));
+      const laid = layOutDiagram(file, settings.locale);
+      const box = pick.kind === 'shape' ? laid.boxes.get(pick.id) : undefined;
+      const route = pick.kind === 'edge'
+        ? drawnRoutes(file, laid).find(one => `${one.edge.from}->${one.edge.to}` === pick.name) : undefined;
+      if (!box && !route) return;
+      for (const svg of pane.querySelectorAll<SVGSVGElement>(`.dp-figure[data-path="${cssEscape(path)}"] svg.dp-diagram`)) {
+        if (svg.closest('.dp-canvas')) continue;
+        const mark = owner.createElementNS('http://www.w3.org/2000/svg', box ? 'rect' : 'polyline');
+        mark.setAttribute('class', 'dp-source-picked');
+        if (box) {
+          mark.setAttribute('x', String(box.x - 3));
+          mark.setAttribute('y', String(box.y - 3));
+          mark.setAttribute('width', String(box.width + 6));
+          mark.setAttribute('height', String(box.height + 6));
+        } else mark.setAttribute('points', route!.points.map(at => `${at.x},${at.y}`).join(' '));
+        svg.append(mark);
+        made.push(mark);
+      }
+    } catch { return; /* 書きかけの図には印を付けない */ }
+    if (reveal) made.find(mark => sections[active - 1]?.contains(mark))?.scrollIntoView({ block: 'nearest' });
   }
 
   /**
@@ -2521,6 +2615,19 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     after.textContent = 'X';
     listed.append(list, after);
     parts.push(listed);
+    // Items parted by a blank line: a paragraph in each.
+    const spaced = prose();
+    const spacedList = owner.createElement('ul');
+    const spacedItems = [0, 1].map(() => {
+      const item = owner.createElement('li');
+      const words = owner.createElement('p');
+      words.textContent = 'X';
+      item.append(words);
+      return { item, words };
+    });
+    spacedList.append(...spacedItems.map(one => one.item));
+    spaced.append(spacedList);
+    parts.push(spaced);
     for (const part of parts) part.style.visibility = 'hidden';
     sheet.append(...parts);
     try {
@@ -2549,9 +2656,11 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
       const items = Math.max(0, rect(second).top - rect(nested).bottom);
       const indent = Math.max(0, rect(first).left - rect(lead).left);
       const deeper = Math.max(0, rect(nested).left - rect(first).left);
+      const loose = Math.max(0, rect(spacedItems[1]!.words).top - rect(spacedItems[0]!.words).bottom);
+      const { lineHeight } = view.getComputedStyle(first);
       return {
         headings: type,
-        list: { indent, nested: deeper },
+        list: { indent, nested: deeper, lineHeight, loose },
         gap(top, bottom) {
           if (top === 'list' && bottom === 'list') return items;
           // A list's spacing against a heading is taken as a paragraph's.
@@ -2862,6 +2971,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
     restore(place);
     finder.refresh();
     paintChosen();
+    paintSourcePick();
   }
 
   /**
@@ -3368,6 +3478,7 @@ export function mountSheetView(options: SheetViewOptions): SheetView {
         ?? list.find(node => (spanOf(node)?.start ?? -1) >= offset);
       if (there) choose(there);
     },
+    pickInDrawing(is, offset, reveal = false) { pickInDrawing(is, offset, reveal); },
     destroy() {
       owner.removeEventListener('keydown', onKeyDown);
       owner.defaultView?.removeEventListener('focus', onFocus);

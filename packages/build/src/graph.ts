@@ -30,6 +30,8 @@ export interface ReferenceGraph {
   /** Files no root reaches and which are not roots themselves. */
   readonly orphans: readonly string[];
   readonly diagnostics: readonly BuildDiagnostic[];
+  /** Every document of the workspace that could be read, by path. */
+  readonly documents: ReadonlyMap<string, DocumentFile>;
 }
 
 const MARKDOWN = /\.md$/i;
@@ -97,9 +99,12 @@ export function readGraph(given: Workspace, locale: Locale = DEFAULT_LOCALE): Re
   }
 
   // `@SD-AUTH-001:fig-login` points into another document by its number.
-  // Which figure that is only a build of that document can say; that the
-  // document exists can be said here, and a number nobody uses is a typo or a
-  // document that has gone.
+  // Which figure that is the index says (index.ts), once every document has
+  // been numbered; that the document exists can be said here, and a number
+  // nobody uses is a typo or a document that has gone. In anything that is
+  // built it is an error, as a label that is not there is
+  // (design/reference-syntax.md §7.7): left alone, it would be written out as
+  // `@SD-AUTH-001:fig-login` for the reader to puzzle over.
   const numbers = new Set(numbered.map(one => one.number).filter(one => one !== undefined));
   for (const [path, document] of parsed) {
     for (const block of document.blocks) {
@@ -107,7 +112,7 @@ export function readGraph(given: Workspace, locale: Locale = DEFAULT_LOCALE): Re
       for (const reference of references) {
         if (reference.document === undefined || numbers.has(reference.document)) continue;
         diagnostics.push({
-          severity: 'warning', path,
+          severity: reached.has(path) ? 'error' : 'warning', path,
           ...said(locale, 'build.unknownDocument', { document: reference.document }),
           span: reference.span,
         });
@@ -138,7 +143,7 @@ export function readGraph(given: Workspace, locale: Locale = DEFAULT_LOCALE): Re
     });
   }
 
-  return { roots, closure, orphans, diagnostics };
+  return { roots, closure, orphans, diagnostics, documents: parsed };
 }
 
 /** The line a parse error stopped at, when it says. */

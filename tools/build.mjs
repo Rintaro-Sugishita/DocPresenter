@@ -22,7 +22,7 @@ import { createMermaidPainter, mermaidScript } from './mermaid-script.mjs';
 
 const SKIP = new Set(['node_modules', '.git', 'dist', 'out']);
 const BINARY = /\.(png|jpe?g|gif|webp)$/i;
-const MEDIA = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+const MEDIA = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
 
 const argv = process.argv.slice(2);
 const option = (name, fallback) => {

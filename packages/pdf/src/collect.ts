@@ -7,6 +7,7 @@
 
 import type { Phrase } from '@docpresenter/base';
 import { pdf } from './messages.js';
+import { isPdfPicture } from './pictures.js';
 import { mapPathData } from './plan.js';
 import type { FillItem, FontFamily, Item, TextItem } from './plan.js';
 
@@ -50,12 +51,12 @@ function walk(node: Element, at: Offset, items: Placed[], diagnostics: Phrase[])
     // A drawing is one unit: every mark in it belongs to the drawing's top, so
     // it travels to a page whole rather than being cut through the middle.
     const top = rectOf(node, at).y;
-    items.push(...svgItems(node, at).map(item => ({ item, top })));
+    items.push(...svgItems(node, at, diagnostics).map(item => ({ item, top })));
     return;                                   // its contents are drawn, not walked
   }
   if (node instanceof HTMLImageElement) {
     const box = rectOf(node, at);
-    if (node.currentSrc.startsWith('data:')) {
+    if (isPdfPicture(node.currentSrc)) {
       items.push({ item: { kind: 'picture', ...box, data: node.currentSrc, ...marks(node) }, top: box.y });
     } else {
       diagnostics.push(pdf('pdf.image', { src: node.currentSrc.slice(0, 60) }));
@@ -380,7 +381,7 @@ function rectOf(element: Element, at: Offset): { x: number; y: number; width: nu
  * line of a group — and resolving that a second time here would be a second
  * implementation of the theme. Reading the laid-out picture keeps one.
  */
-function svgItems(svg: SVGSVGElement, at: Offset): Item[] {
+function svgItems(svg: SVGSVGElement, at: Offset, diagnostics: Phrase[]): Item[] {
   const items: Item[] = [];
   const mark = marks(svg);
   for (const element of svg.querySelectorAll('*')) {
@@ -451,6 +452,21 @@ function svgItems(svg: SVGSVGElement, at: Offset): Item[] {
           to(element.x1.baseVal.value, element.y1.baseVal.value),
           to(element.x2.baseVal.value, element.y2.baseVal.value),
         ], ...paint,
+      });
+      continue;
+    }
+    if (element instanceof SVGImageElement) {
+      // A picture on the drawing: a screenshot, or a file used as an icon.
+      const data = element.href.baseVal;
+      if (!isPdfPicture(data)) {
+        diagnostics.push(pdf('pdf.image', { src: data.slice(0, 60) }));
+        continue;
+      }
+      const a = to(element.x.baseVal.value, element.y.baseVal.value);
+      items.push({
+        kind: 'picture', x: a.x, y: a.y,
+        width: element.width.baseVal.value * scale, height: element.height.baseVal.value * scale,
+        data, contain: element.getAttribute('preserveAspectRatio') !== 'none', ...mark,
       });
       continue;
     }

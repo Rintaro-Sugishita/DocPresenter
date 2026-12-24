@@ -71,7 +71,8 @@ changes one line there and nothing in what the drawing says.
 
 Right-click a `.dgm` → **"Open in DocPresenter Diagram"**, or press **Ctrl+K V** in the text to open the canvas beside it.
 
-- Drag shapes to move them and the bottom-right handle to resize; they snap to guides lined up with other shapes.
+- Drag shapes to move them and the bottom-right handle to resize; they snap to guides lined up with other shapes,
+  and to where the gaps between shapes come out equal.
 - Double-click to change text. "+ Add" adds shapes such as rectangles and diamonds, icons such as routers and servers,
   and screen parts such as buttons and inputs. The shapes come first; on a drawing that uses screen parts (one with a
   `use` line), the parts come first and the shapes are under "Shapes".
@@ -84,6 +85,12 @@ Right-click a `.dgm` → **"Open in DocPresenter Diagram"**, or press **Ctrl+K V
   `level: 60%, level-from: bottom`.
 - **Draw a line**: press "+ Line", then click the shape it starts from and the shape it goes to. Click the background or press Esc to cancel.
 - In an automatic layout, a small slip while clicking does not move (and pin) a shape; only a clear drag does.
+- Right-click a connection → **"Kind of line"** to make it solid or dashed, and to choose its arrows.
+- **"Another colour…"** in the colour menus mixes any colour (HEX and RGB too). Recent colours and those the drawing uses are offered as well.
+- The **"Fixed shapes"** button marks the shapes whose place or size is fixed, and the locked ones. It is shown in the editor only.
+- Bring in a screenshot or any picture with **Ctrl+V** on the canvas, by dropping the file on it, or with **"Add a picture…"** under
+  "+ Add". It keeps its proportions and can be resized. The file is kept in an `images` folder beside the drawing.
+- Right-click → **"Copy the drawing as a picture"** puts the whole drawing on the clipboard as a PNG.
 - Right-click to draw a line, group, delete, or hand a shape back to the automatic layout. Pick several shapes to line
   them up or spread them evenly; drag the middle of a line to bend it.
 - Every gesture is written back as **one byte range** of the file, handed to VS Code as a `WorkspaceEdit`: undo, the

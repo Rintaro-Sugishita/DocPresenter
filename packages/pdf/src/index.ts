@@ -6,6 +6,7 @@ export * from './messages.js';
 export * from './plan.js';
 export * from './fonts.js';
 export * from './subset.js';
+export * from './pictures.js';
 export * from './collect.js';
 export * from './measure.js';
 export * from './write.js';

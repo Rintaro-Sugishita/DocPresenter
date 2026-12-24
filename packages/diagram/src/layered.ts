@@ -51,15 +51,16 @@ function layered<E extends GraphEdge>(graph: GraphToLayOut<E>): GraphLayout<E> {
   // `along` is the way the flow runs, `side` the way a rank spreads.
   const along = (id: string): number => (axis.across ? sizeOf(id).width : sizeOf(id).height);
   const side = (id: string): number => (axis.across ? sizeOf(id).height : sizeOf(id).width);
+  const centre = lineUp(ranks, forward, rank, side, gap.node);
   const flat = new Map<string, { along: number; side: number }>();
   let at = 0;
   for (const row of ranks) {
-    const total = row.reduce((sum, id) => sum + side(id), 0) + gap.node * Math.max(0, row.length - 1);
     const deepest = row.reduce((h, id) => Math.max(h, along(id)), 0);
-    let across = -total / 2;
     for (const id of row) {
-      flat.set(id, { along: Math.round(at + (deepest - along(id)) / 2), side: Math.round(across) });
-      across += side(id) + gap.node;
+      flat.set(id, {
+        along: Math.round(at + (deepest - along(id)) / 2),
+        side: Math.round(centre.get(id)! - side(id) / 2),
+      });
     }
     at += deepest + gap.rank;
   }
@@ -182,4 +183,118 @@ function orderRanks(ranks: string[][], edges: readonly GraphEdge[]): void {
       row.sort((a, b) => key(a) - key(b));
     }
   }
+}
+
+/** How many times the ranks are gone down and up; it settles in fewer. */
+const SWEEPS = 6;
+/** How much more a link that is the only one at both its ends counts: nothing else asks it to turn. */
+const ONLY_LINK = 8;
+
+/**
+ * Where the middle of each shape goes across the flow.
+ *
+ * Every rank spread round one centre line is where this starts, and what makes
+ * a line turn for no reason: a shape beside another in its rank is pushed off
+ * the line of the one shape it follows. So each rank is moved, a rank at a
+ * time, down and then up, to stand in line with what its shapes are joined to,
+ * in the order they have and never closer than the gap. Of the arrangements
+ * gone through, the one with the fewest lines that have to turn is kept — the
+ * first of them, so a drawing nothing improves stays as it was.
+ */
+function lineUp(
+  ranks: readonly (readonly string[])[], edges: readonly GraphEdge[], rank: ReadonlyMap<string, number>,
+  side: (id: string) => number, gap: number,
+): Map<string, number> {
+  const centre = new Map<string, number>();
+  for (const row of ranks) {
+    let across = -(row.reduce((sum, id) => sum + side(id), 0) + gap * Math.max(0, row.length - 1)) / 2;
+    for (const id of row) {
+      centre.set(id, across + side(id) / 2);
+      across += side(id) + gap;
+    }
+  }
+
+  const before = new Map<string, Set<string>>();
+  const after = new Map<string, Set<string>>();
+  const put = (into: Map<string, Set<string>>, id: string, other: string): void => {
+    const set = into.get(id);
+    if (set) set.add(other); else into.set(id, new Set([other]));
+  };
+  // A line past a rank goes round what is there wherever its ends are, so
+  // only those to the next rank can be made straight by moving a shape.
+  const next = edges.filter(edge => rank.get(edge.to)! - rank.get(edge.from)! === 1);
+  for (const edge of next) { put(after, edge.from, edge.to); put(before, edge.to, edge.from); }
+
+  const cost = (): readonly [number, number] => {
+    let turns = 0;
+    let off = 0;
+    for (const [from, all] of after) {
+      for (const to of all) {
+        const by = Math.abs(centre.get(from)! - centre.get(to)!);
+        if (by >= 1) turns++;
+        off += by;
+      }
+    }
+    return [turns, off];
+  };
+
+  let best = new Map(centre);
+  let least = cost();
+  for (let sweep = 0; sweep < SWEEPS * 2; sweep++) {
+    const down = sweep % 2 === 0;
+    const near = down ? before : after;
+    const back = down ? after : before;
+    for (const row of down ? ranks : [...ranks].reverse()) {
+      const wanted = row.map(id => {
+        const others = [...near.get(id) ?? []];
+        // Nothing on that side: it stays, and gives way to those that have something.
+        if (others.length === 0) return { at: centre.get(id)!, weight: 0.01 };
+        const only = others.length === 1 && back.get(others[0]!)?.size === 1;
+        return { at: median(others.map(one => centre.get(one)!)), weight: only ? ONLY_LINK : 1 };
+      });
+      const placed = apart(wanted, row.map(side), gap);
+      row.forEach((id, i) => centre.set(id, placed[i]!));
+    }
+    const now = cost();
+    if (now[0] < least[0] || (now[0] === least[0] && now[1] < least[1] - 1)) {
+      best = new Map(centre);
+      least = now;
+    }
+  }
+  return best;
+}
+
+/** The middle one; of an even number, half way between the two in the middle. */
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const half = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[half]! : (sorted[half - 1]! + sorted[half]!) / 2;
+}
+
+/**
+ * The places nearest the wanted ones that keep a rank's order and its gaps.
+ * Shapes that would run into each other are taken as one block, which goes to
+ * the weighted middle of where its members want it.
+ */
+function apart(
+  wanted: readonly { readonly at: number; readonly weight: number }[], sizes: readonly number[], gap: number,
+): number[] {
+  // How far each one is from the first when they stand as close as they may.
+  const offset: number[] = [];
+  sizes.forEach((size, i) => offset.push(i === 0 ? 0 : offset[i - 1]! + (sizes[i - 1]! + size) / 2 + gap));
+  const blocks: { sum: number; weight: number; count: number }[] = [];
+  wanted.forEach((one, i) => {
+    blocks.push({ sum: (one.at - offset[i]!) * one.weight, weight: one.weight, count: 1 });
+    while (blocks.length > 1) {
+      const last = blocks[blocks.length - 1]!;
+      const prior = blocks[blocks.length - 2]!;
+      if (prior.sum / prior.weight <= last.sum / last.weight) break;
+      blocks.splice(-2, 2, { sum: prior.sum + last.sum, weight: prior.weight + last.weight, count: prior.count + last.count });
+    }
+  });
+  const out: number[] = [];
+  for (const block of blocks) {
+    for (let k = 0; k < block.count; k++) out.push(block.sum / block.weight + offset[out.length]!);
+  }
+  return out;
 }

@@ -7,10 +7,12 @@
 // below is a table rather than an approximation.
 
 import {
-  border, edgeLabelBox, isFramelessGroup, layOutDiagram, LEVEL_FILL, levelBox, levelFillOf, levelOf, levelSideOf,
+  border, edgeLabelBox, iconPicture, isFramelessGroup, layOutDiagram, LEVEL_FILL, levelBox, levelFillOf, levelOf,
+  levelSideOf, pictureFrame,
   type Box, type DiagramFile, type Point, type Run, type ShapeKind,
 } from '@docpresenter/diagram';
-import type { Attachment, DrawingBlock, DrawnConnector, DrawnMark, DrawnShape } from './model.js';
+import type { Attachment, DrawingBlock, DrawnConnector, DrawnMark, DrawnPicture, DrawnShape } from './model.js';
+import { pictureSize } from './picture.js';
 import { DEFAULT_LOCALE, type Locale } from '@docpresenter/base';
 import { PPTX_MESSAGES } from './messages.js';
 
@@ -116,11 +118,36 @@ export interface DrawingOptions {
    * this output has to hold a colour of its own.
    */
   readonly marks?: ReadonlyMap<string, 'added' | 'removed' | 'changed'>;
+  /**
+   * The bytes of a picture a shape points at, as a data URL, by its path as the
+   * drawing writes it. Without it such a shape is said not to have gone in.
+   */
+  readonly picture?: (path: string) => string | undefined;
   /** Colours the theme resolves, which the model cannot. Keyed by style token. */
   readonly tokens?: Readonly<Record<string, string>>;
   readonly diagnostics?: string[];
   /** The language the diagnostics are written in. */
   readonly locale?: Locale;
+}
+
+/**
+ * A picture as the fill of its shape: how far in from each side it stands, as
+ * a share of the box, so that it keeps its proportions. The shape stays one
+ * shape — moved, resized and read back like any other. Undefined for a kind of
+ * picture PowerPoint's own format does not hold (SVG, WebP).
+ */
+function pictureOn(
+  data: string, frame: { x: number; y: number; width: number; height: number },
+  box: { x: number; y: number; width: number; height: number },
+): DrawnPicture | undefined {
+  const size = pictureSize(data);
+  if (!size || box.width <= 0 || box.height <= 0) return undefined;
+  const scale = Math.min(frame.width / size.width, frame.height / size.height);
+  const width = size.width * scale;
+  const height = size.height * scale;
+  const left = (frame.x - box.x + (frame.width - width) / 2) / box.width;
+  const top = (frame.y - box.y + (frame.height - height) / 2) / box.height;
+  return { data, left, top, right: 1 - left - width / box.width, bottom: 1 - top - height / box.height };
 }
 
 export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): DrawingBlock {
@@ -162,6 +189,9 @@ export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): D
     }
     const preset = PRESETS[node.shape];
 
+    const file = iconPicture(diagram, style?.get('icon'));
+    const data = file === undefined ? undefined : options.picture?.(file);
+    const pictured = data === undefined ? undefined : pictureOn(data, pictureFrame(diagram, node, box), box);
     const table = laid.tables.find(one => one.container === id);
     if (table) {
       // A table that holds its cells is its frame and its rules: the cells are
@@ -173,7 +203,7 @@ export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): D
       for (const x of table.columns) {
         lines.push({ points: [{ x, y: box.y }, { x, y: box.y + box.height }], arrow: false, startArrow: false, dashed: false, line: '#d3d7dd' });
       }
-    } else if (style?.get('icon') !== undefined) {
+    } else if (style?.get('icon') !== undefined && !pictured) {
       // A part is a picture, not a shape (design/diagram-model.md §10.2). It
       // is said out loud rather than drawn as an empty box.
       options.diagnostics?.push(t('pptx.part', { id }));
@@ -217,11 +247,12 @@ export function drawingOf(diagram: DiagramFile, options: DrawingOptions = {}): D
       lines: node.shape === 'group' ? groupLabel(box) : box.lines.map(line => [...line]),
       // `fill: none` is see-through: a frame drawn round a screen shows what
       // is behind it rather than painting it white.
-      ...(node.shape === 'text' || node.shape === 'gauge' || (style?.get('fill') === 'none' && !marked)
+      ...(pictured ? { picture: pictured } : {}),
+      ...(pictured || node.shape === 'text' || node.shape === 'gauge' || (style?.get('fill') === 'none' && !marked)
         ? {}
         : { fill: (marked ? DIFF[marked] : undefined)
             ?? fill ?? (node.shape === 'group' ? '#f7f8fa' : '#ffffff') }),
-      ...(node.shape === 'text' ? {} : { line: line ?? '#3a4048' }),
+      ...(pictured || node.shape === 'text' ? {} : { line: line ?? '#3a4048' }),
       ...(colour ? { colour } : {}),
       dashed: style?.get('line') === 'dashed',
       ...(weight > 0 ? { weight } : {}),

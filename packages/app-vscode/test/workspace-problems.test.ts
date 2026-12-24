@@ -43,9 +43,10 @@ describe('文書の問題を「問題」パネルに出す', () => {
     const found = problems({
       'docs/a.md': doc('document: SD-001', '# 題\n\n認証は @SD-002:fig-login と @SD-001:fig-x を見る\n'),
     });
-    const [unknown] = found.get('docs/a.md')!;
-    expect(found.get('docs/a.md')).toHaveLength(1);
-    expect(unknown!.message).toContain('SD-002');
+    // `@SD-001:fig-x` is this document's own number: a label of its own, which it does not have.
+    expect(found.get('docs/a.md')).toHaveLength(2);
+    const unknown = found.get('docs/a.md')!.find(one => one.message.includes('SD-002'));
+    expect(found.get('docs/a.md')!.some(one => one.message.includes('fig-x'))).toBe(true);
     // 日本語の後ろでも、桁は UTF-16 で数える
     expect(unknown!.range.start).toEqual({ line: 7, character: '認証は '.length });
     expect(unknown!.range.end.character).toBe('認証は @SD-002:fig-login'.length);

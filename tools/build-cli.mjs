@@ -41,7 +41,8 @@ copyFileSync('themes/default/theme.css', `${DOC}/theme.css`);
 // page, so it travels as a script to inject.
 mkdirSync('out', { recursive: true });
 writeFileSync('out/cli-measure-entry.js',
-  `import { measure } from '../packages/pdf/dist/measure.js';\nwindow.__dpMeasure = measure;\n`);
+  `import { measure } from '../packages/pdf/dist/measure.js';\nimport { flattenPictures } from '../packages/pdf/dist/pictures.js';\n`
+  + `window.__dpMeasure = async (body, options) => { await flattenPictures(body); return measure(body, options); };\n`);
 const measure = await rolldown({ input: 'out/cli-measure-entry.js', platform: 'browser' });
 const measureOut = await measure.generate({ format: 'iife', minify: true, codeSplitting: false });
 writeFileSync(`${DOC}/measure.js`, measureOut.output[0].code);

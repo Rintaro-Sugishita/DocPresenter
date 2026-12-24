@@ -79,6 +79,8 @@ export function shapeIcon(shape: ShapeKind | 'balloon'): string {
 export function lineIcon(kind: string): string {
   const stroke = (from: number, to: number, weight = 1.4): string =>
     `<path d="M${from} 8 L${to} 8" fill="none" stroke="currentColor" stroke-width="${weight}"/>`;
+  const dashes = (from: number, to: number): string =>
+    `<path d="M${from} 8 L${to} 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.5 1.5"/>`;
   const head = (at: number, towards: 1 | -1): string =>
     `<polygon points="${at},8 ${at - 5 * towards},10.6 ${at - 5 * towards},5.4"`
     + ` fill="currentColor"/>`;
@@ -88,6 +90,8 @@ export function lineIcon(kind: string): string {
       case 'arrow-end': return stroke(2, 12) + head(16, 1);
       case 'arrow-start': return stroke(6, 16) + head(2, -1);
       case 'arrow-both': return stroke(6, 12) + head(16, 1) + head(2, -1);
+      case 'dashed-end': return dashes(2, 12) + head(16, 1);
+      case 'dashed-both': return dashes(6, 12) + head(16, 1) + head(2, -1);
       case 'weight-1': return stroke(2, 16, 1.2);
       case 'weight-2': return stroke(2, 16, 2.6);
       default: return stroke(2, 16, 4.4);

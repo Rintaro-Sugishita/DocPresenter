@@ -15,6 +15,7 @@ import { DEFAULT_LOCALE, describeError, locateAnchor, type Locale } from '@docpr
 import { BUILD_MESSAGES, said } from './messages.js';
 import { deckOf } from './deck.js';
 import { diffOf, type Previous } from './diff.js';
+import { indexOf, linkAcross } from './doc-index.js';
 import { readGraph, type ReferenceGraph, type Root } from './graph.js';
 import { hasMermaid, renderPage } from './html.js';
 import { asLf, type Artifact, type BuildDiagnostic, type Workspace } from './workspace.js';
@@ -170,8 +171,12 @@ export async function build(
     }
   }
 
+  // Every document numbered first, so that a reference into another one can be
+  // read; the roots asked for are among those prepared on the way.
+  const { index, prepared: ready } = indexOf(workspace, locale, graph);
+
   for (const root of wanted) {
-    const prepared = prepare(workspace, root, locale);
+    const prepared = linkAcross(ready.get(root.path) ?? prepare(workspace, root, locale), index);
     diagnostics.push(...prepared.diagnostics);
     if (prepared.diagnostics.some(d => d.severity === 'error')) continue;
 
@@ -201,7 +206,12 @@ export async function build(
     }
   }
 
-  return { artifacts, diagnostics: [...graph.diagnostics, ...diagnostics], graph };
+  // A reference to a document that is not there fails the documents it is in.
+  // Building one document does not fail for a slip in another.
+  const built = new Set(wanted.flatMap(root => [root.path, ...graph.closure.get(root.path) ?? []]));
+  const found = graph.diagnostics.map((one): BuildDiagnostic =>
+    (one.id === 'build.unknownDocument' && !built.has(one.path) ? { ...one, severity: 'warning' } : one));
+  return { artifacts, diagnostics: [...found, ...diagnostics], graph };
 }
 
 /** A document that is not a root, built because it was named. */

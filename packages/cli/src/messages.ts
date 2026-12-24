@@ -23,6 +23,8 @@ export const DOC_MESSAGES = defineMessages({
   'doc.pdfReport': '{pages} ページ、{font}',
   'doc.missingGlyphs': '欠落文字 {count}',
   'doc.checked': '文書 {documents}・図 {drawings}・表 {tables} を検証しました。エラー {errors} 件、警告 {warnings} 件（書き出しは行っていません）',
+  'doc.index.written': '{path} にインデックスを書き出しました（文書 {documents}・参照 {references}・指摘 {reviews}）',
+  'doc.index.noPaths': 'index はワークスペース全体を読みます。ファイルやフォルダは指定できません（ワークスペースは --root で指定します）',
   'doc.import.nothing': 'import には .pptx か .pdf を指定してください',
   'doc.import.unsupported': '{path} は取り込めません（.pptx か .pdf を指定してください）',
   'doc.import.unchanged': '{path}: 変更なし',
@@ -57,6 +59,7 @@ export const DOC_MESSAGES = defineMessages({
   docpresenter export [<ファイル|フォルダ>...] [--to <形式>[,<形式>...]] [--out <dir>] [--flat]
   docpresenter check  [<ファイル|フォルダ>...] [--strict]
   docpresenter format [<ファイル|フォルダ>...] [--write] [--check]
+  docpresenter index  [--out <file>]
   docpresenter import <file.pptx|file.pdf>... [--write] [--into <reviews/x.review.yml>]
   docpresenter init   --title <タイトル> [--name <名前>] [--number <番号> | --series <接頭辞>]
   docpresenter new doc <ファイル> --title <タイトル> [--number <番号> | --series <接頭辞>] [--template <ひな形>]
@@ -88,6 +91,8 @@ export:
       --no-bom           表の CSV・TSV の先頭に BOM を付けない
 check:
       --strict           警告がある場合も終了コード 1 にする
+index:                   ワークスペース全体の文書・ラベル・参照・レビューの指摘を JSON で出力する（プログラム向け）
+  -o, --out <file>       書き出すファイル（指定しないか - なら標準出力）
 format:                  .dgm を決まった形式に整形する
       --write            ファイルを書き換える（指定しなければ、整形が必要な図を一覧表示するだけ）
       --check            整形が必要な図があれば終了コード 1 にする（CI 向け）
@@ -135,6 +140,8 @@ new diagram:
   'doc.pdfReport': '{pages} pages, {font}',
   'doc.missingGlyphs': '{count} missing glyphs',
   'doc.checked': 'Checked {documents} documents, {drawings} drawings and {tables} tables: {errors} errors, {warnings} warnings (nothing was written)',
+  'doc.index.written': 'Wrote the index to {path} ({documents} documents, {references} references, {reviews} review comments)',
+  'doc.index.noPaths': 'index reads the whole workspace and takes no files or folders (name the workspace with --root)',
   'doc.import.nothing': 'Name the .pptx or .pdf files to import',
   'doc.import.unsupported': '{path} cannot be imported (name a .pptx or a .pdf)',
   'doc.import.unchanged': '{path}: unchanged',
@@ -169,6 +176,7 @@ Usage:
   docpresenter export [<file|folder>...] [--to <format>[,<format>...]] [--out <dir>] [--flat]
   docpresenter check  [<file|folder>...] [--strict]
   docpresenter format [<file|folder>...] [--write] [--check]
+  docpresenter index  [--out <file>]
   docpresenter import <file.pptx|file.pdf>... [--write] [--into <reviews/x.review.yml>]
   docpresenter init   --title <title> [--name <name>] [--number <n> | --series <prefix>]
   docpresenter new doc <file> --title <title> [--number <n> | --series <prefix>] [--template <name>]
@@ -201,6 +209,8 @@ export:
       --no-bom           No byte order mark at the start of a table's CSV or TSV
 check:
       --strict           Exit with 1 on warnings too
+index:                   The whole workspace's documents, labels, references and review comments as JSON (for programs)
+  -o, --out <file>       The file to write. Standard output when absent or -
 format:                  Put .dgm drawings into their canonical form
       --write            Rewrite the files (without it, only list the drawings to format)
       --check            Exit with 1 when a drawing is not formatted (for CI)

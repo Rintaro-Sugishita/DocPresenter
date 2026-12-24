@@ -102,7 +102,7 @@ import { joinPath, parseDocument, resolveInPlace } from '@docpresenter/markdown'
 import { BUILD_MESSAGES, prepare, takeIn } from '@docpresenter/build';
 import { renderDocument } from '@docpresenter/markdown';
 import { renderPage } from '@docpresenter/build';
-import { measure, writePdf } from '@docpresenter/pdf';
+import { flattenPictures, measure, writePdf } from '@docpresenter/pdf';
 import {
   COMMIT_KEYS, commitKeyLabel, DEFAULT_SETTINGS, mountSheetView, starterResource,
 } from '@docpresenter/editor';
@@ -177,6 +177,7 @@ const view = mountSheetView({
   settings,
   readResource: p => FILES[inWorkspace(p)],
   createImage,
+  pictureUrl: loader.url,
   createResource,
   // 図表のファイルを消す。この見本ではメモリの上から消すだけ。
   deleteResource: p => { delete FILES[inWorkspace(p)]; return undefined; },
@@ -311,20 +312,23 @@ const base64Of = bytes => {
 };
 let pasted = 0;
 // 宣言で書く——エディタを組み立てるのはこれより前で、const では間に合わない。
-function createImage(picture) {
+function createImage(picture, drawing) {
+  const from = drawing === undefined ? undefined : inWorkspace(drawing).split('/').slice(0, -1);
+  const written = path => (from === undefined ? inDocument(path)
+    : [...from.map(() => '..'), path].join('/').replace(from.map(() => '..').join('/') + '/' + from.join('/') + '/', ''));
   const extension = KIND[picture.type];
   if (!extension) return undefined;
   const data = 'data:' + picture.type + ';base64,' + base64Of(picture.bytes);
   // 同じ中身のものが在れば、それを指す。
   for (const [path, held] of Object.entries(IMAGES)) {
-    if (held === data) return { path: inDocument(path) };
+    if (held === data) return { path: written(path) };
   }
   pasted += 1;
   // 生成コードはテンプレートリテラルの中にある。\\w と書かないと w になる。
   const name = (picture.name || 'image-' + pasted).replace(/[^\\w.-]/g, '-');
   const path = 'docs/auth-design/' + (name.endsWith('.' + extension) ? name : name + '.' + extension);
   IMAGES[path] = data;
-  return { path: inDocument(path) };
+  return { path: written(path) };
 }
 
 
@@ -395,6 +399,7 @@ pdfButton.addEventListener('click', async () => {
     const version = raw.version
       && BUILD_MESSAGES.in(settings.locale)('build.foot.version', { version: String(raw.version) });
     const foot = [raw.document, version].filter(Boolean).join('　');
+    await flattenPictures(stage);
     const measured = measure(stage, { foot, title: String(raw.title ?? ''), locale: settings.locale });
     const { bytes, missing } = await writePdf(measured.plan, { fonts: FONT_SET, subset: alreadyCut });
 

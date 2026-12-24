@@ -6,6 +6,7 @@
 
 import { zipSync, strToU8 } from 'fflate';
 import { EMU_PER_INCH, EMU_PER_PT, SLIDE, type Block, type Deck, type Slide, type SlideSize } from './model.js';
+import { dataUrl } from './picture.js';
 import {
   drawing, layOutTable, picture, resetIds, table, textBox, type Frame, type Placement,
 } from './shapes.js';
@@ -182,15 +183,11 @@ function blockXml(
       return textBox(block, frame, Math.round(fitted * 2) / 2);
     }
     case 'table':  return table(block, frame);
-    case 'drawing': return drawing(block, frame, placement => placements.push(placement));
+    case 'drawing': return drawing(block, frame, placement => placements.push(placement),
+      data => embed(data, used, media));
     case 'picture': {
-      const decoded = dataUrl(block.data);
-      if (!decoded) return '';
-      const name = `image${media.names.length + 1}.${decoded.extension}`;
-      media.names.push(name);
-      media.bytes.push(decoded.bytes);
-      const id = used.length + 2;
-      used.push({ id, target: name });
+      const id = embed(block.data, used, media);
+      if (id === undefined) return '';
       // Keep the picture's proportions inside the space it is given.
       const scale = Math.min(frame.width / (block.width * 9525), frame.height / (block.height * 9525));
       const width = block.width * 9525 * scale;
@@ -204,32 +201,18 @@ function blockXml(
   }
 }
 
+/** A picture put in the package: the number of the slide's relationship to it. */
+function embed(data: string, used: { id: number; target: string }[], media: Media): number | undefined {
+  const decoded = dataUrl(data);
+  if (!decoded) return undefined;
+  const name = `image${media.names.length + 1}.${decoded.extension}`;
+  media.names.push(name);
+  media.bytes.push(decoded.bytes);
+  const id = used.length + 2;
+  used.push({ id, target: name });
+  return id;
+}
+
 function plain(text: string): { text: string; bold: boolean; italic: boolean; code: boolean; colour: undefined } {
   return { text, bold: false, italic: false, code: false, colour: undefined };
-}
-
-function dataUrl(value: string): { bytes: Uint8Array; extension: string } | undefined {
-  const comma = value.indexOf(',');
-  if (!value.startsWith('data:') || comma < 0) return undefined;
-  const type = value.slice(5, comma).split(';')[0] ?? '';
-  const extension = type === 'image/jpeg' ? 'jpg' : type.slice(type.indexOf('/') + 1);
-  if (!/^(png|jpg|gif)$/.test(extension)) return undefined;
-  return { bytes: decode(value.slice(comma + 1)), extension };
-}
-
-function decode(base64: string): Uint8Array {
-  const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  const clean = base64.replace(/[^A-Za-z0-9+/]/g, '');
-  const out = new Uint8Array((clean.length * 3) >> 2);
-  let at = 0;
-  let buffer = 0;
-  let bits = 0;
-  for (const character of clean) {
-    buffer = (buffer << 6) | CHARS.indexOf(character);
-    bits += 6;
-    if (bits < 8) continue;
-    bits -= 8;
-    out[at++] = (buffer >> bits) & 0xff;
-  }
-  return out.slice(0, at);
 }

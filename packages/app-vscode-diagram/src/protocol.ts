@@ -29,6 +29,8 @@ export type ToCanvas =
     readonly commitKey?: 'ctrl-enter' | 'enter' | 'shift-enter' | 'alt-enter';
     /** Light or dark, or as VS Code's colour theme is. */
     readonly colorScheme?: ColorScheme;
+    /** The colours the author chose last, the newest first. Sent with `open`. */
+    readonly recentColours?: readonly string[];
   }
   /** Light or dark changed: on another canvas, in a document, or in the settings. */
   | { readonly kind: 'color-scheme'; readonly scheme: ColorScheme }
@@ -57,6 +59,8 @@ export type FromCanvas =
   | { readonly kind: 'create'; readonly path: string; readonly text: string }
   /** Ask the author for a picture; answered with `picked` under the same id. */
   | { readonly kind: 'pick-picture'; readonly id: number }
+  /** Write a picture pasted or dropped on the canvas beside the drawing; answered with `picked` under the same id. */
+  | { readonly kind: 'create-picture'; readonly id: number; readonly name: string; readonly type: string; readonly bytes: readonly number[] }
   /** Name a picture as one of the repository's icons; answered with `registered` under the same id. */
   | { readonly kind: 'register-icon'; readonly id: number; readonly folder?: boolean }
   /** Show the text, beside the canvas. */
@@ -65,4 +69,6 @@ export type FromCanvas =
   | { readonly kind: 'open-file'; readonly path: string }
   /** The author switched the screen light or dark (or back to VS Code's), for every canvas. */
   | { readonly kind: 'color-scheme'; readonly scheme: ColorScheme }
+  /** The colours the author chose last, to be there the next time. */
+  | { readonly kind: 'recent-colours'; readonly colours: readonly string[] }
   | { readonly kind: 'error'; readonly message: string };

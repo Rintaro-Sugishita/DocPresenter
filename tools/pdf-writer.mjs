@@ -100,7 +100,8 @@ async function measureScript() {
   mkdirSync('out', { recursive: true });
   writeFileSync('out/measure-entry.js',
     `import { measure } from '../packages/pdf/dist/measure.js';\n`
-    + `window.__dpMeasure = measure;\n`);
+    + `import { flattenPictures } from '../packages/pdf/dist/pictures.js';\n`
+    + `window.__dpMeasure = async (body, options) => { await flattenPictures(body); return measure(body, options); };\n`);
   const bundle = await rolldown({ input: 'out/measure-entry.js', platform: 'browser' });
   const { output } = await bundle.generate({ format: 'iife' });
   return output[0].code;

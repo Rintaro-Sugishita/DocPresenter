@@ -4,6 +4,7 @@
 //                       [--range <name>] [--raw] [--bundle] [--force] [--no-prune] [--no-bom]
 //   docpresenter check  [<file|folder>...] [--strict]
 //   docpresenter format [<file|folder>...] [--write] [--check]
+//   docpresenter index  [--out <file>]
 //   docpresenter import <file.pptx|file.pdf>... [--write] [--into <review file>]
 //   docpresenter init   --title <title> [--name <name>] [--number <n> | --series <prefix>]
 //   docpresenter new doc <file> --title <title> [--number <n> | --series <prefix>] [--template <name>]
@@ -20,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import {
-  build, checkWorkspace, exportTables, isTable, isTableFormat, readGraph, readTableForExport, renderBundle, renderTable,
+  build, checkWorkspace, exportTables, readIndex, isTable, isTableFormat, readGraph, readTableForExport, renderBundle, renderTable,
   TABLE_FORMATS, TABLE_LEDGER, themeOf, writeBack, type BuildDiagnostic, type BuildOptions, type ExportFolder,
   type TableFormat, type TableRenderOptions, type Workspace,
 } from '@docpresenter/build';
@@ -82,6 +83,7 @@ export async function runDocpresenter(argv: readonly string[], from: string): Pr
     switch (command) {
       case 'export': return await exportCommand(ctx, args, root, paths, from);
       case 'check': return checkCommand(ctx, args, root, paths);
+      case 'index': return indexCommand(ctx, args, root, paths);
       case 'format': return formatCommand(ctx, args, root, paths);
       case 'import': return await importCommand(ctx, args, root, paths);
       default: throw new CliError('usage', 'cli.unknownCommand', { command, name: 'docpresenter' });
@@ -460,6 +462,36 @@ function checkCommand(ctx: Context, args: ParsedArgs, root: string, paths: reado
   if (ctx.json) console.log(JSON.stringify(findings, null, 2));
   else ctx.say(d('doc.checked', { ...counts, errors, warnings }));
   return errors > 0 || (args.flags.has('strict') && warnings > 0) ? EXIT.content : EXIT.ok;
+}
+
+// ---- index -----------------------------------------------------------------
+
+/**
+ * The whole workspace's index as JSON (design/index-model.md): every document
+ * numbered, its labels, the references between them, the review comments. For
+ * programs — a project tracker reads requirements, designs and tests from it.
+ * To standard output, or to the file `--out` names.
+ */
+function indexCommand(ctx: Context, args: ParsedArgs, root: string, paths: readonly string[]): number {
+  if (paths.length > 0) throw new CliError('usage', 'doc.index.noPaths');
+  const d = DOC_MESSAGES.in(ctx.locale);
+  const workspace = nodeWorkspace(root);
+  const git = gitState(root);
+  const index = { ...readIndex(workspace, ctx.locale), ...git };
+  const text = `${JSON.stringify(index, null, 2)}\n`;
+  const out = lastOf(args, 'out');
+  if (out === undefined || out === '-') {
+    process.stdout.write(text);
+    return EXIT.ok;
+  }
+  const file = resolve(out);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  ctx.say(d('doc.index.written', {
+    path: relative(process.cwd(), file) || file,
+    documents: index.documents.length, references: index.references.length, reviews: index.reviews.length,
+  }));
+  return EXIT.ok;
 }
 
 // ---- format ----------------------------------------------------------------

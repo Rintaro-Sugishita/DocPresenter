@@ -1064,6 +1064,20 @@ function channels(
     if (list.length > 1 && list.some(one => goesBack(one.run))) crowded.add(key);
   }
 
+  // A line between two shapes exactly in line with each other has no reason to
+  // turn, so where it shares a side with others it keeps the middle, at both
+  // its ends, and the others are spread to either side of it. One to a side:
+  // the one to the nearest shape, as a longer one has that shape in its way.
+  const inLine = (run: Run): boolean => Math.abs(run.at.tail - run.at.head) < 1 && !paired(run) && !goesBack(run);
+  const nearest = new Map<string, Run>();
+  for (const [key, list] of sides) {
+    for (const { run } of list) {
+      if (inLine(run) && run.half < (nearest.get(key)?.half ?? Infinity)) nearest.set(key, run);
+    }
+  }
+  const straight = (run: Run): boolean =>
+    nearest.get(sideKey(run, 'tail')) === run && nearest.get(sideKey(run, 'head')) === run;
+
   for (const [key, list] of sides) {
     if (!crowded.has(key)) continue;
     const box = (one: { run: Run; end: 'tail' | 'head' }): Box =>
@@ -1116,8 +1130,15 @@ function channels(
       for (const one of group) offsets.get(one.run)![one.end] = Math.max(-room, Math.min(room, place));
     });
     const kept = Math.max(0, room - aside2.length * LANE_CLEAR);
+    const middle = fan.findIndex(([, group]) => group.some(one => straight(one.run)));
+    // Those in line as well, but further on, go round to the right (`beside` in the routing).
+    const before = fan.filter(([, group], i) => i !== middle && toward(group[0]!) < here(group[0]!) - 1).length;
+    if (middle >= 0) fan.splice(before, 0, ...fan.splice(middle, 1));
     fan.forEach(([, group], i) => {
-      const place = fan.length === 1 ? 0 : ((i / (fan.length - 1)) * 2 - 1) * kept;
+      const place = fan.length === 1 ? 0
+        : middle < 0 ? ((i / (fan.length - 1)) * 2 - 1) * kept
+          : i < before ? ((i - before) / before) * kept
+            : i === before ? 0 : ((i - before) / (fan.length - 1 - before)) * kept;
       for (const one of group) offsets.get(one.run)![one.end] = Math.round(place);
     });
   }
@@ -1200,8 +1221,10 @@ function channels(
     let moved = false;
     for (let i = 0; i < stubs.length; i++) {
       for (let j = i + 1; j < stubs.length; j++) {
-        const p = stubs[i]!;
-        const q = stubs[j]!;
+        // The later gives way, unless it is the one that runs straight.
+        const swap = straight(stubs[j]!.run) && !straight(stubs[i]!.run);
+        const p = stubs[swap ? j : i]!;
+        const q = stubs[swap ? i : j]!;
         if (p.run.turn !== q.run.turn) continue;
         // Two lines leaving the same side of the same shape were spread on
         // purpose; they are as far apart as that side allows.

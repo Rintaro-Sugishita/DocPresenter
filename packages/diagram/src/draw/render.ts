@@ -224,7 +224,7 @@ function renderNode(
       + ` style="fill: none; stroke: none" pointer-events="all"/>`
     : icon
     ? (table && icon === TABLE_PICTURE ? tableArt(box, table)
-      : picture(iconPicture(diagram, icon) ?? icon, box, url, node.items, darkIconPicture(diagram, icon), node.text,
+      : picture(iconPicture(diagram, icon) ?? icon, box, pictureFrame(diagram, node, box), url, node.items, darkIconPicture(diagram, icon), node.text,
         isAcross(diagram.style.get(node.id))))
     : shapeElement(node.shape, box, lineLook(diagram.style.get(node.id)));
   const place = textPlace(icon);
@@ -232,7 +232,8 @@ function renderNode(
     ? (frameless ? '' : groupLabel(box))
     : place === 'none' || node.shape === 'line' || tabPages(diagram).has(node.id)
       ? ''
-      : label(withoutButton(box, icon), diagram.style.get(node.id)?.get('align'), node.shape, place === 'under', fontOf(diagram.style.get(node.id)));
+      : label(withoutButton(box, icon), diagram.style.get(node.id)?.get('align'), node.shape,
+        place === 'under' ? pictureFrame(diagram, node, box).height : 0, fontOf(diagram.style.get(node.id)));
   const colours = styleColours(diagram, node.id);
   const style = colours === '' ? '' : ` style="${escapeAttr(colours)}"`;
   // Words with no frame and no words — a table cell not written in yet — are
@@ -439,10 +440,37 @@ function artBox(diagram: DiagramFile, node: Node, box: Box): Box | undefined {
     if (!art || art.fit) return undefined;
   }
   // Only a picture with words under it is smaller than its box.
-  if (box.lines.every(line => lineText(line) === '')) return undefined;
+  if (wordless(box)) return undefined;
+  return { ...box, ...pictureFrame(diagram, node, box) };
+}
+
+function wordless(box: Box): boolean {
+  return box.lines.every(line => lineText(line) === '');
+}
+
+interface Frame { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+/**
+ * Where a shape's picture goes. An icon is a small square over its name. A
+ * file with no words under it is a picture in its own right — a screenshot, a
+ * photograph — and has the whole box, so making the box larger makes the
+ * picture larger. With words under it, it has the box less the words once the
+ * author has given the shape a size; until then it is an icon like any other.
+ */
+export function pictureFrame(diagram: DiagramFile, node: Node, box: Box): Frame {
+  const own = diagram.style.get(node.id)?.get('icon');
+  const file = iconPicture(diagram, own);
+  if (file !== undefined) {
+    if (wordless(box)) return { x: box.x, y: box.y, width: box.width, height: box.height };
+    const sized = diagram.layout.get(node.id)?.width !== undefined || diagram.sizes?.has(node.id);
+    // A name from the repository's icon set is an icon, whatever its box.
+    if (sized && own !== undefined && isIconPath(own)) {
+      const height = Math.max(16, box.height - LINE_HEIGHT * box.lines.length);
+      return { x: box.x, y: box.y, width: box.width, height };
+    }
+  }
   const size = artSize(box);
   return {
-    ...box,
     x: box.x + (box.width - size) / 2,
     y: box.y + Math.max(0, (box.height - LINE_HEIGHT * box.lines.length - size) / 2),
     width: size, height: size,
@@ -460,18 +488,14 @@ function artSize(box: Box): number {
  * pictures shipped with the tool.
  */
 function picture(
-  icon: string, box: Box, url?: (path: string) => string, items: readonly Item[] = [], dark?: string, caption = '',
-  across = false,
+  icon: string, box: Box, frame: Frame, url?: (path: string) => string, items: readonly Item[] = [], dark?: string,
+  caption = '', across = false,
 ): string {
   // Three pictures are drawn from what the shape holds rather than from fixed
   // artwork: a tree with twenty rows is not the same drawing as one with four.
   if (isListing(icon) && items.length > 0) {
     return `<g class="dp-part-art dp-listing">${listingArt(icon, box, items, caption, across)}</g>`;
   }
-  const size = artSize(box);
-  const x = box.x + (box.width - size) / 2;
-  const y = box.y + Math.max(0, (box.height - LINE_HEIGHT * box.lines.length - size) / 2);
-
   // A control is as long as what it sits beside — a scrollbar is the height of
   // its list — so these are drawn onto the whole box rather than square in the
   // middle of it.
@@ -485,8 +509,8 @@ function picture(
 
   if (isIconPath(icon)) {
     const image = (path: string, classes: string, more = ''): string =>
-      `<image class="${classes}" href="${escapeAttr(url ? url(path) : path)}" x="${n(x)}" y="${n(y)}"`
-      + ` width="${n(size)}" height="${n(size)}" preserveAspectRatio="xMidYMid meet"${more}/>`;
+      `<image class="${classes}" href="${escapeAttr(url ? url(path) : path)}" x="${n(frame.x)}" y="${n(frame.y)}"`
+      + ` width="${n(frame.width)}" height="${n(frame.height)}" preserveAspectRatio="xMidYMid meet"${more}/>`;
     if (dark === undefined) return image(icon, 'dp-part-image');
     // Both go in; the dark one is shown only on a dark screen (base/view/dark.ts).
     // Hidden in its own attribute, so a page or a file that knows nothing of
@@ -494,6 +518,7 @@ function picture(
     return image(icon, 'dp-part-image dp-part-image-light')
       + image(dark, 'dp-part-image dp-part-image-dark', ' style="display: none"');
   }
+  const { x, y, width: size } = frame;
   const part = stencilArt(icon);
   if (!part) {
     // P6: an unknown part is said out loud rather than drawn as nothing.
@@ -611,10 +636,10 @@ function withoutButton(box: Box, icon: string | undefined): Box {
 }
 
 function label(
-  box: Box, align: string | undefined, shape: ShapeKind, underPicture = false,
+  box: Box, align: string | undefined, shape: ShapeKind, pictureHeight = 0,
   font: { size: number | undefined; family: string | undefined } = { size: undefined, family: undefined },
 ): string {
-  const at = labelLayout(box, align, shape, underPicture ? artSize(box) : 0,
+  const at = labelLayout(box, align, shape, pictureHeight,
     font.size === undefined ? undefined : lineHeightFor(font.size));
   const spans = box.lines.map((line, i) =>
     `<tspan x="${n(at.x)}" y="${n(at.top + i * at.lineHeight)}">${runs(line)}</tspan>`);

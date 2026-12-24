@@ -18,6 +18,7 @@
   "dependencies": {
     "@docpresenter/base": "*",
     "@docpresenter/build": "*",
+    "@docpresenter/diagram": "*",
     "@docpresenter/editor": "*",
     "@docpresenter/markdown": "*",
     "@docpresenter/pdf": "*",

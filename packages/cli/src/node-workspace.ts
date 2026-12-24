@@ -11,7 +11,7 @@ import { listFiles } from '@docpresenter/dgm';
 
 const BINARY = /\.(png|jpe?g|gif|webp)$/i;
 const MEDIA: Readonly<Record<string, string>> = {
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
 };
 
 export function nodeWorkspace(root: string, fetched?: (address: string, bytes: number) => void): Workspace {

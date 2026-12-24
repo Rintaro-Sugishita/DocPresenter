@@ -6,7 +6,7 @@
 
 import { fitOverlays, PRINT_CLASS, type Locale } from '@docpresenter/base';
 import { BUILD_MESSAGES, reviewSourceOf, type Workspace } from '@docpresenter/build';
-import { createSubsetter, measure, writePdf, type Subsetter } from '@docpresenter/pdf';
+import { createSubsetter, flattenPictures, measure, writePdf, type Subsetter } from '@docpresenter/pdf';
 import { localFonts } from './fonts.js';
 import { ViewerError, type Fetch } from './hosts/index.js';
 import type { Composed } from './view.js';
@@ -71,6 +71,7 @@ export async function makePdf(request: PdfRequest): Promise<PdfResult> {
     const version = raw['version']
       ? BUILD_MESSAGES.in(locale)('build.foot.version', { version: String(raw['version']) }) : '';
     const foot = [raw['document'], version].filter(value => value !== undefined && value !== '').map(String).join('　');
+    await flattenPictures(stage);
     const measured = measure(stage, { foot, title: String(raw['title'] ?? ''), locale });
     // The review so far rides in the PDF, as it does from the extension.
     const review = reviewSourceOf({

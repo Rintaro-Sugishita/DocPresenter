@@ -5,7 +5,7 @@
 // a batch export opens when no editor is in reach — so the answering is here.
 
 import { drawMermaid, flattenMermaid, mermaidPicture } from '@docpresenter/editor/mermaid';
-import { measure } from '@docpresenter/pdf';
+import { flattenPictures, measure } from '@docpresenter/pdf';
 import { fitOverlays, PRINT_CLASS, type Locale } from '@docpresenter/base';
 import type { FromView, ToView } from '../protocol.js';
 
@@ -54,6 +54,7 @@ async function measurePage(
     await Promise.all([...stage.querySelectorAll('img')].map(image => image.decode().catch(() => undefined)));
     // A screenshot wider than the page shrinks to it, its callouts with it.
     fitOverlays(stage);
+    await flattenPictures(stage);
     const measured = measure(stage, { foot, title, locale });
     send({ kind: 'measured', id, plan: measured.plan, diagnostics: measured.diagnostics });
   } catch (error) {

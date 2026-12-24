@@ -79,6 +79,8 @@ export type ToView =
     readonly locale: Locale;
     /** The repository's settings (`.docpresenter/settings.yml`), read. */
     readonly settings?: unknown;
+    /** The colours the author chose last on a drawing, the newest first. */
+    readonly recentColours?: readonly string[];
   }
   /** Somebody else changed a file — the document itself, or one it refers to. */
   | { readonly kind: 'file'; readonly path: string; readonly text: string }
@@ -131,6 +133,11 @@ export type ToView =
    * its LF text, as every range here is. From the text editor's caret.
    */
   | { readonly kind: 'edit-at'; readonly offset: number }
+  /**
+   * Where the caret of a text editor is in a drawing's file, as a byte offset
+   * into its LF text: what that line is about is shown on the page.
+   */
+  | { readonly kind: 'drawing-cursor'; readonly path: string; readonly offset: number }
   /** Where an export stands, for the buttons to show. */
   | { readonly kind: 'export-state'; readonly busy: boolean; readonly message?: string };
 
@@ -213,6 +220,8 @@ export type FromView =
   | { readonly kind: 'color-scheme'; readonly scheme: ColorScheme }
   /** The author switched the page as wide as the screen, or back to its paper, for every editor. */
   | { readonly kind: 'full-width'; readonly on: boolean }
+  /** The colours the author chose last on a drawing, to be there the next time. */
+  | { readonly kind: 'recent-colours'; readonly colours: readonly string[] }
   /** The author asked to export with what changed since an earlier version marked. */
   | { readonly kind: 'export-changes' }
   /** A table of the document, to be opened in Excel and written back when Excel saves it. */

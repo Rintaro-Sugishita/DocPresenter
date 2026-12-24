@@ -6,7 +6,7 @@ import {
   applyEdit, BASE_STYLE, describeError, type CommitKey, DARK_CLASS, followColourScheme, localizeEdit, useDarkStyle, type Locale,
 } from '@docpresenter/base';
 import {
-  createCanvas, DIAGRAM_STYLE, parseDiagram, pickAt, rememberSource, useItemSettings, withParts,
+  createCanvas, DIAGRAM_STYLE, parseDiagram, pickAt, rememberSource, useItemSettings, useRecentColours, withParts,
 } from '@docpresenter/diagram';
 import { createGrid, EDITOR_STYLE, type Grid, type GridPosition } from '@docpresenter/editor';
 import { parseTable } from '@docpresenter/markdown';
@@ -209,6 +209,11 @@ function draw(first = false): void {
       asking.set(id, done);
       host.postMessage({ kind: 'pick-picture', id });
     }),
+    createPicture: brought => new Promise(done => {
+      const id = ++asked;
+      asking.set(id, done);
+      host.postMessage({ kind: 'create-picture', id, name: brought.name, type: brought.type, bytes: [...brought.bytes] });
+    }),
     registerIcon: () => new Promise(done => {
       const id = ++asked;
       asking.set(id, done);
@@ -409,6 +414,7 @@ window.addEventListener('message', (event: MessageEvent<ToCanvas>) => {
   pictures = message.pictures ?? {};
   // The columns the repository gives an item table, and the headings it reads.
   useItemSettings(message.settings);
+  if (message.kind === 'open') useRecentColours(message.recentColours, colours => host.postMessage({ kind: 'recent-colours', colours }));
   libraries = message.libraries;
   itemTable = message.itemTable;
   locale = message.locale;

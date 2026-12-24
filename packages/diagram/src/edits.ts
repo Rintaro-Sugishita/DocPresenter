@@ -11,9 +11,10 @@ import {
 import { dgm } from './messages.js';
 import { namedPair } from './shape-names.js';
 import { isListing } from './draw/listing.js';
+import { isIconPath } from './draw/stencil.js';
 import { cellChanges, groupHead, isSwimGroup, laneRemoval } from './swim-edits.js';
 import { containerOf, members, EMPTY_CELL } from './arrange.js';
-import type { Container, DiagramFile, Item, LineRoute, Node, ShapeKind } from './model.js';
+import type { Container, DiagramFile, Edge, Item, LineRoute, Node, ShapeKind } from './model.js';
 
 export class DiagramEditError extends LocalizedError {
   constructor(message: Phrase) {
@@ -493,6 +494,8 @@ export interface NewShape {
    * path to an image file. It is a look, so it goes in the style section.
    */
   readonly icon?: string | undefined;
+  /** The size to give it, where its own would not do: a picture as large as it is. */
+  readonly size?: { readonly width: number; readonly height: number } | undefined;
   /**
    * A part of the library to write it as — `idBox textbox:"…"`.
    *
@@ -583,8 +586,12 @@ export function addNode(file: DiagramFile, source: string, shape: NewShape): Edi
         sliceBytes(source, container.span.start, container.span.end),
         joined(container, id, shape.into.after), file.layoutBlock?.indent),
     });
-  } else if (shape.at) {
-    const line = formatPlacement(id, shape.at, undefined, idWidth(file));
+  }
+  const placed = shape.into ? undefined : shape.at;
+  if (placed || shape.size) {
+    const line = placed
+      ? formatPlacement(id, { ...placed, ...shape.size }, undefined, idWidth(file))
+      : `${padTo(id, idWidth(file))}${round(shape.size!.width)}x${round(shape.size!.height)}`;
     if (file.layoutBlock) {
       changes.push({
         span: { start: file.layoutBlock.insertAt, end: file.layoutBlock.insertAt },
@@ -615,7 +622,8 @@ export function addNode(file: DiagramFile, source: string, shape: NewShape): Edi
     });
   }
   return splice(source, changes,
-    shape.icon === undefined && !named ? dgm('diagram.did.addShape') : dgm('diagram.did.addPart'));
+    shape.icon !== undefined && isIconPath(shape.icon) ? dgm('diagram.did.addPicture')
+      : shape.icon === undefined && !named ? dgm('diagram.did.addShape') : dgm('diagram.did.addPart'));
 }
 
 /** Removes several shapes as one change. */
@@ -1212,6 +1220,40 @@ export function reconnect(
     });
   }
   return splice(source, changes, dgm('diagram.did.reconnect'));
+}
+
+/** The connectors an editor offers, each spelt the one way a formatter does (spec/dgm.md §3.2). */
+export const CONNECTORS = ['-->', '--', '<-->', '-.->', '<-.->'] as const;
+export type Connector = (typeof CONNECTORS)[number];
+
+/** The connector a connection is drawn as; undefined for the invisible one. */
+export function connectorOf(edge: Edge): Connector | undefined {
+  if (edge.line === 'invisible') return undefined;
+  const dashed = edge.line === 'dashed';
+  if (edge.arrow === 'both') return dashed ? '<-.->' : '<-->';
+  if (edge.arrow === 'arrow') return dashed ? '-.->' : '-->';
+  return '--';
+}
+
+/**
+ * Draws a connection another way: solid or dashed, and which ends have an
+ * arrowhead. Only the connector is rewritten — the label, the spacing and a
+ * trailing `~` stay as written.
+ */
+export function setConnector(
+  file: DiagramFile, source: string, from: string, to: string, connector: Connector,
+): Edit {
+  const edge = file.edges.find(e => e.from === from && e.to === to);
+  if (!edge) throw new DiagramEditError(dgm('diagram.edit.missingLine', { from, to }));
+  if (connectorOf(edge) === connector) throw new DiagramEditError(dgm('diagram.edit.noChange'));
+  const line = sliceBytes(source, edge.span.start, edge.span.end);
+  const found = /^(\S+?\s*)(<-->|<->|<-\.->|-->|->|--|-\.->|~~~)(?=\s*\S)/.exec(line);
+  if (!found) throw new DiagramEditError(dgm('diagram.edit.missingLine', { from, to }));
+  const start = edge.span.start + byteLength(found[1]!);
+  return {
+    span: { start, end: start + byteLength(found[2]!) }, text: connector,
+    ...described(dgm('diagram.did.connector')),
+  };
 }
 
 /** Removes one connection, named by its two ends. */

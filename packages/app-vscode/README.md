@@ -88,11 +88,19 @@ layout {
 
 ![A button being dragged on the canvas, snapping to a guide](https://raw.githubusercontent.com/Rintaro-Sugishita/DocPresenter/HEAD/packages/app-vscode/images/en/2-canvas.png)
 
-- Drag shapes to move them and the bottom-right handle to resize; they snap to guides lined up with other shapes.
+- Drag shapes to move them and the bottom-right handle to resize; they snap to guides lined up with other shapes,
+  and to where the gaps between shapes come out equal.
 - Double-click to change text. "+ Shape" adds shapes; "+ Part" adds icons such as routers and servers, and screen parts such as buttons and inputs.
 - **Draw a line**: press "+ Line", then click the shape it starts from and the shape it goes to. Click the background or press Esc to cancel.
 - In an automatic layout, a small slip while clicking does not move (and pin) a shape; only a clear drag does.
+- Right-click a connection → **"Kind of line"** to make it solid or dashed, and to choose its arrows.
+- **"Another colour…"** in the colour menus mixes any colour (HEX and RGB too). Recent colours and those the drawing uses are offered as well.
+- The **"Fixed shapes"** button marks the shapes whose place or size is fixed, and the locked ones. It is shown in the editor only.
+- Bring in a screenshot or any picture with **Ctrl+V** on the canvas, by dropping the file on it, or with **"Add a picture…"** under
+  "+ Add". It keeps its proportions and can be resized. The file is kept in an `images` folder beside the drawing.
+- Right-click → **"Copy the drawing as a picture"** puts the whole drawing on the clipboard as a PNG.
 - Right-click to draw a line, group, delete, or hand a shape back to the automatic layout.
+- With a `.dgm` open in a text editor beside it, the shape or line the caret is on is shown in the document's drawing.
 - Pick several shapes to line up their edges or centres, or spread them evenly.
 - Drag the middle of a line to bend it and its end to reconnect it; choose the arrowheads and the weight.
 - In a flow diagram, only the shapes you moved by hand are recorded; the rest stay laid out automatically.

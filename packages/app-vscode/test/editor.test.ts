@@ -3,7 +3,7 @@ import { applyEdit, type Edit } from '@docpresenter/base';
 import { runBuild } from '../src/build-command.js';
 import { SheetEditorProvider } from '../src/sheet-editor.js';
 import type { FromView, ToView } from '../src/protocol.js';
-import { documentAt, give, held, picks, saved, shown, trashed, written } from './fake-vscode.js';
+import { documentAt, give, held, moveCaret, picks, saved, shown, trashed, written } from './fake-vscode.js';
 
 const DOC = [
   '# 認証機能 設計書',
@@ -14,6 +14,9 @@ const DOC = [
   '',
 ].join('\n');
 const DGM = ['free {', '  a [あ]', '}', '', 'layout {', '  a @ (10, 20)', '}', ''].join('\n');
+
+/** What the extension keeps for itself, across every editor a test opens. */
+const kept = new Map<string, unknown>();
 
 /** Opens the editor on a document and gives the test the two directions. */
 async function open(
@@ -39,7 +42,10 @@ async function open(
   };
   const document = await documentAt(path);
   const provider = new SheetEditorProvider(
-    { extensionUri: { toString: () => 'file:///ext' } } as never);
+    {
+      extensionUri: { toString: () => 'file:///ext' },
+      globalState: { get: (key: string) => kept.get(key), update: async (key: string, value: unknown) => { kept.set(key, value); } },
+    } as never);
   await provider.resolveCustomTextEditor(document as never, panel as never, {} as never);
   return {
     sent, document,
@@ -61,6 +67,25 @@ describe('VS Code のカスタムエディタ', () => {
     expect(opened.files['docs/auth/login.dgm']).toBe(DGM);
     expect(opened.commitKey).toBe('ctrl-enter');
     expect(opened.locale).toBe('ja');
+  });
+
+  it('図のソースでカーソルが動くと、位置（LF 換算のバイト）が画面に伝わる', async () => {
+    const view = await open({ 'docs/design.md': DOC, 'docs/auth/login.dgm': DGM.replace(/\n/g, '\r\n') });
+    await view.say({ kind: 'ready' });
+    await moveCaret('docs/auth/login.dgm', 'free {\r\n  a [あ]'.length);
+    expect(view.sent.at(-1)).toEqual({ kind: 'drawing-cursor', path: 'docs/auth/login.dgm', offset: 'free {\n  a ['.length + 3 + 1 });
+    // 文書そのもののカーソルは伝えない。
+    const count = view.sent.length;
+    await moveCaret('docs/design.md', 3);
+    expect(view.sent).toHaveLength(count);
+  });
+
+  it('最近使った色を覚えておき、次に開いたときに渡す', async () => {
+    const view = await open();
+    await view.say({ kind: 'recent-colours', colours: ['#112233'] });
+    const next = await open();
+    await next.say({ kind: 'ready' });
+    expect(next.sent.find(one => one.kind === 'open')).toMatchObject({ recentColours: ['#112233'] });
   });
 
   it('作業場にチームのテーマがあれば画面に渡り、無ければ同梱のままと伝える', async () => {

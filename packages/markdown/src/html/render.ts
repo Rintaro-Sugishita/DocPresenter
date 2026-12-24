@@ -5,7 +5,7 @@ import { byteLength, DEFAULT_LOCALE, describeError, type ByteSpan, type Locale }
 import { MARKDOWN_MESSAGES } from '../messages.js';
 import {
   parseDiagram, renderDiagram, renderOverlay, specimenOf, withParts, withoutNotes } from '@docpresenter/diagram';
-import { describe } from '../numbering/resolve.js';
+import { describe, referenceWords } from '../numbering/resolve.js';
 import { parseTable } from '../table/parse.js';
 import { importedHeadingOf, sheetsOf } from '../document/sheets.js';
 import type { Block, DocumentFile, Heading, Import } from '../document/model.js';
@@ -453,14 +453,20 @@ function substitute(text: string, baseOffset: number, resolved: ResolvedDocument
   // Code is shown as it was written: `@fig-a` in a code block is text.
   const code = codeRanges(text);
   REFERENCE.lastIndex = 0;
-  return text.replace(REFERENCE, (whole, _document: string | undefined, label: string, index: number) => {
+  return text.replace(REFERENCE, (whole, document: string | undefined, label: string, index: number) => {
     if (code.some(([from, to]) => index >= from && index < to)) return whole;
-    const target = resolved.byLabel.get(label);
-    if (!target || target.number === undefined) return whole;
+    const words = referenceWords(resolved, document, label);
+    if (words === undefined) return whole;
     const start = baseOffset + byteLength(text.slice(0, index));
     const end = start + byteLength(whole);
+    // Into another document: its words, and no link — where that document's
+    // page is depends on how it was written out, which this page cannot know.
+    if (document !== undefined && document !== resolved.number) {
+      return `<span class="dp-ref dp-ref-across" data-ref="${escapeAttr(`${document}:${label}`)}"`
+        + ` data-span="${start},${end}">${escapeHtml(words)}</span>`;
+    }
     return `<a class="dp-ref" href="#${escapeAttr(label)}" data-ref="${escapeAttr(label)}"`
-      + ` data-span="${start},${end}">${escapeHtml(describe(target, resolved.locale))}</a>`;
+      + ` data-span="${start},${end}">${escapeHtml(words)}</a>`;
   });
 }
 

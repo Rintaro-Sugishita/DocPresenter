@@ -18,6 +18,7 @@ import { drawMermaid } from '@docpresenter/editor/mermaid';
 import {
   coverFieldsFrom, coverRows, isMinutes, joinPath, parseDocument, renderDocument, resolveInPlace,
 } from '@docpresenter/markdown';
+import { useRecentColours } from '@docpresenter/diagram';
 import { viewingRoot } from '../view.js';
 import type { EditSession } from './session.js';
 
@@ -128,6 +129,14 @@ export function mountWebEditor(options: WebEditorOptions): WebEditor {
 
   const taken = (): Set<string> => new Set([...options.paths(), ...session.paths(), ...images.keys()]);
 
+  // The colours chosen last on a drawing, kept in this browser.
+  const colours = ((): unknown => {
+    try { return JSON.parse(localStorage.getItem('docpresenter.recent-colours') ?? '[]'); } catch { return []; }
+  })();
+  useRecentColours(Array.isArray(colours) ? colours : [], next => {
+    try { localStorage.setItem('docpresenter.recent-colours', JSON.stringify(next)); } catch { /* not kept */ }
+  });
+
   let fullWidth = options.fullWidth ?? true;
   const mount = (): void => {
     const at = view?.active ?? 1;
@@ -180,14 +189,19 @@ export function mountWebEditor(options: WebEditorOptions): WebEditor {
         options.onChange();
         return undefined;
       },
-      createImage: (picture: Picture) => {
+      pictureUrl: loader.url,
+      createImage: (picture: Picture, onDrawing?: string) => {
         const name = picture.name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
-        const extension = /\.(png|jpe?g|gif|webp)$/i.exec(name)?.[1]?.toLowerCase() ?? (picture.type.split('/')[1] ?? 'png');
-        const path = freeName(`${resourceFolder(options.path)}/assets`, name.replace(/\.[^.]+$/, '') || 'picture', extension, taken());
+        const extension = /\.(png|jpe?g|gif|webp|svg)$/i.exec(name)?.[1]?.toLowerCase() ?? (picture.type.split('/')[1]?.replace('+xml', '') ?? 'png');
+        // Brought onto a drawing, it goes beside the drawing, which names it from there.
+        const from = onDrawing === undefined ? documentPath : here(onDrawing);
+        const folder = onDrawing === undefined ? `${resourceFolder(options.path)}/assets`
+          : [...from.split('/').slice(0, -1), 'images'].join('/');
+        const path = freeName(folder, name.replace(/\.[^.]+$/, '') || 'picture', extension, taken());
         session.addPicture(path, picture.bytes);
         images.set(path, URL.createObjectURL(new Blob([picture.bytes as Uint8Array<ArrayBuffer>], { type: picture.type })));
         options.onChange();
-        return { path: inDocument(documentPath, path) };
+        return { path: inDocument(from, path) };
       },
       onChange: (edit, text) => {
         if (edit.path === undefined) {

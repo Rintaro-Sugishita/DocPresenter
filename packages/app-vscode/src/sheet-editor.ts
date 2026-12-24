@@ -44,6 +44,9 @@ const IMAGE_FILES = '**/*.{png,jpg,jpeg,gif,webp,svg}';
 const WORKBOOK_FILES = '**/*.xlsx';
 const IGNORED = '**/{node_modules,out,dist,.git}/**';
 
+/** Where the colours chosen last on a drawing are kept. */
+const RECENT_COLOURS = 'recentColours';
+
 export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
   static readonly viewType = 'docpresenter.sheets';
 
@@ -245,6 +248,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
         fullWidth: fullWidth(),
         locale: hostLocale(),
         ...(settings === undefined ? {} : { settings }),
+        recentColours: this.context.globalState.get<string[]>(RECENT_COLOURS) ?? [],
       });
       await sendReviews();
       await sendTheme();
@@ -527,6 +531,10 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
           await tableToExcel(this.context.globalStorageUri, message.text, name);
           return;
         }
+        if (message.kind === 'recent-colours') {
+          await this.context.globalState.update(RECENT_COLOURS, message.colours);
+          return;
+        }
         if (message.kind === 'export-changes') {
           await exportChanges(view, this.context, this.output);
           return;
@@ -589,6 +597,16 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       const relevant = event.document.uri.toString() === document.uri.toString()
         || /\.(dgm|table|mmd|ermlx|md)$/i.test(path);
       if (relevant) post({ kind: 'file', path, text });
+    });
+
+    // The caret in a drawing's text, open beside: the page shows the shape or
+    // the line it is on. Which drawings this document has, the page knows.
+    const caretMoved = vscode.window.onDidChangeTextEditorSelection(event => {
+      const { document: text } = event.textEditor;
+      const at = event.selections[0]?.active;
+      if (!at || !/\.dgm$/i.test(text.uri.path)) return;
+      const before = text.getText(new vscode.Range(new vscode.Position(0, 0), at));
+      post({ kind: 'drawing-cursor', path: pathOf(text.uri), offset: byteLength(before.replace(/\r\n/g, '\n')) });
     });
 
     const settings = vscode.workspace.onDidChangeConfiguration(event => {
@@ -701,6 +719,7 @@ export class SheetEditorProvider implements vscode.CustomTextEditorProvider {
       for (const one of workbookChanged) one.dispose();
       workbookWatcher.dispose();
       watching.dispose();
+      caretMoved.dispose();
       settings.dispose();
       this.views.delete(panel);
     });
